@@ -89,11 +89,16 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install --upgrade pip
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 
+.\.venv\Scripts\python.exe -m alembic upgrade head
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8001
 .\.venv\Scripts\python.exe -m arq app.worker.WorkerSettings      # the queue worker
 ```
 
 `http://localhost:8001/health` → `{"status":"ok"}`
+
+> The api and ai services have **separate Alembic projects** over the same database, with
+> separate version tables (`alembic_version` and `alembic_version_ai`). Apply each one separately —
+> `alembic upgrade head` in `apps/api` does not migrate the ai tables. See `AD-012`.
 
 ---
 

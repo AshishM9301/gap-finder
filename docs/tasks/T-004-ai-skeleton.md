@@ -1,10 +1,10 @@
 # T-004 · AI skeleton: FastAPI, health, provider registry
 
-- status: review
+- status: done
 - quest: Q0
 - depends: T-002
 - owner: s-20261106-1825
-- updated: 2026-11-06 19:05
+- updated: 2026-11-06 16:35
 - files: apps/ai/app/**, apps/ai/tests/**, apps/ai/pyproject.toml
 
 ## Goal
@@ -142,3 +142,59 @@ configured client for each role (manager / worker / judge) without ever calling 
 ## Manager diagnosis
 
 ## Manager review
+
+### 2026-11-06 · manager s-20261106-1635
+- verdict: **accepted**
+- checked: all eight `## Done when` checks re-run by the manager against a **freshly rebuilt** ai
+  image, not read off the report.
+  - `docker compose exec ai pytest -q` → `12 passed in 0.90s`.
+  - `ruff check .` → `All checks passed!`; `ruff format --check .` → `16 files already formatted`.
+  - `curl http://localhost:8001/health` → `{"status":"ok"}`.
+  - `curl http://localhost:8001/ready` → `200 {"status":"ready","db":"ok","redis":"ok"}`; with
+    **redis** stopped → `503 {"status":"unavailable","db":"ok","redis":"error"}`; with **postgres**
+    stopped → `503 {"status":"unavailable","db":"error","redis":"ok"}`; both restarted → 200 again.
+  - `model_for('manager').model_name, model_for('worker').model_name,
+    model_for('worker_fast').model_name` → **`MiniMax-M3.1-Flash deepseek-v4-pro deepseek-flash`**.
+  - `model_for('manager').base_url` → **`https://api.minimax.io/v1`** — the MiniMax base URL from
+    the env, not OpenAI's. The manager also checked `model_for('judge')` → `deepseek-flash` on
+    `https://api.deepseek.com`, i.e. the documented fallback to the worker's fast model when
+    `AI_JUDGE_*` is empty.
+  - `llm_calls` exists with **exactly** the 14 columns of `docs/DATA_MODEL.md` §2
+    (`id` bigint · `job_id`/`task_id` uuid · `step`/`provider`/`model`/`error` text · `role` varchar ·
+    `input_tokens`/`output_tokens`/`latency_ms` int · `cost_usd` numeric(10,6) · `ok` bool ·
+    `created_at` timestamptz) and the three documented indexes (`job_id`, `created_at`,
+    `(role, model)`). The migration round-trips: `alembic current` → `0001 (head)`, `downgrade
+    base` → ok, `upgrade head` → ok.
+  - **No network in the test suite.** The manager re-ran it with
+    `HTTP_PROXY/HTTPS_PROXY/ALL_PROXY=http://127.0.0.1:1` → `12 passed`.
+- notes:
+  - **The two-Alembic-projects problem was real and the worker solved it correctly.** Both trees
+    point at the same `gapfinder` database, so the default `alembic_version` table would have
+    collided: the ai tree would read the api's `0001`, skip its own migration, and `llm_calls`
+    would never exist. The ai project sets `version_table = "alembic_version_ai"` in **both** the
+    online and the offline path. The manager verified the two trees side by side:
+    `alembic_version = 0001`, `alembic_version_ai = 0001`, and the api tree still reports
+    `0001 (head)` after the ai tree's downgrade/upgrade round trip.
+  - **Manager fix — the docs were wrong, not the code.** `docs/DATA_MODEL.md` §3 said *"Two
+    migration trees would be over-engineering: one database, one Alembic project"*, and `AD-005`
+    said *"one migration project"*. The implementation is right and the docs were wrong: two
+    projects with namespaced version tables. The manager corrected `DATA_MODEL.md` §3, `AD-005`
+    and `SETUP.md` §4, and added **`AD-012`** recording the decision and its failure mode — a
+    shared version table would have made the ai migration silently never run. The T-020/T-023
+    workers must not use the default `alembic_version` table.
+  - **The ai service owns nothing but `llm_calls`** — `Base.metadata.tables` is
+    `['llm_calls']`. It did not touch the api's tables (`AD-005` respected).
+  - **The key never leaks.** `repr(model)` does not contain the key (the SDK masks it as
+    `SecretStr`), the registry never logs it, `describe()` returns only role/provider/model/
+    base_url, and the manager scanned the container logs for key-ish fields: **none**. The log
+    formatter's allow-list includes `role`/`provider`/`model`/`base_url` so the `model_configured`
+    line is useful *and* safe.
+  - **The registry is genuinely lazy and key-safe**, which the brief demanded: with empty
+    `AI_*_API_KEY` the client is built with a `PLACEHOLDER_API_KEY` that is never sent anywhere
+    (no call is made), so `/health` works on a fresh clone. `judge_is_configured` requires base URL
+    + key + model before the judge gets its own client.
+  - **Noted, not a defect:** the proxy run proves the suite makes no HTTP call; it does not prove
+    DNS isolation, and no test invokes a model. `llm_calls` has no rows yet — the writer arrives
+    with the provider layer (T-020).
+- next: **T-005** (web scaffold). The ai service must keep using `alembic_version_ai` and must not
+  create the api-owned tables.

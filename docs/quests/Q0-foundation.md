@@ -11,7 +11,7 @@
 | T-001 | Version lock + environment proof | done | none |
 | T-002 | Repo skeleton + Docker Compose (5 services healthy) | done | T-001 |
 | T-003 | API skeleton: FastAPI app, health, SQLAlchemy, Alembic | done | T-002 |
-| T-004 | AI skeleton: FastAPI app, health, provider registry stub | ready | T-002 |
+| T-004 | AI skeleton: FastAPI app, health, provider registry stub | done | T-002 |
 | T-005 | Web scaffold (T3-style) + typed API client + proxy | ready | T-002 |
 | T-006 | Docs set + AGENTS.md contract | done | none |
 

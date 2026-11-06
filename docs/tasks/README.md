@@ -16,7 +16,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 | T-001 | Version lock + environment proof | [x] | s-20261106-1430 | none | [T-001](T-001-version-lock-and-environment-proof.md) |
 | T-002 | Repo skeleton + Docker Compose (5 services healthy) | [x] | s-20261106-1540 | T-001 | [T-002](T-002-repo-skeleton-and-compose.md) |
 | T-003 | API skeleton: FastAPI, health, SQLAlchemy, Alembic | [x] | s-20261106-1710 | T-002 | [T-003](T-003-api-skeleton.md) |
-| T-004 | AI skeleton: FastAPI, health, provider registry stub | [>] | s-20261106-1825 | T-002 | [T-004](T-004-ai-skeleton.md) |
+| T-004 | AI skeleton: FastAPI, health, provider registry stub | [x] | s-20261106-1825 | T-002 | [T-004](T-004-ai-skeleton.md) |
 | T-005 | Web scaffold (T3-style) + typed API client | [ ] | - | T-002 | [T-005](T-005-web-scaffold.md) |
 | T-006 | Docs set + AGENTS.md contract | [x] | manager | none | written during planning — **verified 2026-11-06** |
 
@@ -199,6 +199,36 @@ per request with method, path, status, duration and a request id. The formatter 
 and logs an exception's **type** only, never its message.
 
 **Next tasks: T-004** (ai skeleton) and **T-005** (web scaffold) — both released.
+
+### 2026-11-06 · manager s-20261106-1635 — T-004 verification (ai skeleton)
+
+T-004 came back at `review` (worker `s-20261106-1825`). The manager rebuilt the ai image from the
+committed code and re-ran all eight `## Done when` checks.
+
+**Verdict: accepted.** `pytest -q` → 12 passed · `ruff check` / `ruff format --check` clean ·
+`/health` → `{"status":"ok"}` · `/ready` → 200, and **503** with the failing dependency named
+(redis stopped → `redis:"error"`, postgres stopped → `db:"error"`), both restored → 200 ·
+registry names → **`MiniMax-M3.1-Flash deepseek-v4-pro deepseek-flash`** · manager `base_url` →
+**`https://api.minimax.io/v1`**, and `judge` correctly falls back to `deepseek-flash` ·
+`llm_calls` has exactly the 14 documented columns and 3 indexes, migration round-trips ·
+**no network** in the suite (re-run with dead proxies → 12 passed).
+
+**The two-Alembic-projects problem was real and the worker solved it.** Both trees point at the same
+database, so the default `alembic_version` table would have collided — the ai tree would have read
+the api's `0001`, skipped its own migration, and `llm_calls` would never have existed. The ai
+project sets `version_table = "alembic_version_ai"` in both the online and offline path; the
+manager confirmed `alembic_version = 0001` and `alembic_version_ai = 0001` side by side, with the
+api tree untouched by the ai tree's round trip.
+
+**Manager fix — the docs were wrong, not the code.** `DATA_MODEL.md` §3 and `AD-005` both claimed
+"one Alembic project". The implementation is right; the docs were corrected and **`AD-012`** now
+records the decision and its failure mode. `SETUP.md` §4 now says the two projects must be applied
+separately. The T-020/T-023 workers must not use the default `alembic_version` table.
+
+**The key never leaks.** `repr(model)` has no key, `describe()` returns only role/provider/model/
+base_url, and the container logs contain no key-ish field.
+
+**Next task: T-005** (web scaffold) — released.
 
 ## Error log
 

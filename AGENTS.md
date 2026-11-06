@@ -319,11 +319,14 @@ gap-finder/
   URLs; `scripts/check-env.ps1` proves every pin.
 - **The api service is real** (T-003): settings, structured JSON logs with request ids, the error
   envelope, async SQLAlchemy, the `sessions` / `documents` / `session_audit` tables and their
-  Alembic migration. `/api/v1/health` and `/api/v1/ready` check Postgres and Redis. The **ai
-  service and the web app are still stubs** — T-004 and T-005 replace them.
-- **Q0 · Foundation is the next quest** (`docs/quests/Q0-foundation.md`). **T-001, T-002 and T-003
-  are done.** The next tasks are **T-004** (ai skeleton) and **T-005** (web scaffold) — they can
-  run in parallel.
+  Alembic migration. `/api/v1/health` and `/api/v1/ready` check Postgres and Redis.
+- **The ai service is real** (T-004): the same shape plus a lazy model registry
+  (`model_for('manager'|'worker'|'worker_fast'|'judge')`) and the `llm_calls` ledger table. It owns
+  **only** `llm_calls`. The **web app is still a stub** — T-005 replaces it.
+- **Two Alembic projects, one database** (`AD-012`): `apps/api/alembic` uses `alembic_version`,
+  `apps/ai/alembic` uses `alembic_version_ai`. Apply them separately.
+- **Q0 · Foundation is the next quest** (`docs/quests/Q0-foundation.md`). **T-001, T-002, T-003 and
+  T-004 are done.** The next task is **T-005** (web scaffold).
 - **Q0 and Q1 have task briefs** (`docs/tasks/T-001…`, `T-002…` … `T-014…`). Q2–Q4 are planned in the
   board and their briefs get written by the manager when the quest opens. **Do not start a task
   without a file.**

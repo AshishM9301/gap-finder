@@ -4,6 +4,21 @@ ADR-style. Newest first. Each entry: what was decided, why, and what it costs us
 
 ---
 
+## AD-012 — Two Alembic projects over one database, with namespaced version tables
+**Decision.** `apps/api/alembic` and `apps/ai/alembic` are two separate projects against the same
+`gapfinder` database. The api project uses the default `alembic_version` table; the ai project sets
+`version_table = "alembic_version_ai"` (online **and** offline mode).
+**Why.** Each service owns its own tables (`AD-005`), so each owns its own migration tree — and one
+shared version table would be a silent, nasty failure: the ai project would read the api's
+revision number, decide its own migration had already been applied, and skip it. The ai tables
+would simply never exist, and both services would then write to the same row on every upgrade.
+A second table costs nothing and makes the two trees independent.
+**Cost.** Two `alembic.ini` files and two revision chains to keep in step with the code. Migrations
+must be applied per service (`docker compose exec api alembic upgrade head`, `… exec ai alembic
+upgrade head`), and in production they are a release step, not a boot step (T-045).
+
+---
+
 ## AD-011 — The score's experience factor is defined, and both deltas are reported
 **Decision.** `experience_fit = clamp(1 - (max(0, experience_delta) + max(0, seniority_delta)) / 2, 0, 1)`
 is the single place the experience and seniority deltas enter the score. The report's `factors`
@@ -127,9 +142,10 @@ cheap).
 **Decision.** A single database `gapfinder`. `apps/api` owns `sessions`, `documents`,
 `session_audit`; `apps/ai` owns `jobs`, `job_events`, `tasks`, `task_reports`,
 `task_verifications`, `decisions`, `chunks`, `analyses`, `llm_calls`, `skill_catalog`.
-**Why.** One backup story, one connection string, one migration project. Ownership is enforced by
+**Why.** One backup story, one connection string, one database. Ownership is enforced by
 convention and by the rule that neither service reads the other's tables — the API asks the AI
-service over HTTP and receives progress over Redis pub/sub.
+service over HTTP and receives progress over Redis pub/sub. The migration trees are **two**, not one:
+each service owns its own tables, so each owns its own Alembic project (`AD-012`).
 **Cost.** A future split into two databases is a migration, not a redesign.
 
 ---

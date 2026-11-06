@@ -251,9 +251,16 @@ Seeded from `scripts/seed_catalog.py` (~300 skills, software engineering + data/
 ## 3. Migrations
 
 - **Alembic**, one revision per change, committed to git.
-- Two migration trees would be over-engineering: one database, one Alembic project, but the
-  `apps/api` and `apps/ai` services each own their table set. The **api** service runs migrations in
-  dev (`alembic upgrade head` on boot); in production migrations run as a release step.
+- **One database, two Alembic projects** — `apps/api/alembic` and `apps/ai/alembic`. Each service owns
+  its own table set, so each owns its own migration tree.
+- **The two trees must not share a version table.** The api project uses the default
+  `alembic_version`; the ai project uses **`alembic_version_ai`** (`version_table` in
+  `apps/ai/alembic/env.py`). With one shared table the ai tree would read the api's revision, decide
+  its own migration was already applied, and skip it — and the two services would fight over one
+  row. See `AD-012` in [`DECISIONS.md`](DECISIONS.md).
+- In dev, apply them explicitly:
+  `docker compose exec api alembic upgrade head` and `docker compose exec ai alembic upgrade head`.
+  In production migrations are a **release step** (T-045), not something a container does on boot.
 - The `vector` extension is created by `infra/postgres/init.sql` on first boot of the volume.
 
 ## 4. Retention
