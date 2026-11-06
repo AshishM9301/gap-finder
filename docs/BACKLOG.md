@@ -38,3 +38,6 @@ Raw ideas. **The manager** owns this file. A one-liner here is not a task — a 
 - [ ] Object storage when the server's disk becomes the bottleneck (AD-006c)
 - [ ] Rate limits per session and per IP
 - [ ] A nightly "the report is stale, re-run it" check for long-lived sessions
+- [ ] **eslint 10** — we are pinned to `9.39.5` because `eslint-config-next 16.4.5` pulls plugins
+      that cap their peer at `^9`. npm marks the 9.x line end-of-life. Revisit when
+      `eslint-config-next` supports 10 (found during T-001, 2026-11-06).

@@ -8,7 +8,7 @@
 
 | ID | Task | Status | Depends |
 |---|---|---|---|
-| T-001 | Version lock + environment proof | ready | none |
+| T-001 | Version lock + environment proof | done | none |
 | T-002 | Repo skeleton + Docker Compose (5 services healthy) | ready | T-001 |
 | T-003 | API skeleton: FastAPI app, health, SQLAlchemy, Alembic | ready | T-002 |
 | T-004 | AI skeleton: FastAPI app, health, provider registry stub | ready | T-002 |

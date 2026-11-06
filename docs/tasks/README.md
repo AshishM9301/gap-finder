@@ -1,6 +1,7 @@
 # TASK BOARD
 
-The manager owns this file. Workers only touch their own task file.
+The manager owns this file. Workers update **only their own row**; they never rewrite the tables,
+the notes or the logs.
 
 **Status:** `ready` · `in-progress` · `review` · `done` · `blocked`
 
@@ -12,7 +13,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 
 | ID | Task | Status | Owner | Depends | Brief |
 |---|---|---|---|---|---|
-| T-001 | Version lock + environment proof | [ ] | - | none | [T-001](T-001-version-lock-and-environment-proof.md) |
+| T-001 | Version lock + environment proof | [x] | s-20261106-1430 | none | [T-001](T-001-version-lock-and-environment-proof.md) |
 | T-002 | Repo skeleton + Docker Compose (5 services healthy) | [ ] | - | T-001 | [T-002](T-002-repo-skeleton-and-compose.md) |
 | T-003 | API skeleton: FastAPI, health, SQLAlchemy, Alembic | [ ] | - | T-002 | [T-003](T-003-api-skeleton.md) |
 | T-004 | AI skeleton: FastAPI, health, provider registry stub | [ ] | - | T-002 | [T-004](T-004-ai-skeleton.md) |
@@ -105,6 +106,35 @@ all agree with each other and with `docker-compose.yml` / `.env.example` /
 
 **Next task: T-001** (version lock + environment proof). It is `ready`, it depends on nothing, and
 its brief is complete.
+
+### 2026-11-06 · manager s-20261106-1528 — T-001 verification (version lock + environment proof)
+
+T-001 came back at `review` (worker `s-20261106-1430`). The manager re-ran all seven
+`## Done when` checks instead of reading the report, and re-derived the worker's three dependency
+conflicts from the registry metadata.
+
+**Verdict: accepted.** The four pins that deviate from `docs/research/00-versions.md` are forced by
+the upstream metadata, not chosen for convenience:
+
+| Pin | Researched | Pinned | Why (verified against the registry) |
+|---|---|---|---|
+| `redis` (client) | `8.1.0` | `5.3.1` | `arq 0.28.0` declares `redis[hiredis]<6,>=4.2.0` — 8.1.0 is unresolvable. The *server* stays `redis:7-alpine` |
+| `pymupdf` | `2.1` | `1.28.2` | `2.1` is a bundle (`onnxruntime`, `pymupdf-layout`, `pymupdf4llm`, numpy…). `1.28.2` has an empty `requires_dist` |
+| `typescript` | `7.0.2` | `5.9.3` | `openapi-typescript 7.13.0` peers `typescript: ^5.x`; `typescript-eslint 8.72.1` peers `>=4.8.4 <6.1.0` |
+| `eslint` | `10.14.0` | `9.39.5` | `eslint-plugin-react` / `-import` / `-jsx-a11y` (pulled by `eslint-config-next 16.4.5`) all cap their eslint peer at `^9` |
+
+**The researched pins were wrong; the worker was right.** `docs/research/00-versions.md` now carries
+the corrected set. The manager also checked the Docker side: every pin's `requires_python` admits
+3.13, and `asyncpg` / `orjson` ship cp313 manylinux wheels while `pymupdf` ships cp310-abi3 — so
+`python:3.13-slim` needs no compiler in T-002.
+
+Manager fixes applied while reviewing: the `pnpm-lock.yaml` added to T-001's file list (T-002 needs
+it for `--frozen-lockfile`); one wrong peer-range parenthetical in the research file corrected;
+`import pymupdf` (not `fitz`) carried into T-021's brief; the eslint-10 upgrade filed in
+`docs/BACKLOG.md`. The worker's files were uncommitted — git is the ledger, so the manager
+committed them.
+
+**Next task: T-002** (repo skeleton + Docker Compose).
 
 ## Error log
 

@@ -310,11 +310,13 @@ gap-finder/
 
 ## 11. Current state
 
-- **The repo is documentation-only.** No application code exists yet. `docker-compose.yml`,
-  `.env.example`, `infra/postgres/init.sql` and the whole `docs/` set are written; `apps/` does not
-  exist yet, and `scripts/` arrives with T-001/T-002.
-- **Q0 · Foundation is the next quest** (`docs/quests/Q0-foundation.md`). The first task is **T-001**
-  (version lock + environment proof).
+- **There is no application code yet** — only the version lock (T-001: `apps/*/requirements.txt`,
+  `apps/web/package.json`, `scripts/check-env.ps1`). `docker-compose.yml`, `.env.example` and
+  `infra/postgres/init.sql` are written; the three app images do not exist yet.
+- **Q0 · Foundation is the next quest** (`docs/quests/Q0-foundation.md`). **T-001 is done** (the
+  version lock is in `apps/api/requirements.txt`, `apps/ai/requirements.txt` and
+  `apps/web/package.json`; `scripts/check-env.ps1` proves it). The next task is **T-002** (repo
+  skeleton + Docker Compose).
 - **Q0 and Q1 have task briefs** (`docs/tasks/T-001…`, `T-002…` … `T-014…`). Q2–Q4 are planned in the
   board and their briefs get written by the manager when the quest opens. **Do not start a task
   without a file.**

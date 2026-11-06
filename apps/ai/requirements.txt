@@ -1,0 +1,40 @@
+# Pinned exactly - no ^, ~ or >= ranges. Source of truth: docs/research/00-versions.md.
+# The api and ai services share one list for now; split only when a dependency is
+# genuinely service-specific.
+
+# web framework
+fastapi==0.162.0
+uvicorn==0.54.0
+pydantic==2.14.3
+pydantic-settings==2.16.2
+python-multipart==0.0.33
+
+# data layer
+sqlalchemy==2.1.8
+alembic==1.20.1
+asyncpg==0.32.0
+
+# agents / queue
+langchain==1.4.9
+langchain-core==1.7.6
+langchain-openai==1.7.4
+langgraph==1.2.20
+langgraph-checkpoint-postgres==3.2.0
+arq==0.28.0
+# arq 0.28.0 requires redis<6, so the client is the 5.x line (the *server* stays
+# redis:7-alpine; the client major is not the server major).
+redis==5.3.1
+
+# parsers
+# 1.28.2 is the classic wheel-only PyMuPDF (no runtime deps). The 2.x line is a
+# bundle that also pulls pymupdf-layout + onnxruntime + pymupdf4llm; we do not need
+# that weight just to parse a PDF. See docs/research/00-versions.md.
+pymupdf==1.28.2
+python-docx==1.2.0
+
+# utilities / tests
+httpx==0.28.1
+orjson==3.13.0
+pytest==9.2.0
+pytest-asyncio==1.4.1.post1
+ruff==0.17.4

@@ -23,8 +23,8 @@ one?
 | `langgraph` | `1.2.20` | the graph runtime the agents run on |
 | `langgraph-checkpoint-postgres` | `3.2.0` | resumable agent state |
 | `arq` | `0.28.0` | the Redis queue worker |
-| `redis` | `8.1.0` | queue + pub/sub client |
-| `pymupdf` | see the note | PDF parsing |
+| `redis` | `5.3.1` | queue + pub/sub **client**. `arq 0.28.0` requires `redis<6`, so the 8.x client cannot coexist with it. The *server* is still `redis:7-alpine` — client and server versions are independent |
+| `pymupdf` | `1.28.2` | PDF parsing. The last 1.x release; wheel-only, no runtime deps. The 2.x line is a bundle that pulls `pymupdf-layout` + `onnxruntime` + `pymupdf4llm` — weight we do not need |
 | `python-docx` | `1.2.0` | DOCX parsing |
 | `python-multipart` | `0.0.33` | FastAPI multipart uploads |
 | `httpx` | `0.28.1` | the test client + calling providers |
@@ -33,9 +33,13 @@ one?
 | `pytest-asyncio` | `1.4.1.post1` | async tests |
 | `ruff` | `0.17.4` | lint + format |
 
-> **PyMuPDF:** the PyPI `pymupdf` alias currently reports `2.1`, but the real release line is `1.2x`
-> (the project changed its versioning). Verify with `pip index versions pymupdf` and pin the
-> concrete release you install. Do not trust the alias version.
+> **PyMuPDF:** `pip index versions pymupdf` (2026-11-06) lists `2.1, 2.0, 1.28.2, 1.28.0, 1.27.x…`.
+> The 2.x line is real (2.0 → 2026-10-19, 2.1 → 2026-11-02) but it is a **bundle**:
+> `requires_dist` = `pymupdf-layout`, `pymupdf_layout`, `pymupdf4llm`, `onnxruntime`, `numpy`,
+> `networkx`, `pyyaml`, `psutil`, `tabulate`. `1.28.2` (2026-08-06) is the last wheel-only 1.x and has
+> **no** runtime deps — pin it. Both ship a `cp310-abi3-win_amd64` wheel that runs on 3.14.
+> `import fitz` still works on 1.28.2 but prints a deprecation warning; new code should
+> `import pymupdf`.
 
 **Optional:** `deepagents` — only if we switch the critic to the beta `RubricMiddleware`, which needs
 `deepagents>=0.6.5`. Check `pip index versions deepagents` before pinning.
@@ -46,11 +50,15 @@ one?
 |---|---|---|
 | `next` | `16.4.5` | App Router |
 | `react` / `react-dom` | `19.3.1` | |
-| `typescript` | `7.0.2` | **verify**: Next 16's types may still expect the 5.x line. If `pnpm typecheck` complains, pin the latest `5.x` instead and note it here |
+| `typescript` | `5.9.3` | **deviation from the researched `7.0.2`**: TS 7 is the native port, but Next 16.4.5's lint toolchain (`@typescript-eslint/*` 8.72.1, peer `>=4.8.4 <6.1.0`) and `openapi-typescript 7.13.0` (peer `^5.x`) do not support it. `tsc --version` on 5.9.3 resolves and Next starts |
 | `tailwindcss` | `4.3.4` | v4 syntax (`text-(--ink)`, `bg-(--pill)`) |
 | `@tanstack/react-query` | `5.106.1` | server state |
-| `eslint` | `10.14.0` | the rule that bans a second `fetch(` call site |
+| `eslint` | `9.39.5` | **deviation from the researched `10.14.0`**: `eslint-config-next 16.4.5` pulls `eslint-plugin-import` / `-jsx-a11y` / `-react` whose peer ranges stop at `^9`, so 10 leaves unmet peers. (`typescript-eslint 8.72.1` itself *does* accept `^10` — `^8.57.0 || ^9.0.0 || ^10.0.0` — but the plugins are the blocker.) 9.39.5 is the newest 9.x. Note: npm marks the 9.x line end-of-life — revisit when `eslint-config-next` supports 10. The rule that bans a second `fetch(` call site lives in the web ESLint config (T-005) |
 | `openapi-typescript` | `7.13.0` | generates the typed client from the live spec |
+| `@types/node` | `24.19.2` | typed Node globals; tracks the Node 24 runtime (latest `26.x` targets Node 26) |
+| `@types/react` / `@types/react-dom` | `19.3.0` | React 19 types |
+| `@tailwindcss/postcss` | `4.3.4` | the Tailwind v4 PostCSS plugin |
+| `eslint-config-next` | `16.4.5` | must match the `next` version |
 
 ### Infrastructure
 
@@ -87,8 +95,43 @@ curl -s https://registry.npmjs.org/<pkg>/latest | python -c "import json,sys;pri
 
 **Gotchas**
 
-- `typescript` `7.x` is the native port; the 5.x line is still widely used. Check what Next expects.
-- `pymupdf`'s PyPI alias version is not the release version (see above).
+- `typescript` `7.x` is the native port; Next 16's lint chain rejects it (see the node table). Stay on `5.9.3`.
+- `pymupdf` 2.x is a bundle, not a drop-in upgrade of 1.x (see above).
 - `langchain` has a fast release cadence and the middleware requirements move (`>=1.3.14`, `>=1.3.16`,
   `>=1.4.9` in the docs we read). Pin it, and re-read the middleware requirements when upgrading.
-- `redis` 8 is AGPLv3. 7.x is BSD-3. Keep 7.
+- `redis` 8 is AGPLv3. 7.x is BSD-3. Keep 7. The **client** is `redis==5.3.1` because `arq 0.28.0`
+  pins `redis<6`; do not "upgrade" the client to 8 without replacing or upgrading `arq`.
+- **Python 3.13 in Docker is safe.** Every pin's `requires_python` has an open lower bound (≤ 3.11)
+  and no upper bound below 3.14. The three compiled packages all ship cp313 / cp310-abi3
+  manylinux x86_64 wheels — `asyncpg-0.32.0-cp313-cp313-manylinux…`, `orjson-3.13.0-cp313-cp313-manylinux…`,
+  `pymupdf-1.28.2-cp310-abi3-manylinux_2_28_x86_64` — so `python:3.13-slim` needs no compiler.
+
+### Live checks (2026-11-06, worker `s-20261106-1430`)
+
+Environment: Python 3.14.7 · Node v24.18.0 · pnpm 11.3.0. All Python pins were installed into a repo
+`.venv` (gitignored) from both `requirements.txt` files, and `pip check` reported
+`No broken requirements found.`
+
+```text
+$ python -m pip index versions pymupdf
+pymupdf (2.1)
+Available versions: 2.1, 2.0, 1.28.2, 1.28.0, 1.27.2.3, 1.27.2.2, 1.27.2, 1.27.1, 1.26.7, ...
+```
+
+```text
+$ npm view next dist-tags          -> latest: '16.4.5'        (not a prerelease)
+$ npm view react dist-tags         -> latest: '19.3.1'        (not a prerelease)
+$ npm view tailwindcss dist-tags   -> latest: '4.3.4'         (not a prerelease)
+$ npm view typescript dist-tags    -> latest: '7.0.2'         (native port; rejected by Next's lint chain)
+$ npm view eslint dist-tags        -> latest: '10.14.0', maintenance: '9.39.5'
+$ npm view @tanstack/react-query dist-tags -> latest: '5.106.1'
+$ npm view openapi-typescript dist-tags    -> latest: '7.13.0'
+$ npm view @types/node dist-tags   -> latest: '26.6.6' (Node 24 line pinned: 24.19.2)
+$ npm view @types/react dist-tags  -> latest: '19.3.0'
+$ npm view @types/react-dom dist-tags -> latest: '19.3.0'
+$ npm view @tailwindcss/postcss dist-tags -> latest: '4.3.4'
+$ npm view eslint-config-next dist-tags   -> latest: '16.4.5'
+```
+
+`pnpm peers check` in `apps/web` → `No peer dependency issues found.` with the pinned set.
+`scripts/check-env.ps1` → every Python and npm pin matches the installed version, exit 0.
