@@ -10,6 +10,9 @@ pydantic-settings==2.16.2
 python-multipart==0.0.33
 
 # data layer
+# SQLAlchemy 2.1 moved greenlet out of the base install into the "asyncio" extra; async
+# SQLAlchemy (create_async_engine et al.) cannot import without it. Pin it explicitly.
+greenlet==3.5.6
 sqlalchemy==2.1.8
 alembic==1.20.1
 asyncpg==0.32.0

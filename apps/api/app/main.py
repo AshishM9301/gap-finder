@@ -1,10 +1,92 @@
-"""gap-finder api — T-002 stub. T-003 replaces this with the real service."""
+import logging
+import time
+import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
+from starlette.middleware.base import RequestResponseEndpoint
 
-app = FastAPI(title="gap-finder api", version="0.1.0")
+from app.api.v1.router import api_router
+from app.core.config import get_settings
+from app.core.errors import register_exception_handlers
+from app.core.logging import configure_logging, request_id_var
+from app.db.session import engine
+
+logger = logging.getLogger(__name__)
 
 
-@app.get("/api/v1/health")
-async def health() -> dict[str, str]:
-    return {"status": "ok"}
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    settings = get_settings()
+    logger.info(
+        "service_started",
+        extra={"service": settings.app_name, "version": settings.app_version},
+    )
+    yield
+    await engine.dispose()
+    logger.info("service_stopped", extra={"service": settings.app_name})
+
+
+async def request_context_middleware(
+    request: Request, call_next: RequestResponseEndpoint
+) -> Response:
+    """Attach a request id and emit one structured line per request. No user content."""
+
+    request_id = request.headers.get("x-request-id") or uuid.uuid4().hex
+    token = request_id_var.set(request_id)
+    started = time.perf_counter()
+    try:
+        response = await call_next(request)
+    except Exception:
+        logger.exception(
+            "request_failed",
+            extra={
+                "method": request.method,
+                "path": request.url.path,
+                "duration_ms": round((time.perf_counter() - started) * 1000, 2),
+            },
+        )
+        raise
+    else:
+        response.headers["x-request-id"] = request_id
+        logger.info(
+            "request_complete",
+            extra={
+                "method": request.method,
+                "path": request.url.path,
+                "status_code": response.status_code,
+                "duration_ms": round((time.perf_counter() - started) * 1000, 2),
+            },
+        )
+        return response
+    finally:
+        request_id_var.reset(token)
+
+
+def create_app() -> FastAPI:
+    settings = get_settings()
+    configure_logging(settings.log_level)
+
+    application = FastAPI(
+        title=settings.app_name,
+        version=settings.app_version,
+        lifespan=lifespan,
+    )
+
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+    application.middleware("http")(request_context_middleware)
+
+    register_exception_handlers(application)
+    application.include_router(api_router, prefix="/api/v1")
+    return application
+
+
+app = create_app()
