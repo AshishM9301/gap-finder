@@ -1,0 +1,40 @@
+# BACKLOG
+
+Raw ideas. **The manager** owns this file. A one-liner here is not a task — a task is a file in
+`docs/tasks/`. Promote an idea into a quest/task when it is worth doing.
+
+## Product
+
+- [ ] Let the user paste a JD as well as upload it (already in the v1 scope — keep it visible here until Q1 ships)
+- [ ] Show the extracted profile and let the user **correct it** before matching runs
+- [ ] Side-by-side diff of two analyses of the same document with different prompts (the replay endpoint exists for the AI team; expose it)
+- [ ] Compare two JDs and show which one fits better
+- [ ] Export the report as PDF (v1 ships Markdown + JSON)
+- [ ] Multi-document input: resume + portfolio + certificates in one analysis
+- [ ] "Rewrite this bullet point to include the missing skill" — a targeted resume rewriter
+- [ ] Salary / seniority read for the matched role
+- [ ] A "what would move the score by 5 points" explainer
+
+## Accounts & credits (parked — the owner will decide the details)
+
+- [ ] Login: email/password, Google, GitHub, or a magic link?
+- [ ] 10 free credits on signup — what is one credit?
+- [ ] Do free credits reset monthly, or are they one-off?
+- [ ] Bring-your-own-key: which providers can a user bring? Where are the keys stored?
+- [ ] Show the user which model produced their analysis
+- [ ] What happens at zero credits?
+
+## AI quality
+
+- [ ] Embeddings — pick a provider (no MiniMax/DeepSeek embeddings available on our APIs)
+- [ ] Live course / certification search (needs a search API key) — T-044
+- [ ] A second judge model to cross-check the critic
+- [ ] Prompt A/B testing harness over the golden set
+- [ ] Per-domain catalogue packs (nursing, law, teaching, finance)
+
+## Infra
+
+- [ ] Move to a server: prod compose overlay + a runbook (T-045)
+- [ ] Object storage when the server's disk becomes the bottleneck (AD-006c)
+- [ ] Rate limits per session and per IP
+- [ ] A nightly "the report is stale, re-run it" check for long-lived sessions

@@ -1,0 +1,170 @@
+# SETUP
+
+Dev environment for gap-finder. Verified on Windows 11 + PowerShell, Docker 29, Node 24, Python 3.14.
+
+> **State:** the compose file, `.env.example` and the docs exist. **The application images do not
+> exist yet** — they arrive with **T-002 (repo skeleton + compose)** and **T-003/T-004 (api/ai
+> skeletons)**. Until then `docker compose up` will fail on the missing build contexts. That is
+> expected, not a bug.
+
+---
+
+## 0. Prerequisites
+
+| Tool | Version | Check |
+|---|---|---|
+| Docker + Compose | 29.x / v2+ | `docker version` and `docker compose version` |
+| Python | 3.13+ | `python --version` |
+| Node.js | 22+ | `node --version` |
+| pnpm | 9+ | `pnpm --version` |
+
+Pinned dependency versions live in `docs/research/00-versions.md`. **Do not re-derive them.**
+
+---
+
+## 1. Configure
+
+```powershell
+copy .env.example .env      # then edit
+```
+
+The only values you must fill in for the AI to work:
+
+| Variable | What |
+|---|---|
+| `AI_MANAGER_API_KEY` | MiniMax key — the **manager** |
+| `AI_WORKER_API_KEY` | DeepSeek key — the **worker** |
+
+Everything else has a working default. The model names, the bases and the reasoning effort are in
+`docs/research/01-minimax-api.md` and `02-deepseek-api.md`.
+
+**Never commit `.env`.** It is gitignored. Only `.env.example` (with empty values) goes in the repo.
+
+---
+
+## 2. Datastores
+
+```powershell
+docker compose up -d postgres redis
+docker compose ps          # postgres + redis should report "healthy"
+```
+
+| Service | Image | Port | Credentials |
+|---|---|---|---|
+| `postgres` | `pgvector/pgvector:pg17` | 5432 | user `gapfinder`, password `gapfinder`, db `gapfinder` |
+| `redis` | `redis:7-alpine` | 6379 | no auth |
+
+Data lives in the named volumes `pgdata` and `redisdata` and survives `docker compose down`.
+Use `docker compose down -v` to wipe them.
+
+> **pgvector**: the `vector` extension is created by `infra/postgres/init.sql` on first boot of the
+> volume. If you recreate the volume, the extension is created again. If you attach to an existing
+> volume, run `CREATE EXTENSION IF NOT EXISTS vector;` by hand.
+
+---
+
+## 3. The API service
+
+```powershell
+cd apps/api
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+
+copy .env.example .env     # inside apps/api, if the service needs its own file
+
+.\.venv\Scripts\python.exe -m alembic upgrade head
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8000
+```
+
+`http://localhost:8000/api/v1/health` → `{"status":"ok","db":"ok","redis":"ok"}`
+
+---
+
+## 4. The AI service
+
+```powershell
+cd apps/ai
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8001
+.\.venv\Scripts\python.exe -m arq app.worker.WorkerSettings      # the queue worker
+```
+
+`http://localhost:8001/health` → `{"status":"ok"}`
+
+---
+
+## 5. The web app
+
+```powershell
+cd apps/web
+pnpm install
+pnpm dev            # http://localhost:3000
+```
+
+The browser talks to `http://localhost:8000` (`NEXT_PUBLIC_API_URL`).
+
+---
+
+## 6. The web app's typed API client
+
+The client types are generated from the live OpenAPI spec:
+
+```powershell
+cd apps/web
+pnpm api:types      # writes packages/shared (or apps/web/src/lib/api/types.ts)
+```
+
+**Rule:** `apps/web/src/lib/api/client.ts` is the only file allowed to call `fetch`. An ESLint rule
+bans `fetch(` everywhere else under `src/`, so a second call site fails `npm run lint`. Server code
+builds an absolute base URL from the trusted `API_INTERNAL_URL` env var — never from the request's
+`host` or `x-forwarded-host` headers.
+
+---
+
+## 7. Checks
+
+```powershell
+# api
+docker compose exec api pytest -q
+docker compose exec api ruff check .
+
+# ai
+docker compose exec ai pytest -q
+docker compose exec ai ruff check .
+docker compose exec ai pytest tests/evals -q     # golden eval - NO api key needed
+
+# web
+cd apps/web
+pnpm lint ; pnpm typecheck ; pnpm build
+```
+
+---
+
+## 8. Local data (what lives where)
+
+| Path | What | Git |
+|---|---|---|
+| `data/uploads/{session_id}/` | the uploaded files | ignored |
+| `data/artifacts/{job_id}/` | extracted text, profiles, match tables, `report.md`, `run.md` | ignored |
+| `data/logs/` | structured JSON logs | ignored |
+
+**Delete `data/` to reset.** Nothing in it is precious — the product's promise is that user data
+does not outlive the session.
+
+---
+
+## 9. Troubleshooting
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| `docker compose up` fails on `api`/`ai`/`web` | the images do not exist yet | expected until T-002/T-003/T-004 land |
+| `relation "vector" does not exist` | the extension was not created | `CREATE EXTENSION IF NOT EXISTS vector;` in the database |
+| `connection refused` on 5432 | the container is not healthy | `docker compose logs postgres` |
+| The AI service returns empty content | MiniMax's `max_tokens` was too small (thinking tokens count against it) | see `docs/research/01-minimax-api.md` |
+| The AI service 400s on `reasoning_effort` | the model does not support that effort value | see `docs/research/01-minimax-api.md` |
+| The worker agent's tool calls lose their reasoning | `reasoning_content` not preserved across turns | the T-027 spike; see `docs/research/01-minimax-api.md` |
+| `pytest tests/evals` tries to reach the network | a test imported a live client | the eval suite must run with **no** API key — that is the contract |

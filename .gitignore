@@ -1,0 +1,22 @@
+# env
+.env
+.env.local
+*.local
+
+# python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# node
+node_modules/
+.next/
+.turbo/
+dist/
+
+# runtime data (uploads, db volumes) - never commit user docs
+data/
+*.log

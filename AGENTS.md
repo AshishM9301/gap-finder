@@ -1,0 +1,395 @@
+# AGENTS.md — Operating contract for gap-finder
+
+**Read this file completely before doing anything.** You may be a fresh session with zero conversation
+context. Everything you need is in this repo. Never rely on memory of a previous session — if it isn't
+written down here or in `docs/`, it doesn't exist.
+
+---
+
+## 1. What this project is
+
+**gap-finder** — a local, privacy-first gap analyser.
+
+- A user uploads a **PDF / DOCX / TXT** (their resume or any document) and gives a **job description**
+  (pasted text or an uploaded file).
+- The app returns a **gap report**: which skills/experience the JD requires that the document does not
+  cover · which **courses** to take to close each gap (ordered, hours, free vs paid) · which
+  **certifications** apply and which are **formally required** vs merely preferred · a **match score**
+  with the factors behind it · **resume tips** aimed at the specific gaps · a plain read on **how
+  strong the fit is** (a band and its reasoning, never a made-up probability).
+- **The privacy promise is the product:** nothing is kept. The session and the uploaded file are
+  deleted the moment the user leaves.
+- **Backend is FastAPI + PostgreSQL (pgvector) + SQLAlchemy 2 (async) + Alembic.** The web app is
+  **Next.js** (T3-style folders, TypeScript, Tailwind) and talks **plain REST** to FastAPI. There is no
+  tRPC, no NextAuth, no Prisma in the browser.
+- **Three deployables, one repo:** `apps/web` (the browser app) · `apps/api` (sessions, uploads, SSE,
+  delete-on-leave) · `apps/ai` (the LangChain brain: a **manager** and a **worker** agent, plus the
+  queue worker). The AI service is stateless and separately deployable — its failures never take the
+  API down.
+- **Two models, two roles:** the **manager** is **MiniMax** (`MiniMax-M3.1-Flash`) — it plans, delegates
+  and verifies. The **worker** is **DeepSeek** (`deepseek-v4-pro` for hard steps, `deepseek-flash` for
+  bulk) — it executes a brief and reports back. Both providers speak the OpenAI API, so one provider
+  implementation covers both.
+
+---
+
+## 2. Non-negotiable rules
+
+1. **One task per session.** Pick one task from `docs/tasks/README.md`, do it, report, stop.
+2. **Never widen your own scope.** If a task needs more work, write it in the report and stop. The
+   manager re-splits.
+3. **Read only what your task lists.** The `files:` list in the task file + the research file it links.
+   Do not read the whole repo, do not read `docs/PLAN.md` top-to-bottom.
+4. **Never re-research.** If `docs/research/` has the topic, read that file instead of searching the
+   web. If you learn something new, **write it into the task file's `## Research notes`** so the next
+   session doesn't repeat you.
+5. **Pin exact versions.** No `^`/`~`/`>=` ranges in `package.json` or `pyproject.toml`. Before pinning
+   any npm package, run `npm view <pkg> dist-tags` and confirm `latest` is not a prerelease
+   (`-rc`, `-beta`, `-dev`, `-alpha`). See `docs/research/00-versions.md`.
+6. **Never commit secrets.** `.env` is gitignored. Only `.env.example` with empty values goes in the repo.
+7. **Privacy invariants** (breaking these breaks the product's core promise):
+   - **No user data is ever committed, logged, or pasted into a doc.** Resume text, JD text, extracted
+     profiles, analysis payloads and uploaded files stay in the running app and in `data/` (gitignored).
+   - **No user data goes into `docs/`, `docs/tasks/`, `AGENTS.md`, a task report, or a git commit.**
+     Describe the *shape* of a failure, never its content. Paste code and command output, not user text.
+   - Nothing is written to the repo's stdout/logs that contains file contents or extracted profile data.
+   - Deletion is a **hard delete** (rows + files on disk), never soft delete.
+   - The `PII` middleware is on by default: identifiers are redacted **before** a provider sees them.
+8. **The LLM never computes the score.** Code computes the score, its components and the band; the model
+   only explains the numbers it was given. A number that changes because the temperature changed is a
+   bug.
+9. **Report honestly.** If a verification failed, say so in the report with the actual output. A false
+   "verified" costs more than a failed task.
+10. **Finish the session properly:** board updated, `## Report` appended, `status` set. A session that
+    ends without a report is wasted work.
+
+---
+
+## 3. Which role am I?
+
+| The user says | You are |
+|---|---|
+| "plan", "break this down", "verify the work", "change task T-0xx", "create a task", "what's next" | **Manager** |
+| "do the next task", "implement T-0xx", "work on the next task" | **Worker** |
+| anything else | Read `docs/tasks/README.md`; if a task is `ready` → **Worker**; if a task is at `review` → **Manager** (verify it). |
+
+**The manager and the worker run in separate sessions and never share one.** The manager is the
+**MiniMax** session, the worker is the **DeepSeek** session. All handoff happens through files.
+
+The **runtime** has the same two roles inside the app (`apps/ai`): a manager agent and a worker agent,
+handing off through a task brief and a report. The same vocabulary, the same lifecycle — see
+`docs/AGENT_PROTOCOL.md`.
+
+---
+
+## 4. Worker procedure
+
+```
+1. Read AGENTS.md (this file) → docs/tasks/README.md
+2. Pick the FIRST task with status "ready" whose depends are all "done".
+   If nothing is ready → say so and stop.
+3. Open that task file. Read it fully. Read only the files in its `files:` list
+   and the research doc it references.
+4. Claim it: set `status: in-progress`, `owner: <your session label>`, `updated: <timestamp>`.
+5. Implement. Keep the change inside the task's stated scope and file list.
+6. Run EVERY checkbox under `## Done when`. Record the real output.
+7. Append a `## Report` section (template in §6).
+8. Set `status: review`. Stop. Do not mark it done — the manager does that.
+```
+
+**If you hit an error or a blocker** (the stack breaks, a dependency fights back, the task turns out to
+be impossible): do **not** fix it outside the task's scope and do **not** fake a pass. Append a
+`## Blocker` section instead (template in §6 and in §12), set `status: blocked`, update the board row,
+and stop. The blocker report *is* your deliverable. The manager will diagnose it and create a follow-up
+task.
+
+**Session label:** `s-<yyyymmdd-hhmm>` (e.g. `s-20261106-1412`). Put it in `owner:`.
+
+---
+
+## 5. Manager procedure
+
+```
+1. Read AGENTS.md → docs/tasks/README.md → docs/quests/<quest>.md
+2. If a task is at "review": VERIFY IT. Don't trust the report.
+   - Read the diff / changed files.
+   - Re-run every `## Done when` check yourself.
+   - Append `## Manager review` with `verdict: accepted | rework` and notes.
+   - accepted → set `status: done` in the task file AND the board → release the next task.
+   - rework   → set `status: ready` and append the fix list to the task file.
+3. If the user asks for a change to an existing task → edit that task file in place.
+   If it splits the work → create a NEW task file (e.g. T-014b-…) and mark the original superseded.
+4. If the user gives a new idea → add it to `docs/BACKLOG.md` as a one-liner, then promote it
+   into a quest/task when it is worth doing.
+5. Keep quests honest: update `docs/quests/Q*.md` status + task table.
+6. When a task comes back `blocked`, run the **error escalation loop (§12)**: reproduce the failure
+   yourself, write your own diagnosis next to the worker's, then create a new task for the fix.
+7. When a quest opens, write the task files for it (from `docs/tasks/_TEMPLATE.md`) before anyone
+   starts. A task without a file does not exist.
+```
+
+**The manager must be able to verify a task it never saw built.** That is why every task states
+`## Done when` as runnable commands. If a task has no runnable check, fix the task file first.
+
+---
+
+## 6. Task file format
+
+```markdown
+# T-0xx · Short title
+
+- status: ready            # ready | in-progress | review | done | blocked
+- quest: Qx
+- depends: T-0yy, T-0zz   # or: none
+- owner: -                 # session label
+- updated: -
+- files: path/a.py, path/b.tsx
+
+## Goal
+One paragraph. What "good" looks like.
+
+## Context you need
+Only what this task needs. No project-wide context.
+
+## Done when
+- [ ] `command` → expected result
+- [ ] `command` → expected result
+
+## Files you may touch
+## Do not touch
+
+## Notes / gotchas
+Anything the next session must not trip over.
+
+## Research notes
+Findings cached while working (versions, URLs, quirks, provider facts).
+DO NOT re-research these.
+
+## Work log
+- 2026-11-06 s-1412: did X, blocked on Y
+
+## Report
+### 2026-11-06 · worker s-1412
+- changed: files touched, in one line each
+- verified: command → actual result (paste the real output line)
+- issues: what broke, what's left
+- next: suggested next task
+
+## Blocker                        (only when the worker is stuck — see §12)
+### 2026-11-06 · worker s-1412
+- failed: `command` → the actual error, pasted
+- worker diagnosis: what the worker thinks is wrong
+- tried: what was attempted
+- needs: a decision | a new task | more info
+
+## Manager diagnosis              (manager only — see §12)
+### 2026-11-06 · manager s-1500
+- reproduced: yes | no  → `command` → output
+- worker said: their diagnosis in one line
+- manager found: the manager's own diagnosis
+- combined conclusion: where they agree, where they differ, and the truth
+- root cause: one paragraph
+- fix approach: what the fix is
+- new task: T-0xx
+
+## Manager review
+### 2026-11-06 · manager s-1500
+- verdict: accepted | rework
+- checked: what the manager re-ran
+- notes: required changes, if any
+```
+
+---
+
+## 7. Status values
+
+| status | meaning |
+|---|---|
+| `ready` | dependencies done, can be claimed |
+| `in-progress` | a worker owns it right now |
+| `review` | worker finished, **manager must verify** |
+| `done` | manager verified, checks passed |
+| `blocked` | can't proceed — reason must be written in the task file |
+
+---
+
+## 8. Canonical verification commands
+
+Dev runs inside Docker so the Python version is identical everywhere.
+
+```bash
+# infra
+docker compose up -d
+docker compose ps
+docker compose logs -f api
+docker compose logs -f ai
+docker compose logs -f web
+
+# api (inside the api container)
+docker compose exec api pytest -q
+docker compose exec api ruff check .
+docker compose exec api ruff format --check .
+docker compose exec api alembic upgrade head
+docker compose exec api alembic current
+
+# ai (inside the ai container)
+docker compose exec ai pytest -q
+docker compose exec ai ruff check .
+docker compose exec ai ruff format --check .
+docker compose exec ai pytest tests/evals -q      # golden eval - runs with NO api key
+
+# web
+cd apps/web
+npm run lint
+npm run typecheck
+npm run build
+
+# smoke
+curl http://localhost:8000/api/v1/health
+curl http://localhost:8001/health
+```
+
+A task's `## Done when` must use commands from this table (or a new one added to this file).
+
+---
+
+## 9. Repo map
+
+```
+gap-finder/
+├── AGENTS.md                <- you are here
+├── README.md
+├── docker-compose.yml        <- postgres(pgvector) + redis + api + ai + web
+├── .env.example
+├── apps/
+│   ├── web/                 <- Next.js (T3-style): pure REST client, no API routes
+│   ├── api/                 <- FastAPI: sessions, uploads, SSE, janitor, delete-on-leave
+│   └── ai/                  <- FastAPI + LangChain: manager/worker agents, queue worker
+├── docs/
+│   ├── PLAN.md              <- product spec + scope
+│   ├── ARCHITECTURE.md      <- how the three services fit
+│   ├── DATA_MODEL.md        <- the tables, fields, indexes, ownership
+│   ├── API.md               <- endpoint contract
+│   ├── AGENT_PROTOCOL.md    <- manager/worker protocol (runtime) + the two worlds
+│   ├── SETUP.md             <- dev environment, env vars, troubleshooting
+│   ├── DECISIONS.md         <- ADRs (why we chose X)
+│   ├── BACKLOG.md           <- raw ideas inbox
+│   ├── GLOSSARY.md          <- plain-language terms
+│   ├── research/            <- cached research (read, don't re-search)
+│   │   ├── README.md
+│   │   ├── 00-versions.md
+│   │   ├── 01-minimax-api.md
+│   │   ├── 02-deepseek-api.md
+│   │   ├── 03-langchain-v1.md
+│   │   └── 04-pgvector.md
+│   ├── quests/              <- Q0..Q4 milestone files
+│   └── tasks/               <- one file per task + README.md board
+├── data/                    <- runtime, gitignored: uploads/ artifacts/ logs/
+└── scripts/                 <- dev.ps1, seed_catalog.py, eval runner
+```
+
+---
+
+## 10. Where the truth lives
+
+| Question | File |
+|---|---|
+| What are we building? | `docs/PLAN.md` |
+| How is it put together? | `docs/ARCHITECTURE.md` |
+| What are the tables? | `docs/DATA_MODEL.md` |
+| What endpoints exist? | `docs/API.md` |
+| How do the manager and worker interact? | `docs/AGENT_PROTOCOL.md` |
+| How do I run it locally? | `docs/SETUP.md` |
+| Why did we choose this? | `docs/DECISIONS.md` |
+| What do the words mean? | `docs/GLOSSARY.md` |
+| Which versions / provider quirks? | `docs/research/00-versions.md` … `04-pgvector.md` |
+| What should I work on? | `docs/tasks/README.md` |
+| What is the milestone? | `docs/quests/Q*.md` |
+
+---
+
+## 11. Current state
+
+- **The repo is documentation-only.** No application code exists yet. `docker-compose.yml`,
+  `.env.example`, `infra/postgres/init.sql` and the whole `docs/` set are written; `apps/` is empty.
+- **Q0 · Foundation is the next quest** (`docs/quests/Q0-foundation.md`). The first task is **T-001**
+  (version lock + environment proof).
+- **Q0 and Q1 have task briefs** (`docs/tasks/T-001…`, `T-002…` … `T-014…`). Q2–Q4 are planned in the
+  board and their briefs get written by the manager when the quest opens. **Do not start a task
+  without a file.**
+- **The stack is decided:** Next.js (T3-style) + FastAPI + SQLAlchemy 2 async + Alembic +
+  PostgreSQL 17 with **pgvector** + Redis 7 + LangChain v1 (`create_agent`, middleware) + Docker
+  Compose. Local disk for files. No S3, no MinIO, no third-party observability.
+- **The two models are decided:** manager = **MiniMax** `MiniMax-M3.1-Flash` (base
+  `https://api.minimax.io/v1`), worker = **DeepSeek** `deepseek-v4-pro` / `deepseek-flash` (base
+  `https://api.deepseek.com`). Both OpenAI-compatible.
+- **Known open items** (do not re-derive them):
+  - **Embeddings are OFF in v1** — neither MiniMax nor DeepSeek serves embeddings here. The app must
+    run keyword + alias matching only until an embedding provider is chosen (`AI_EMBEDDING_*` in
+    `.env.example`). Vector search lands in Q3.
+  - **Courses/certifications come from a local catalog in v1.** Live web search is T-044 and needs a
+    search API key.
+  - **The catalog seed covers software engineering + data/analytics** (~300 skills).
+- **The research from the planning sessions is cached** in `docs/research/` — read it, don't re-search.
+
+---
+
+## 12. Error escalation loop (worker error → manager diagnosis → new task)
+
+Nothing gets hand-waved. When something breaks, it goes through this loop.
+
+### Step 1 — Worker reports the failure
+The worker does **not** fix it outside the task's scope and does **not** fake a pass. It appends to the
+task file:
+
+```markdown
+## Blocker
+### 2026-11-06 · worker s-1412
+- failed: `command` → the actual error, pasted
+- worker diagnosis: what the worker thinks is wrong
+- tried: what was attempted
+- needs: a decision | a new task | more info
+```
+
+Then sets `status: blocked`, updates the board row to `[!]`, and **stops**. The blocker report is the
+deliverable this time — a clean blocker beats a messy half-fix.
+
+### Step 2 — Manager reproduces it, independently
+Never accept the worker's diagnosis on trust. Run the failing command yourself, read the actual code,
+and form your own diagnosis. If you cannot reproduce it, say so — do not guess.
+
+### Step 3 — Manager writes the combined diagnosis
+In the same task file:
+
+```markdown
+## Manager diagnosis
+### 2026-11-06 · manager s-1500
+- reproduced: yes | no  → `command` → output
+- worker said: their diagnosis in one line
+- manager found: the manager's own diagnosis
+- combined conclusion: where they agree, where they differ, and the truth
+- root cause: one paragraph
+- fix approach: what the fix is
+- new task: T-0xx
+```
+
+### Step 4 — Manager creates a new task for the fix
+- **A real file**: `docs/tasks/T-0xx-<slug>.md`, created from `docs/tasks/_TEMPLATE.md`.
+- It has a goal, runnable `## Done when` checks, a `files:` list, and `depends:` pointing at the task
+  that exposed the bug.
+- Link it from `docs/tasks/README.md` (board row + error log) and from the original task file.
+- The original task stays `blocked`, or is closed as `done` if the bug turned out to be outside its
+  scope. It is never silently left `ready`.
+
+### Step 5 — Worker fixes it
+The worker picks up the new task, fixes the bug, appends its report, and sets `status: review`. The
+manager verifies it like any other task — and then closes the loop by appending the outcome to the
+original task's `## Manager diagnosis` section.
+
+### Rules
+- The worker's diagnosis is **input**, not truth. The manager's own reproduction decides.
+- Where the two disagree, the manager says so explicitly and shows the evidence.
+- "Not reproduced" is a legitimate outcome — record what was tried and move on. Guessing is not allowed.
+- Every failure gets a task id, so the error log in `docs/tasks/README.md` stays countable.
+- The same loop applies when the *manager's own* verification fails: the manager writes the diagnosis
+  and creates the fix task.

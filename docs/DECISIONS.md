@@ -1,0 +1,144 @@
+# DECISIONS
+
+ADR-style. Newest first. Each entry: what was decided, why, and what it costs us.
+
+---
+
+## AD-009 — The runtime's control state lives in Postgres, not in markdown files
+**Decision.** In the running app, tasks, reports, verifications and decisions are **rows** in
+PostgreSQL. Markdown files are used for the **dev workflow** (`docs/tasks/`) and for two per-job
+readability artefacts (`run.md`, `report.md`).
+**Why.** Two different problems. The dev workflow spans days and sessions, needs a readable trail,
+and gets git history for free — markdown is right there. The runtime has no handoff problem (the
+manager and worker live in one job), and its state must vanish the moment the user leaves: a
+`DELETE … WHERE session_id = ?` is transactional and testable, while deleting a directory tree is
+neither. Markdown at runtime would also give us two sources of truth for job status (the rows and the
+files), and progress files would be lost in any crash mid-sweep.
+**Cost.** Reading a run's reasoning means querying rows rather than opening a file — mitigated by
+`run.md`, written per job, and by `/admin/jobs/{id}`.
+
+---
+
+## AD-008 — Two models: MiniMax manages, DeepSeek executes
+**Decision.** The **manager** is `MiniMax-M3.1-Flash`; the **worker** is `deepseek-v4-pro` (hard
+steps) and `deepseek-flash` (bulk steps).
+**Why.** The two jobs are different. The manager needs planning, judging and long context; the worker
+needs cheap, fast, high-volume execution over many briefs. Both providers expose an
+OpenAI-compatible API, so one client implementation and one model registry cover both — the only
+difference is `base_url`, `model` and the key.
+**Cost.** Two providers, two price tables, two failure modes. MiniMax always thinks (so its latency
+and token use are higher) and its `reasoning_content` must survive tool-call turns — a known
+integration risk with a spike scheduled as T-027.
+
+---
+
+## AD-007 — No third-party observability platform
+**Decision.** No LangSmith, no LangFuse, no hosted tracing. Usage is tracked in our own
+`llm_calls` table, events in our own `job_events` table, and the dashboard is our own `/ops` page.
+**Why.** The team does not know those tools and does not want to learn them. Data leaving our box is
+also data we cannot delete on request. The tables we need are simple, and the query we want ("what
+did we spend today, per model, per step") is one `GROUP BY`.
+**Cost.** We build the dashboard ourselves, and we lose some conveniences (prompt version diffing,
+trace waterfalls out of the box). `run.md` and `/admin/jobs/{id}` cover the debugging case.
+
+---
+
+## AD-006 — Score is computed in code, never by the model
+**Decision.** Code computes the score, its components and the band. The model only explains the
+numbers it is given.
+**Why.** A score that changes because the temperature changed is a bug, not a feature. Deterministic
+scoring is reproducible (same input → same number, five times out of five), auditable (every factor
+is stored next to the score) and cheap.
+**Cost.** The weights live in a config file and must be tuned by hand, and the model needs to be
+told the factors explicitly in the narrative prompt.
+
+---
+
+## AD-007b — Embeddings are off in v1
+**Decision.** The app runs keyword + alias matching only. `AI_EMBEDDING_*` exists in `.env.example`
+and the schema has the column, but nothing is embedded until a provider is chosen.
+**Why.** Neither MiniMax nor DeepSeek serves embeddings on the APIs we use. Shipping a vector path
+we cannot test is worse than shipping an honest keyword matcher; the vector search lands in Q3.
+**Cost.** Fuzzy skill matching is weaker in v1 ("React" vs "ReactJS" needs the alias table to cover
+it). The catalogue seed must therefore be alias-rich.
+
+---
+
+## AD-006b — Files on local disk, no object storage
+**Decision.** Uploads and artefacts live on a local Docker volume (`data/uploads/`,
+`data/artifacts/`). No S3, no MinIO.
+**Why.** The requirement is local everything, and the storage interface in `apps/api/app/storage/`
+means a later `s3` implementation is a swap, not a rewrite. Moving to a server is the same compose
+file with a different volume path.
+**Cost.** Horizontal scaling of the API would need shared storage. Not a concern at this stage.
+
+---
+
+## AD-006c — SQLAlchemy + Alembic, not Prisma
+**Decision.** The Python side uses SQLAlchemy 2 (async) with Alembic migrations.
+**Why.** pgvector's `vector`/`halfvec` columns and HNSW indexes are first-class in SQLAlchemy. In
+Prisma they need `Unsupported("vector")` plus hand-written migration SQL, which fights the ORM
+exactly where we need it most (retrieval).
+**Cost.** We lose Prisma's generated TypeScript client. The web app codes against the OpenAPI spec
+instead, generated into `packages/shared` — which is the contract the mobile app will use anyway.
+
+---
+
+## AD-006d — The web app talks REST to FastAPI, and only to FastAPI
+**Decision.** No tRPC, no Next.js route handlers, no server actions doing backend work. The browser
+calls `apps/api`; the API proxies anything the AI service owns.
+**Why.** One API surface for the web app today and a mobile client later. The AI service must stay
+internal — exposing it would let anyone burn our model budget.
+**Cost.** The browser cannot read job state without the API proxying it (one extra hop, local and
+cheap).
+
+---
+
+## AD-005 — One PostgreSQL database, one owner per table
+**Decision.** A single database `gapfinder`. `apps/api` owns `sessions`, `documents`,
+`session_audit`; `apps/ai` owns `jobs`, `job_events`, `tasks`, `task_reports`,
+`task_verifications`, `decisions`, `chunks`, `analyses`, `llm_calls`, `skill_catalog`.
+**Why.** One backup story, one connection string, one migration project. Ownership is enforced by
+convention and by the rule that neither service reads the other's tables — the API asks the AI
+service over HTTP and receives progress over Redis pub/sub.
+**Cost.** A future split into two databases is a migration, not a redesign.
+
+---
+
+## AD-004 — Hard delete on session end, plus a TTL orphan sweep
+**Decision.** Closing the tab deletes everything: rows (transactional `DELETE` per table) and files.
+A janitor sweeps every 60 s for sessions whose beacon never arrived (TTL) and for `deleting`
+sessions that failed midway.
+**Why.** The privacy promise *is* the product. A TTL-only policy would keep resumes for minutes
+after the user thinks they left; a beacon-only policy would leak forever if the browser died.
+**Cost.** The janitor is a background task that has to be correct and idempotent, and there is a
+test obligation: assert zero rows and zero files remain.
+
+---
+
+## AD-003 — Separate session per browser, created only on upload
+**Decision.** A 256-bit random token in an httpOnly cookie. The row is created only when the first
+file is uploaded. The cookie value is stored hashed; the plaintext lives only in the cookie.
+**Why.** Browsing leaves no footprint, and a database leak must not yield live sessions.
+**Cost.** No cross-device continuity. Fine for v1 — accounts come later.
+
+---
+
+## AD-002 — The API never imports LangChain; the AI service never imports the API
+**Decision.** Enforced with an import linter in CI.
+**Why.** LangChain bugs, version churn and slow imports stay inside `apps/ai`. The API stays a thin,
+fast, boring HTTP layer that is easy to reason about and easy to deploy.
+**Cost.** Two processes to run instead of one.
+
+---
+
+## AD-001 — Progress and plans live in files; the database holds the data
+**Decision.** The dev workflow's plans, task briefs, reports and reviews are **markdown files** in
+`docs/tasks/`, with **git history as the ledger**. The database holds application data only.
+**Why.** A plan is a document, not a row. Files are diffable, greppable and reviewable in a pull
+request, and git gives an append-only history for free — so "the AI deleted my earlier work" becomes
+detectable (`git log -p docs/tasks/T-001.md`) instead of invisible. Rewriting one big markdown file
+in place would be the failure mode; the fix is one file per task, with sections **appended**
+(`## Report`, `## Blocker`, `## Manager review`) and never rewritten wholesale.
+**Cost.** No cross-task queries in SQL — the board (`docs/tasks/README.md`) is the index, and grep
+does the rest. Fine at this scale.
