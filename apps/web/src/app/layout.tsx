@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
 
-import "./globals.css";
+import "../styles/globals.css";
+import { Providers } from "./providers";
 
 export const metadata: Metadata = {
   title: "gap-finder",
-  description: "Local, privacy-first gap analysis.",
+  description: "Local, privacy-first gap analysis for a resume and a job description.",
 };
 
 export default function RootLayout({
@@ -12,7 +13,9 @@ export default function RootLayout({
 }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body>
+        <Providers>{children}</Providers>
+      </body>
     </html>
   );
 }
