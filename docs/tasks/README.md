@@ -16,7 +16,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 | T-001 | Version lock + environment proof | [x] | s-20261106-1430 | none | [T-001](T-001-version-lock-and-environment-proof.md) |
 | T-002 | Repo skeleton + Docker Compose (5 services healthy) | [x] | s-20261106-1540 | T-001 | [T-002](T-002-repo-skeleton-and-compose.md) |
 | T-003 | API skeleton: FastAPI, health, SQLAlchemy, Alembic | [x] | s-20261106-1710 | T-002 | [T-003](T-003-api-skeleton.md) |
-| T-004 | AI skeleton: FastAPI, health, provider registry stub | [ ] | - | T-002 | [T-004](T-004-ai-skeleton.md) |
+| T-004 | AI skeleton: FastAPI, health, provider registry stub | [>] | s-20261106-1825 | T-002 | [T-004](T-004-ai-skeleton.md) |
 | T-005 | Web scaffold (T3-style) + typed API client | [ ] | - | T-002 | [T-005](T-005-web-scaffold.md) |
 | T-006 | Docs set + AGENTS.md contract | [x] | manager | none | written during planning — **verified 2026-11-06** |
 

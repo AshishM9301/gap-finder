@@ -1,10 +1,10 @@
 # T-004 · AI skeleton: FastAPI, health, provider registry
 
-- status: ready
+- status: review
 - quest: Q0
 - depends: T-002
-- owner: -
-- updated: -
+- owner: s-20261106-1825
+- updated: 2026-11-06 19:05
 - files: apps/ai/app/**, apps/ai/tests/**, apps/ai/pyproject.toml
 
 ## Goal
@@ -35,17 +35,17 @@ configured client for each role (manager / worker / judge) without ever calling 
 
 ## Done when
 
-- [ ] `docker compose exec ai pytest -q` → all tests pass
-- [ ] `docker compose exec ai ruff check . && docker compose exec ai ruff format --check .` → clean
-- [ ] `curl http://localhost:8001/health` → `{"status":"ok"}`
-- [ ] `curl http://localhost:8001/ready` → 200 when Postgres and Redis are up; 503 when either is down
-- [ ] `docker compose exec ai python -c "from app.llm.registry import model_for; print(model_for('manager').model_name, model_for('worker').model_name, model_for('worker_fast').model_name)"`
+- [x] `docker compose exec ai pytest -q` → all tests pass — `12 passed`
+- [x] `docker compose exec ai ruff check . && docker compose exec ai ruff format --check .` → clean
+- [x] `curl http://localhost:8001/health` → `{"status":"ok"}`
+- [x] `curl http://localhost:8001/ready` → 200 when Postgres and Redis are up; 503 when either is down
+- [x] `docker compose exec ai python -c "from app.llm.registry import model_for; print(model_for('manager').model_name, model_for('worker').model_name, model_for('worker_fast').model_name)"`
       → `MiniMax-M3.1-Flash deepseek-v4-pro deepseek-flash`
-- [ ] `docker compose exec ai python -c "from app.llm.registry import model_for; m=model_for('manager'); print(m.base_url)"`
-      → the MiniMax base URL from the env, **not** OpenAI's
-- [ ] the `llm_calls` table exists with the columns in `docs/DATA_MODEL.md` §2 (and a migration
+- [x] `docker compose exec ai python -c "from app.llm.registry import model_for; m=model_for('manager'); print(m.base_url)"`
+      → `https://api.minimax.io/v1`, not OpenAI's
+- [x] the `llm_calls` table exists with the columns in `docs/DATA_MODEL.md` §2 (and a migration
       round-trips: `downgrade base` → `upgrade head`)
-- [ ] **no test in the suite makes a network call** — the whole suite runs with no API keys set and
+- [x] **no test in the suite makes a network call** — the whole suite runs with no API keys set and
       no network available
 
 ## Files you may touch
@@ -78,9 +78,64 @@ configured client for each role (manager / worker / judge) without ever calling 
 
 ## Research notes
 
+- **`ChatOpenAI` has no `base_url` attribute** in `langchain-openai 1.7.4` — the configured value
+  lives on `openai_api_base` (and the original `base_url` kwarg is not stored under that name).
+  The Done-when prints `m.base_url`, so the registry returns a `ProviderChatModel(ChatOpenAI)`
+  with a read-only `base_url` property aliasing `openai_api_base`.
+- **`ChatOpenAI` requires a key at construction.** With no key it raises
+  `Did not find openai_api_key`. The registry passes `PLACEHOLDER_API_KEY = "not-configured"` when
+  the env key is empty; the value never leaves the process because no call is made. This is what
+  keeps a fresh clone's `/health` alive.
+- **`repr(ChatOpenAI)` masks the key** as `openai_api_key=SecretStr('**********')`, so the repr test
+  passes without custom mocking; the registry additionally never logs the key.
+- **Both Alembic projects share `gapfinder`.** The default `alembic_version` table would collide:
+  the ai project would see the api's `0001` and skip its own migration. `apps/ai/alembic/env.py`
+  sets `version_table = "alembic_version_ai"` (offline and online). Verified both trees after the
+  round-trip: `api → 0001`, `ai → 0001` in separate tables.
+- **MiniMax:** pass `reasoning_effort` explicitly (default is `max`); `M3.1-Flash` always thinks and
+  rejects `thinking: disabled`. Do not send a `thinking` body for the manager.
+- **DeepSeek:** the worker roles send `extra_body={"thinking": {"type": "enabled"}}`; the agent
+  names are `deepseek-v4-pro` / `deepseek-flash` (the legacy `-v4-flash` names are retired).
+- `temperature` is ignored by MiniMax — the registry does not pretend it can be deterministic.
+- Tests run in the ai container with empty `AI_*_API_KEY`; also re-ran the suite with dead HTTP/HTTPS
+  proxies to prove no network call is attempted.
+
 ## Work log
 
+- 2026-11-06 s-20261106-1825: claimed; implemented settings, JSON logging, async engine, the
+  `llm_calls` model + namespaced Alembic revision, the lazy model registry (manager/worker/
+  worker_fast/judge with fallback), and health/ready; added 12 tests; verified all eight checks and
+  the migration round-trip.
+
 ## Report
+
+### 2026-11-06 · worker s-20261106-1825
+
+- changed:
+  - `apps/ai/app/core/config.py` (new) — all `AI_*` provider settings, cost/budget fields, `judge_is_configured`.
+  - `apps/ai/app/core/logging.py` (new) — allow-list JSON logs, access log disabled.
+  - `apps/ai/app/db/models.py` (new) — `LLMCall` only (`llm_calls`), typed SQLAlchemy 2 style.
+  - `apps/ai/app/db/session.py` (new) — async engine/sessionmaker + `ping_db()`.
+  - `apps/ai/app/llm/registry.py` (new) — `ProviderChatModel`, `ModelRegistry`, `model_for(role)`, `describe(role)`; lazy, key-safe.
+  - `apps/ai/app/main.py` — real app replacing the stub: `/health`, `/ready`, lifespan dispose.
+  - `apps/ai/alembic.ini`, `apps/ai/alembic/env.py`, `apps/ai/alembic/script.py.mako`, `apps/ai/alembic/versions/0001_llm_calls.py` (new) — `alembic_version_ai` namespacing + initial revision.
+  - `apps/ai/pyproject.toml` (new) — ruff (py313, `alembic` marked third-party), pytest, mypy.
+  - `apps/ai/tests/{conftest,test_health,test_registry,test_schema}.py` (new) — 12 tests.
+  - `apps/ai/Dockerfile` — copies migrations/tests/pyproject, uvicorn `--no-access-log`.
+- verified:
+  - `docker compose exec ai pytest -q` → `12 passed in 1.24s`.
+  - container `ruff check .` → `All checks passed!`; `ruff format --check .` → `16 files already formatted`.
+  - `curl localhost:8001/health` → `{"status":"ok"}`.
+  - `curl localhost:8001/ready` → `200 {"status":"ready","db":"ok","redis":"ok"}`; with redis stopped → `503 {"status":"unavailable","db":"ok","redis":"error"}`; with postgres stopped → `503 {"status":"unavailable","db":"error","redis":"ok"}`; both restarted → 200 again.
+  - registry names → `MiniMax-M3.1-Flash deepseek-v4-pro deepseek-flash`; manager `base_url` → `https://api.minimax.io/v1`.
+  - `alembic current` → `0001 (head)`; `downgrade base` → ok; `upgrade head` → ok; `current` → `0001 (head)`.
+  - both version trees coexist: `alembic_version = 0001`, `alembic_version_ai = 0001`.
+  - `pytest -q` with `HTTP_PROXY/HTTPS_PROXY/ALL_PROXY=http://127.0.0.1:1` → `12 passed` (no network).
+- issues:
+  - The proxy run proves the suite makes no HTTP call; it does not prove DNS isolation, but no test
+    invokes a model.
+  - `llm_calls` has no rows yet — the writer lands with the provider layer task.
+- next: T-005 (web scaffold).
 
 ## Blocker
 

@@ -1,0 +1,62 @@
+from functools import lru_cache
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Environment-backed settings. Names match `.env.example`."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        case_sensitive=False,
+        extra="ignore",
+    )
+
+    app_name: str = "gap-finder-ai"
+    app_version: str = "0.1.0"
+    log_level: str = "INFO"
+
+    database_url: str = "postgresql+asyncpg://gapfinder:gapfinder@postgres:5432/gapfinder"
+    redis_url: str = "redis://redis:6379/0"
+    data_dir: str = "./data"
+
+    # manager (MiniMax)
+    ai_manager_base_url: str = "https://api.minimax.io/v1"
+    ai_manager_api_key: str = ""
+    ai_manager_model: str = "MiniMax-M3.1-Flash"
+    ai_manager_fast_model: str = "MiniMax-M3"
+    ai_manager_reasoning_effort: str = "high"
+
+    # worker (DeepSeek)
+    ai_worker_base_url: str = "https://api.deepseek.com"
+    ai_worker_api_key: str = ""
+    ai_worker_model: str = "deepseek-v4-pro"
+    ai_worker_fast_model: str = "deepseek-flash"
+    ai_worker_reasoning_effort: str = "high"
+
+    # judge — empty means "reuse the worker's fast model"
+    ai_judge_base_url: str = ""
+    ai_judge_api_key: str = ""
+    ai_judge_model: str = ""
+
+    # embeddings are off in v1
+    ai_embedding_base_url: str = ""
+    ai_embedding_api_key: str = ""
+    ai_embedding_model: str = ""
+    ai_embedding_dim: int = 1536
+
+    # budget guards
+    ai_max_model_calls_per_job: int = 12
+    ai_max_tool_calls_per_job: int = 8
+
+    dependency_timeout_seconds: float = 2.5
+
+    @property
+    def judge_is_configured(self) -> bool:
+        return bool(self.ai_judge_base_url and self.ai_judge_api_key and self.ai_judge_model)
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

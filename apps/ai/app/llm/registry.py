@@ -1,0 +1,142 @@
+"""Model registry: `model_for(role)` -> a configured OpenAI-compatible chat model.
+
+Both providers speak the OpenAI API, so one client class covers them; only base_url, model and
+reasoning settings differ. The registry is **lazy**: importing it or asking for a model never needs
+an API key, and no provider call is made until `.invoke()`/`.ainvoke()` is used.
+
+Facts: docs/research/01-minimax-api.md, 02-deepseek-api.md, 03-langchain-v1.md.
+"""
+
+import logging
+from typing import Literal
+
+from langchain_openai import ChatOpenAI
+
+from app.core.config import Settings, get_settings
+
+logger = logging.getLogger(__name__)
+
+Role = Literal["manager", "worker", "worker_fast", "judge"]
+
+_ROLES: tuple[Role, ...] = ("manager", "worker", "worker_fast", "judge")
+
+# Never sent anywhere: no model call happens in this task. It exists so a fresh clone with empty
+# keys can still build the registry (and therefore /health) instead of crashing at import.
+PLACEHOLDER_API_KEY = "not-configured"
+
+
+class ProviderChatModel(ChatOpenAI):
+    """ChatOpenAI with a `base_url` alias (the SDK field is `openai_api_base`)."""
+
+    @property
+    def base_url(self) -> str:
+        return str(self.openai_api_base or "")
+
+
+class ModelRegistry:
+    def __init__(self, settings: Settings | None = None) -> None:
+        self._settings = settings or get_settings()
+        self._models: dict[Role, ProviderChatModel] = {}
+
+    def model_for(self, role: Role) -> ProviderChatModel:
+        if role not in _ROLES:
+            raise ValueError(f"unknown role {role!r}; expected one of {', '.join(_ROLES)}")
+
+        model = self._models.get(role)
+        if model is None:
+            model = self._build(role)
+            self._models[role] = model
+            logger.info(
+                "model_configured",
+                extra={
+                    "role": role,
+                    "provider": self._provider(role),
+                    "model": model.model_name,
+                    "base_url": model.base_url,
+                },
+            )
+        return model
+
+    def describe(self, role: Role) -> dict[str, str]:
+        """Safe, loggable description — never includes the key."""
+        model = self.model_for(role)
+        return {
+            "role": role,
+            "provider": self._provider(role),
+            "model": model.model_name,
+            "base_url": model.base_url,
+        }
+
+    def _provider(self, role: Role) -> str:
+        if role == "manager":
+            return "minimax"
+        if role == "judge" and self._settings.judge_is_configured:
+            return "custom"
+        return "deepseek"
+
+    def _build(self, role: Role) -> ProviderChatModel:
+        if role == "manager":
+            return self._client(
+                base_url=self._settings.ai_manager_base_url,
+                api_key=self._settings.ai_manager_api_key,
+                model=self._settings.ai_manager_model,
+                reasoning_effort=self._settings.ai_manager_reasoning_effort,
+                # MiniMax-M3.1-Flash always thinks; M3.1-Flash rejects thinking:disabled.
+                extra_body=None,
+            )
+
+        if role in ("worker", "worker_fast"):
+            model = (
+                self._settings.ai_worker_model
+                if role == "worker"
+                else self._settings.ai_worker_fast_model
+            )
+            return self._client(
+                base_url=self._settings.ai_worker_base_url,
+                api_key=self._settings.ai_worker_api_key,
+                model=model,
+                reasoning_effort=self._settings.ai_worker_reasoning_effort,
+                extra_body={"thinking": {"type": "enabled"}},
+            )
+
+        if self._settings.judge_is_configured:
+            return self._client(
+                base_url=self._settings.ai_judge_base_url,
+                api_key=self._settings.ai_judge_api_key,
+                model=self._settings.ai_judge_model,
+                reasoning_effort=None,
+                extra_body=None,
+            )
+
+        # Judge falls back to the worker's fast model when AI_JUDGE_* is empty.
+        return self._client(
+            base_url=self._settings.ai_worker_base_url,
+            api_key=self._settings.ai_worker_api_key,
+            model=self._settings.ai_worker_fast_model,
+            reasoning_effort=self._settings.ai_worker_reasoning_effort,
+            extra_body=None,
+        )
+
+    @staticmethod
+    def _client(
+        *,
+        base_url: str,
+        api_key: str,
+        model: str,
+        reasoning_effort: str | None,
+        extra_body: dict[str, object] | None,
+    ) -> ProviderChatModel:
+        return ProviderChatModel(
+            model=model,
+            base_url=base_url,
+            api_key=api_key or PLACEHOLDER_API_KEY,
+            reasoning_effort=reasoning_effort,
+            extra_body=extra_body,
+        )
+
+
+_registry = ModelRegistry()
+
+
+def model_for(role: Role) -> ProviderChatModel:
+    return _registry.model_for(role)
