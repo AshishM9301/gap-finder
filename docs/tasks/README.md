@@ -15,7 +15,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 |---|---|---|---|---|---|
 | T-001 | Version lock + environment proof | [x] | s-20261106-1430 | none | [T-001](T-001-version-lock-and-environment-proof.md) |
 | T-002 | Repo skeleton + Docker Compose (5 services healthy) | [x] | s-20261106-1540 | T-001 | [T-002](T-002-repo-skeleton-and-compose.md) |
-| T-003 | API skeleton: FastAPI, health, SQLAlchemy, Alembic | [>] | s-20261106-1710 | T-002 | [T-003](T-003-api-skeleton.md) |
+| T-003 | API skeleton: FastAPI, health, SQLAlchemy, Alembic | [x] | s-20261106-1710 | T-002 | [T-003](T-003-api-skeleton.md) |
 | T-004 | AI skeleton: FastAPI, health, provider registry stub | [ ] | - | T-002 | [T-004](T-004-ai-skeleton.md) |
 | T-005 | Web scaffold (T3-style) + typed API client | [ ] | - | T-002 | [T-005](T-005-web-scaffold.md) |
 | T-006 | Docs set + AGENTS.md contract | [x] | manager | none | written during planning — **verified 2026-11-06** |
@@ -170,6 +170,35 @@ git is the ledger (`AD-001`).
 
 **Next tasks: T-003** (api skeleton), **T-004** (ai skeleton) and **T-005** (web scaffold) — all
 three released, and they can run in parallel.
+
+### 2026-11-06 · manager s-20261106-1610 — T-003 verification (api skeleton)
+
+T-003 came back at `review` (worker `s-20261106-1710`). The manager rebuilt the api image from the
+committed code and re-ran all eight `## Done when` checks.
+
+**Verdict: accepted.** `pytest -q` → 7 passed · `ruff check` / `ruff format --check` clean ·
+`alembic current` → `0001 (head)` · **downgrade → upgrade round trip** (after the downgrade only
+`alembic_version` remains; after the upgrade the three tables are back) · `/api/v1/health` →
+`{"status":"ok","db":"ok","redis":"ok"}` · **postgres stopped → `503`** with the error envelope and
+**no traceback in the body**, restart → 200 · `/api/v1/nope` → `404` envelope (the manager also
+checked `405` → `method_not_allowed`) · `pytest tests/test_schema.py` → 3 passed.
+
+**The schema matches `docs/DATA_MODEL.md` §1 exactly, including `sessions.token_hash`** (the
+`AD-010` split). The test asserts the exact column set per table, that `ix_sessions_token_hash`
+exists **and is unique**, and that `documents.session_id` cascades on delete.
+
+**The `greenlet` finding is real — the manager re-derived it from PyPI.** `sqlalchemy==2.1.8`
+declares `greenlet>=1` only under the `asyncio` **extra**, so the T-001 dry-run resolved happily
+without it and the container crash-looped until the pin was added by hand. The manager folded the
+pin and the gotcha — *a dry-run cannot prove an extra is present* — into
+`docs/research/00-versions.md`. `scripts/check-env.ps1` still exits 0 with the new pin.
+
+**The privacy rule holds.** The manager sent a request with a distinctive user agent and grepped
+the container logs: no user agent, no client IP, no `client_host`/`remote_addr` — one JSON line
+per request with method, path, status, duration and a request id. The formatter is an allow-list
+and logs an exception's **type** only, never its message.
+
+**Next tasks: T-004** (ai skeleton) and **T-005** (web scaffold) — both released.
 
 ## Error log
 

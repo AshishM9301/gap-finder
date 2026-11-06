@@ -1,10 +1,10 @@
 # T-003 · API skeleton: FastAPI, health, SQLAlchemy, Alembic
 
-- status: review
+- status: done
 - quest: Q0
 - depends: T-002
 - owner: s-20261106-1710
-- updated: 2026-11-06 17:55
+- updated: 2026-11-06 16:10
 - files: apps/api/app/**, apps/api/alembic/**, apps/api/tests/**, apps/api/pyproject.toml
 
 ## Goal
@@ -147,3 +147,52 @@ Alembic migration that creates the **api-owned tables** from
 ## Manager diagnosis
 
 ## Manager review
+
+### 2026-11-06 · manager s-20261106-1610
+- verdict: **accepted**
+- checked: all eight `## Done when` checks re-run by the manager against a **freshly rebuilt** api
+  image (`docker compose up -d --build api`), not read off the report.
+  - `docker compose exec api pytest -q` → `7 passed in 0.38s`.
+  - `ruff check .` → `All checks passed!`; `ruff format --check .` → `20 files already formatted`.
+  - `alembic current` → `0001 (head)`. `alembic downgrade base` → `Running downgrade 0001 -> …`,
+    and `\dt` then shows **only** `alembic_version`; `alembic upgrade head` → `Running upgrade ->
+    0001 …`, and `\dt` shows `documents`, `session_audit`, `sessions`. **Both directions work.**
+  - `curl http://localhost:8000/api/v1/health` → `{"status":"ok","db":"ok","redis":"ok"}`.
+    `/api/v1/ready` → `{"status":"ready","db":"ok","redis":"ok"}`.
+  - `docker compose stop postgres` + curl → **`503`** with
+    `{"error":{"code":"service_unavailable","message":"Unavailable: database."}}` — the manager
+    additionally grepped the body for `Traceback` / `File "` / `sqlalchemy.exc`: **no traceback**.
+    Postgres restarted → the next curl is `200` again (`pool_pre_ping` reconnects).
+  - `curl http://localhost:8000/api/v1/nope` → `404`
+    `{"error":{"code":"not_found","message":"Not Found"}}`. The manager also checked `405` →
+    `{"error":{"code":"method_not_allowed","message":"Method Not Allowed"}}`.
+  - `pytest -q tests/test_schema.py` → `3 passed`.
+- notes:
+  - **The schema matches `docs/DATA_MODEL.md` §1 exactly — including `sessions.token_hash`** (the
+    `AD-010` split the worker was pointed at). The test asserts the *exact* column set per table,
+    the presence of `ix_sessions_token_hash` **and that it is unique**, and that `documents.session_id`
+    has `ON DELETE CASCADE` (`confdeltype = 'c'`). The migration is proven by the fixture, not just
+    the models.
+  - **The `greenlet` finding is real and the manager re-derived it.** `sqlalchemy==2.1.8` declares
+    `greenlet>=1` **only** under the `asyncio` extra (confirmed against PyPI), so the T-001 dry-run
+    could not see it and the api container crash-looped until the pin was added. `greenlet 3.5.6`
+    has a cp313 manylinux wheel. The pin is now in both requirement files, and the manager folded
+    it into `docs/research/00-versions.md` (the worker was not allowed to edit `docs/`) together with
+    the gotcha that **a dry-run cannot prove an extra is present**. `scripts/check-env.ps1` still
+    exits 0 with the new pin (23 python rows, all `ok`).
+  - **The privacy rule holds.** The manager sent a request with a distinctive user agent and
+    grepped the container logs: **no user agent, no client IP, no `client_host`/`remote_addr`
+    fields** — only `method`, `path`, `status_code`, `duration_ms` and a request id, one JSON line
+    per request. The log formatter is an allow-list: unknown `extra={...}` keys are dropped and an
+    exception logs its **type only**, never its message (a DB error message can embed request data).
+    `uvicorn.access` is disabled and the container runs with `--no-access-log` — the worker's fix
+    for the access line that was emitting the client IP.
+  - **Manager-applied:** the `greenlet` pin and the "extras" gotcha were folded into
+    `docs/research/00-versions.md`. Nothing else was changed — the implementation was accepted as
+    written.
+  - **Noted, not a defect:** `[tool.mypy]` is configured in `pyproject.toml` but mypy is not pinned
+    (the brief forbids adding a dependency without a research note), so the config is inert until
+    someone pins it. The ai service should mirror this api's shape (`core/`, `db/`, `schemas/`,
+    `api/v1/`, async Alembic, the same error envelope) — T-004 owns that.
+- next: **T-004** (ai skeleton) and **T-005** (web scaffold). T-004 must keep the `greenlet` pin
+  (already in `apps/ai/requirements.txt`) and must **not** create the api-owned tables.

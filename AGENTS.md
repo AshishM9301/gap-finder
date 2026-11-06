@@ -316,11 +316,14 @@ gap-finder/
   them into the real services, T-005 replaces the web stub.
 - **The stack runs.** `docker compose up -d` brings up **five services** — postgres (pgvector
   0.8.7), redis, api, ai (all healthy) and web (running). `scripts/dev.ps1` does it and prints the
-  URLs; `scripts/check-env.ps1` proves every pin. The api and ai services are still **stubs** —
-  T-003 and T-004 replace them, T-005 replaces the web stub.
-- **Q0 · Foundation is the next quest** (`docs/quests/Q0-foundation.md`). **T-001 and T-002 are
-  done.** The next tasks are **T-003** (api skeleton), **T-004** (ai skeleton) and **T-005** (web
-  scaffold) — they can run in parallel.
+  URLs; `scripts/check-env.ps1` proves every pin.
+- **The api service is real** (T-003): settings, structured JSON logs with request ids, the error
+  envelope, async SQLAlchemy, the `sessions` / `documents` / `session_audit` tables and their
+  Alembic migration. `/api/v1/health` and `/api/v1/ready` check Postgres and Redis. The **ai
+  service and the web app are still stubs** — T-004 and T-005 replace them.
+- **Q0 · Foundation is the next quest** (`docs/quests/Q0-foundation.md`). **T-001, T-002 and T-003
+  are done.** The next tasks are **T-004** (ai skeleton) and **T-005** (web scaffold) — they can
+  run in parallel.
 - **Q0 and Q1 have task briefs** (`docs/tasks/T-001…`, `T-002…` … `T-014…`). Q2–Q4 are planned in the
   board and their briefs get written by the manager when the quest opens. **Do not start a task
   without a file.**

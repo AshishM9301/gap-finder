@@ -15,6 +15,7 @@ one?
 | `pydantic` | `2.14.3` | schemas + OpenAPI |
 | `pydantic-settings` | `2.16.2` | env config |
 | `sqlalchemy` | `2.1.8` | the ORM (2.x async style) |
+| `greenlet` | `3.5.6` | **required by SQLAlchemy's async support.** `sqlalchemy==2.1.8` declares `greenlet>=1` only under the `asyncio` **extra**, so a plain `pip install sqlalchemy` does not install it and `from sqlalchemy.ext.asyncio import ...` raises `ImportError: The SQLAlchemy asyncio module requires that the Python 'greenlet' library is installed`. Pin it explicitly — both services use async SQLAlchemy |
 | `alembic` | `1.20.1` | migrations |
 | `asyncpg` | `0.32.0` | the async postgres driver |
 | `langchain` | `1.4.9` | agents + middleware. **≥ 1.4.9** is required for `ModelRefusalMiddleware`; ≥ 1.3.16 for the newer retry behaviour |
@@ -101,6 +102,12 @@ curl -s https://registry.npmjs.org/<pkg>/latest | python -c "import json,sys;pri
   `>=1.4.9` in the docs we read). Pin it, and re-read the middleware requirements when upgrading.
 - `redis` 8 is AGPLv3. 7.x is BSD-3. Keep 7. The **client** is `redis==5.3.1` because `arq 0.28.0`
   pins `redis<6`; do not "upgrade" the client to 8 without replacing or upgrading `arq`.
+- **Extras are invisible to `pip install --dry-run`.** A dependency declared only under an
+  `extra == "..."` marker is never installed by a plain pin, and the dry-run resolves **happily**
+  without it — the failure appears only at import time, in a container, after the image is built.
+  `greenlet` (SQLAlchemy's `asyncio` extra) is the one we hit: T-003's api container crash-looped
+  until it was pinned by hand (2026-11-06). When an import fails with *"requires that the Python
+  'X' library is installed"*, look the extra up on PyPI and pin `X` explicitly.
 - **Python 3.13 in Docker is safe.** Every pin's `requires_python` has an open lower bound (≤ 3.11)
   and no upper bound below 3.14. The three compiled packages all ship cp313 / cp310-abi3
   manylinux x86_64 wheels — `asyncpg-0.32.0-cp313-cp313-manylinux…`, `orjson-3.13.0-cp313-cp313-manylinux…`,
@@ -135,3 +142,12 @@ $ npm view eslint-config-next dist-tags   -> latest: '16.4.5'
 
 `pnpm peers check` in `apps/web` → `No peer dependency issues found.` with the pinned set.
 `scripts/check-env.ps1` → every Python and npm pin matches the installed version, exit 0.
+
+### Correction (2026-11-06, worker `s-20261106-1710`, T-003)
+
+One pin was missing from the list above and has been added: **`greenlet==3.5.6`**. `sqlalchemy==
+2.1.8` declares `greenlet>=1` only under the `asyncio` extra, so the T-001 dry-run resolved without
+it and the api container could not import `sqlalchemy.ext.asyncio` until the pin was added by hand.
+Verified against PyPI: `sqlalchemy 2.1.8` → `greenlet>=1; extra == "asyncio"`; `greenlet 3.5.6`
+ships a `cp313-cp313-manylinux_2_24_x86_64` wheel. **A dry-run cannot prove an extra is present** —
+see the gotcha above.
