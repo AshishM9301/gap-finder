@@ -311,22 +311,26 @@ gap-finder/
 
 ## 11. Current state
 
-- **There is no application code yet** — only the version lock (T-001), the app skeletons and the
-  Dockerfiles (T-002). The api and ai services answer `/health` with a stub; T-003 and T-004 turn
-  them into the real services, T-005 replaces the web stub.
+- **Q0 is built.** The repo is no longer documentation-only: the three services exist, the stack
+  runs, the schema is migrated, and every version is pinned and proven.
 - **The stack runs.** `docker compose up -d` brings up **five services** — postgres (pgvector
-  0.8.7), redis, api, ai (all healthy) and web (running). `scripts/dev.ps1` does it and prints the
-  URLs; `scripts/check-env.ps1` proves every pin.
+  0.8.7), redis, api, ai (all healthy) and web (running — it has no healthcheck).
+  `scripts/dev.ps1` does it and prints the URLs; `scripts/check-env.ps1` proves every pin.
+  **Q0 is complete** (T-001…T-006).
 - **The api service is real** (T-003): settings, structured JSON logs with request ids, the error
   envelope, async SQLAlchemy, the `sessions` / `documents` / `session_audit` tables and their
   Alembic migration. `/api/v1/health` and `/api/v1/ready` check Postgres and Redis.
 - **The ai service is real** (T-004): the same shape plus a lazy model registry
   (`model_for('manager'|'worker'|'worker_fast'|'judge')`) and the `llm_calls` ledger table. It owns
-  **only** `llm_calls`. The **web app is still a stub** — T-005 replaces it.
+  **only** `llm_calls`.
+- **The web app is real** (T-005): App Router + Tailwind v4 + TanStack Query, a typed client in
+  `src/lib/api/client.ts` (**the only** file allowed to call `fetch` — the ESLint rule enforces it),
+  types generated from the live OpenAPI spec, and a Next rewrite proxy so the browser calls the API
+  same-origin.
 - **Two Alembic projects, one database** (`AD-012`): `apps/api/alembic` uses `alembic_version`,
   `apps/ai/alembic` uses `alembic_version_ai`. Apply them separately.
-- **Q0 · Foundation is the next quest** (`docs/quests/Q0-foundation.md`). **T-001, T-002, T-003 and
-  T-004 are done.** The next task is **T-005** (web scaffold).
+- **Q1 · Upload & session is the open quest** (`docs/quests/Q1-upload-and-session.md`). The next
+  task is **T-010** (session lifecycle), then **T-011** (upload), then **T-012** (delete-on-leave).
 - **Q0 and Q1 have task briefs** (`docs/tasks/T-001…`, `T-002…` … `T-014…`). Q2–Q4 are planned in the
   board and their briefs get written by the manager when the quest opens. **Do not start a task
   without a file.**

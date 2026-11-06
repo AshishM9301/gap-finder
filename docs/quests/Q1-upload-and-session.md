@@ -1,6 +1,6 @@
 # Q1 · Upload & session
 
-- **status:** planned
+- **status:** open
 - **goal:** a user uploads a document and a job description, and everything is deleted the moment
   they leave.
 

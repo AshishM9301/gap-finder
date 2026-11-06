@@ -17,7 +17,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 | T-002 | Repo skeleton + Docker Compose (5 services healthy) | [x] | s-20261106-1540 | T-001 | [T-002](T-002-repo-skeleton-and-compose.md) |
 | T-003 | API skeleton: FastAPI, health, SQLAlchemy, Alembic | [x] | s-20261106-1710 | T-002 | [T-003](T-003-api-skeleton.md) |
 | T-004 | AI skeleton: FastAPI, health, provider registry stub | [x] | s-20261106-1825 | T-002 | [T-004](T-004-ai-skeleton.md) |
-| T-005 | Web scaffold (T3-style) + typed API client | [>] | s-20261106-1950 | T-002 | [T-005](T-005-web-scaffold.md) |
+| T-005 | Web scaffold (T3-style) + typed API client | [x] | s-20261106-1950 | T-002 | [T-005](T-005-web-scaffold.md) |
 | T-006 | Docs set + AGENTS.md contract | [x] | manager | none | written during planning — **verified 2026-11-06** |
 
 ## Q1 · Upload & session — *goal: upload a doc, and everything dies when the user leaves*
@@ -71,9 +71,10 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 
 - **Only Q0 and Q1 have briefs.** Q2–Q4 are planned; the manager writes the task files when the quest
   opens. **Do not start a planned task without a file.**
-- **The order that matters:** T-001 → T-002 → (T-003, T-004, T-005 in parallel) → T-006 is done →
-  Q1. T-003 and T-004 share the compose stack, so they can be picked up in either order. T-005 can
-  run alongside them.
+- **Q0 is done** (2026-11-06). **Q1 is open** — start with **T-010** (session lifecycle), then
+  **T-011** (document upload), then **T-012** (delete-on-leave, the task that makes the privacy
+  promise true). **T-013** (web upload UI) and **T-014** (typed client wiring) can run alongside
+  T-011/T-012.
 - New task files are created by the manager from [`_TEMPLATE.md`](_TEMPLATE.md).
 - Raw ideas go to [`../BACKLOG.md`](../BACKLOG.md), not here.
 - A task is **done** only after the manager re-runs its `## Done when` checks and appends a
@@ -229,6 +230,36 @@ separately. The T-020/T-023 workers must not use the default `alembic_version` t
 base_url, and the container logs contain no key-ish field.
 
 **Next task: T-005** (web scaffold) — released.
+
+### 2026-11-06 · manager s-20261106-2149 — T-005 verification (web scaffold) — **Q0 closed**
+
+T-005 came back at `review` (worker `s-20261106-1950`). The manager re-ran all eight
+`## Done when` checks. **Verdict: accepted** — and with it, **Q0 is complete**.
+
+`pnpm install` / `lint` / `typecheck` / `build` → all exit 0 · `pnpm test` → `pass 6 / fail 0` ·
+**`pnpm api:types` twice → identical SHA-256, byte-identical to the committed file** (no diff) ·
+**the ESLint fetch ban works** — the manager added a temporary `fetch(` call in another file, lint
+failed with exactly one error and the right message, exit 1; removed → exit 0 · `GET /` → 200 with
+`gap-finder` and the `API status` panel · **the rewrite proxy works** —
+`GET http://localhost:3000/api/v1/health` → `{"status":"ok","db":"ok","redis":"ok"}`, and a 404
+through the proxy keeps the error envelope.
+
+**The proxy design is right:** the browser calls the API same-origin, so the API origin never
+reaches the bundle and there is no CORS preflight; the rewrite destination comes only from
+`API_INTERNAL_URL` — never from `host` or `x-forwarded-host`.
+
+**One check the manager could not run:** no browser is attached to this session, so the manager
+could not watch the status pills paint. Every step the rendering depends on was verified instead
+(served shell, the same-origin call, the generated `HealthResponse` literal types, the component
+that renders `status`/`db`/`redis`, and the error path showing the API's own `code: message`).
+
+**Environment note, not a defect:** the Docker engine was stopped when the manager began, which
+made `pnpm api:types` fail with `ECONNREFUSED` — it looked like a broken script but was not. The
+manager started Docker Desktop and the check passed unchanged. Now recorded in `docs/SETUP.md` §9
+and the Q0 notes.
+
+**Q0 is done. Q1 is open** — **T-010** → **T-011** → **T-012**, with **T-013** and **T-014**
+alongside.
 
 ## Error log
 

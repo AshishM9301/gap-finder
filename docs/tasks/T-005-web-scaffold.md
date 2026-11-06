@@ -1,10 +1,10 @@
 # T-005 · Web scaffold (T3-style) + typed API client
 
-- status: review
+- status: done
 - quest: Q0
 - depends: T-002
 - owner: s-20261106-1950
-- updated: 2026-11-06 20:30
+- updated: 2026-11-06 21:49
 - files: apps/web/**
 
 ## Goal
@@ -129,3 +129,49 @@ to live.
 ## Manager diagnosis
 
 ## Manager review
+
+### 2026-11-06 · manager s-20261106-2149
+- verdict: **accepted** — this closes **Q0**.
+- checked: all eight `## Done when` checks re-run by the manager.
+  - `cd apps/web && pnpm install` → `Already up to date`, exit 0.
+  - `pnpm lint` → exit 0, 0 errors. `pnpm typecheck` → `next typegen` ok + `tsc --noEmit` exit 0.
+    `pnpm build` → `✓ Compiled successfully`, `Finished TypeScript`, 3 static pages, exit 0.
+    `pnpm test` → `ℹ pass 6 / ℹ fail 0`.
+  - **`pnpm api:types` twice** → exit 0 both times, and the SHA-256 of `src/lib/api/types.ts` was
+    `523D56EA…DCFB848` before, after run 1 and after run 2 — **deterministic and byte-identical to
+    the committed file**, so `git status` shows no diff.
+  - **The ESLint ban really works.** The manager added a temporary `src/components/__lint_probe.tsx`
+    containing a `fetch(` call: `pnpm lint` → **1 error**, `fetch() lives only in
+    src/lib/api/client.ts. Add a typed call there instead.` (`no-restricted-syntax`), exit 1. The
+    probe was removed and lint returned to exit 0 — the working tree is clean.
+  - `docker compose up -d --build web` → web `Up` on 3000. `GET /` → **200**, and the served HTML
+    contains `gap-finder` **and** the `API status` panel (with its `Checking…` loading state).
+  - **The rewrite proxy works**: `GET http://localhost:3000/api/v1/health` → **200**
+    `{"status":"ok","db":"ok","redis":"ok"}`, and a 404 through the same proxy keeps the envelope
+    (`{"error":{"code":"not_found","message":"Not Found"}}`).
+- notes:
+  - **The proxy design is right.** The browser calls the API **same-origin** (`resolveBaseUrl()`
+    returns `""` in the browser), so the API origin never reaches the bundle and there is no CORS
+    preflight; server-side code uses the trusted `API_INTERNAL_URL`. The rewrite destination comes
+    **only** from the environment — `next.config.ts` never reads `host` or `x-forwarded-host`, which
+    is the rule the brief set.
+  - **The generated types are real.** `HealthResponse` in `types.ts` is generated from the live
+    spec and carries the literal types `status: "ok"`, `db: "ok"`, `redis: "ok"`. The built client
+    chunk contains the `/api/v1/health` call, and `QueryClientProvider` is in the bundle.
+  - **One check I could not run myself:** no browser is attached to this session, so the manager
+    could not watch the pills paint. The manager verified every step the rendering depends on —
+    the served shell, the same-origin call the browser makes, the generated response type, the
+    component that renders `data.status`/`data.db`/`data.redis`, and the error path (the component
+    shows the API's own `code: message`, not a generic string). The worker reported the painted
+    result in a browser.
+  - **Environment note, not a defect:** the Docker Desktop engine was **stopped** when the manager
+    began, which made `pnpm api:types` fail with `ECONNREFUSED` — a false alarm that looks like a
+    broken script. The manager started Docker Desktop (per-user install at
+    `%LOCALAPPDATA%\Programs\DockerDesktop`) and the check passed unchanged. Recorded in
+    `docs/SETUP.md` §9 so the next session does not chase it.
+  - **Scope held:** no Prisma, no tRPC, no NextAuth, no component library, no extra state library
+    (`@tanstack/react-query` only). The app shell is a shell — no upload UI (T-013), no report page
+    (T-040).
+- next: **Q0 is complete.** Q1 opens: **T-010** (session lifecycle) → **T-011** (document upload) →
+  **T-012** (delete-on-leave), with **T-013** (web upload UI) and **T-014** (typed client wiring)
+  alongside. T-014 depends on this task's `client.ts` and `types.ts`.

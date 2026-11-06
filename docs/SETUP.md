@@ -166,6 +166,7 @@ does not outlive the session.
 
 | Symptom | Cause | Fix |
 |---|---|---|
+| `docker compose` fails with `failed to connect to the docker API at npipe:////./pipe/dockerDesktopLinuxEngine` | **the Docker Desktop engine is not running** | start it: `Start-Process "$env:LOCALAPPDATA\Programs\DockerDesktop\Docker Desktop.exe"`, then wait for `docker info` to succeed (it can take a minute). It is a per-user install, not a Windows service |
 | `docker compose up` fails on `api`/`ai`/`web` | the images do not exist yet | expected until T-002/T-003/T-004 land |
 | `relation "vector" does not exist` | the extension was not created | `CREATE EXTENSION IF NOT EXISTS vector;` in the database |
 | `connection refused` on 5432 | the container is not healthy | `docker compose logs postgres` |
