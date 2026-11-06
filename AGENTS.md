@@ -60,8 +60,9 @@ written down here or in `docs/`, it doesn't exist.
    bug.
 9. **Report honestly.** If a verification failed, say so in the report with the actual output. A false
    "verified" costs more than a failed task.
-10. **Finish the session properly:** board updated, `## Report` appended, `status` set. A session that
-    ends without a report is wasted work.
+10. **Finish the session properly:** board updated, `## Report` appended, `status` set, **your task's
+    files committed** — git is the ledger (`AD-001`), so an uncommitted task is a task the next
+    session cannot see. A session that ends without a report is wasted work.
 
 ---
 
@@ -310,13 +311,16 @@ gap-finder/
 
 ## 11. Current state
 
-- **There is no application code yet** — only the version lock (T-001: `apps/*/requirements.txt`,
-  `apps/web/package.json`, `scripts/check-env.ps1`). `docker-compose.yml`, `.env.example` and
-  `infra/postgres/init.sql` are written; the three app images do not exist yet.
-- **Q0 · Foundation is the next quest** (`docs/quests/Q0-foundation.md`). **T-001 is done** (the
-  version lock is in `apps/api/requirements.txt`, `apps/ai/requirements.txt` and
-  `apps/web/package.json`; `scripts/check-env.ps1` proves it). The next task is **T-002** (repo
-  skeleton + Docker Compose).
+- **There is no application code yet** — only the version lock (T-001), the app skeletons and the
+  Dockerfiles (T-002). The api and ai services answer `/health` with a stub; T-003 and T-004 turn
+  them into the real services, T-005 replaces the web stub.
+- **The stack runs.** `docker compose up -d` brings up **five services** — postgres (pgvector
+  0.8.7), redis, api, ai (all healthy) and web (running). `scripts/dev.ps1` does it and prints the
+  URLs; `scripts/check-env.ps1` proves every pin. The api and ai services are still **stubs** —
+  T-003 and T-004 replace them, T-005 replaces the web stub.
+- **Q0 · Foundation is the next quest** (`docs/quests/Q0-foundation.md`). **T-001 and T-002 are
+  done.** The next tasks are **T-003** (api skeleton), **T-004** (ai skeleton) and **T-005** (web
+  scaffold) — they can run in parallel.
 - **Q0 and Q1 have task briefs** (`docs/tasks/T-001…`, `T-002…` … `T-014…`). Q2–Q4 are planned in the
   board and their briefs get written by the manager when the quest opens. **Do not start a task
   without a file.**

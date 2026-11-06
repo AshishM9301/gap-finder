@@ -14,7 +14,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 | ID | Task | Status | Owner | Depends | Brief |
 |---|---|---|---|---|---|
 | T-001 | Version lock + environment proof | [x] | s-20261106-1430 | none | [T-001](T-001-version-lock-and-environment-proof.md) |
-| T-002 | Repo skeleton + Docker Compose (5 services healthy) | [~] | s-20261106-1540 | T-001 | [T-002](T-002-repo-skeleton-and-compose.md) |
+| T-002 | Repo skeleton + Docker Compose (5 services healthy) | [x] | s-20261106-1540 | T-001 | [T-002](T-002-repo-skeleton-and-compose.md) |
 | T-003 | API skeleton: FastAPI, health, SQLAlchemy, Alembic | [ ] | - | T-002 | [T-003](T-003-api-skeleton.md) |
 | T-004 | AI skeleton: FastAPI, health, provider registry stub | [ ] | - | T-002 | [T-004](T-004-ai-skeleton.md) |
 | T-005 | Web scaffold (T3-style) + typed API client | [ ] | - | T-002 | [T-005](T-005-web-scaffold.md) |
@@ -135,6 +135,41 @@ it for `--frozen-lockfile`); one wrong peer-range parenthetical in the research 
 committed them.
 
 **Next task: T-002** (repo skeleton + Docker Compose).
+
+### 2026-11-06 · manager s-20261106-1552 — T-002 verification (repo skeleton + Docker Compose)
+
+T-002 came back at `review` (worker `s-20261106-1540`). The manager re-ran all eight
+`## Done when` checks against the running stack, including the destructive one.
+
+**Verdict: accepted.** Highlights of the re-run:
+
+- `docker compose ps` → 5 services: `postgres`, `redis`, `api`, `ai` **healthy**, `web` running.
+  (`web` has no healthcheck in the compose contract, so `running` is the correct state.)
+- `{"status":"ok"}` from both `/api/v1/health` and `/health`; `http://localhost:3000` → 200 and the
+  body really renders `gap-finder`.
+- pgvector → `extversion 0.8.7`.
+- **`docker compose down -v && docker compose up -d`** → the stack returns healthy on **fresh
+  volumes** and `infra/postgres/init.sql` recreates the extension (`vector | 0.8.7`). This is the
+  check that catches a broken volume mount; it passes.
+- `git status --porcelain` → no `data/`, `.env`, `__pycache__` or `node_modules`.
+- `scripts/dev.ps1` → builds, waits for health, prints the three URLs, exit 0.
+
+**No secret is in any image** — `ls -a /app` in the api and ai containers shows only `app`,
+`data`, `requirements.txt`.
+
+**Three manager-applied hardening fixes:** `.env` / `.env.*` added to the api and ai
+`.dockerignore` (defence in depth — nothing leaked today, but a `.env` inside `apps/api/` would
+have gone into the build context); `next-env.d.ts` gitignored per create-next-app convention, with
+`typecheck` changed to `next typegen && tsc --noEmit` so a fresh clone typechecks without a prior
+build (verified: `next typegen` exists in Next 16.4.5, `pnpm typecheck` exits 0, the web image
+rebuilds and serves 200); `*.tsbuildinfo` gitignored.
+
+**Process gap, second task in a row:** the worker's files were left uncommitted. `AGENTS.md` §2
+rule 10 now says explicitly that a worker commits its own task's files before setting `review` —
+git is the ledger (`AD-001`).
+
+**Next tasks: T-003** (api skeleton), **T-004** (ai skeleton) and **T-005** (web scaffold) — all
+three released, and they can run in parallel.
 
 ## Error log
 
