@@ -119,7 +119,7 @@ pnpm api:types      # writes packages/shared (or apps/web/src/lib/api/types.ts)
 ```
 
 **Rule:** `apps/web/src/lib/api/client.ts` is the only file allowed to call `fetch`. An ESLint rule
-bans `fetch(` everywhere else under `src/`, so a second call site fails `npm run lint`. Server code
+bans `fetch(` everywhere else under `src/`, so a second call site fails `pnpm lint`. Server code
 builds an absolute base URL from the trusted `API_INTERNAL_URL` env var — never from the request's
 `host` or `x-forwarded-host` headers.
 

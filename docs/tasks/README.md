@@ -17,7 +17,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 | T-003 | API skeleton: FastAPI, health, SQLAlchemy, Alembic | [ ] | - | T-002 | [T-003](T-003-api-skeleton.md) |
 | T-004 | AI skeleton: FastAPI, health, provider registry stub | [ ] | - | T-002 | [T-004](T-004-ai-skeleton.md) |
 | T-005 | Web scaffold (T3-style) + typed API client | [ ] | - | T-002 | [T-005](T-005-web-scaffold.md) |
-| T-006 | Docs set + AGENTS.md contract | [x] | manager | none | written during planning — the manager verifies it |
+| T-006 | Docs set + AGENTS.md contract | [x] | manager | none | written during planning — **verified 2026-11-06** |
 
 ## Q1 · Upload & session — *goal: upload a doc, and everything dies when the user leaves*
 
@@ -81,6 +81,30 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
   manager reproduces it and creates a fix task. See `AGENTS.md` §12.
 - **Privacy reminder for every task that touches user data:** never put file contents, extracted
   profiles or JD text into a report, a log line or a commit. Describe the shape, not the content.
+
+## Manager log
+
+The manager's own passes over the repo. **Not** the escalation loop — that one is the error log
+below.
+
+### 2026-11-06 · manager s-20261106-1420 — T-006 verification (doc set + contract)
+
+Read every markdown in the repo against the repo itself. The set is coherent and complete: the
+contract in `AGENTS.md`, the five quests, the ten briefs, the research cache and the decision log
+all agree with each other and with `docker-compose.yml` / `.env.example` /
+`infra/postgres/init.sql`. Six defects were found and fixed in place (no task was re-scoped):
+
+| # | Defect | Fix |
+|---|---|---|
+| 1 | `.env.example` set `AI_MANAGER_FAST_MODEL=MiniMax-M` — not a model name (`docs/research/01-minimax-api.md`: the cheap path is `MiniMax-M3`) | corrected |
+| 2 | `AGENTS.md` §8, `docs/SETUP.md` §6 and `docs/research/00-versions.md` used `npm run` while the whole stack is pnpm | all now `pnpm` |
+| 3 | `docs/quests/Q1` accepted a "20 MB file" while `docs/API.md` §1 caps uploads at 10 MB | Q1 now says "over the 10 MB cap" |
+| 4 | `docs/DATA_MODEL.md` §1 said the session row stores only the token's sha256 **and** that `id` *is* the cookie value — and there was no column for the hash | `sessions.id` + `sessions.token_hash` split — `AD-010`; `T-003`/`T-010`/`T-012` updated |
+| 5 | `docs/PLAN.md` §5 scored an undefined `experience_fit` and defined a `seniority_delta` that was never used | both deltas now feed `experience_fit` — `AD-011`; `docs/API.md` §4 reports the deltas |
+| 6 | `AGENTS.md` §11 claimed `apps/` exists (it is empty) and said nothing about `scripts/` | corrected |
+
+**Next task: T-001** (version lock + environment proof). It is `ready`, it depends on nothing, and
+its brief is complete.
 
 ## Error log
 

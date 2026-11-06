@@ -132,6 +132,8 @@ written to `report.json`.
     "required_coverage": 0.71,
     "nice_to_have": 0.5,
     "experience_fit": 0.8,
+    "experience_delta": 0,
+    "seniority_delta": 0,
     "cert_gate": 1.0
   },
   "matched": [
@@ -158,6 +160,8 @@ written to `report.json`.
 
 Contract rules:
 - `score` is computed by code. `factors` always explains it.
+- `factors` carries the four scored components plus the two raw deltas `experience_fit` was derived
+  from (`experience_delta`, `seniority_delta`) — see `docs/PLAN.md` §5.
 - every entry in `missing` has `jd_evidence` — a gap without evidence fails the gate.
 - `missing[].courses` may be empty when the catalogue has no entry; the gap is still reported.
 - `low_confidence: true` means the self-check gate did not pass. `failed_checks` says which.

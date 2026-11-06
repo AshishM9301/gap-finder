@@ -18,6 +18,9 @@ Alembic migration that creates the **api-owned tables** from
 
 - Read `docs/DATA_MODEL.md` §1 — you are creating `sessions`, `documents` and `session_audit`.
   Do not create the AI-owned tables; they belong to the ai service.
+- The `sessions` table has **two** identity columns: `id` (a random uuid — the identifier everything
+  joins on) and `token_hash` (the sha256 of the cookie token — unique, indexed). This is settled in
+  `AD-010` in [`docs/DECISIONS.md`](../DECISIONS.md); do not collapse them into one column.
 - The layout is fixed by `docs/ARCHITECTURE.md` §4 (`core/`, `db/`, `schemas/`, `api/v1/`,
   `services/`, `storage/`, `janitor/`). Create the folders that this task needs; do not create empty
   ones for future tasks.

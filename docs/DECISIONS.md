@@ -4,6 +4,35 @@ ADR-style. Newest first. Each entry: what was decided, why, and what it costs us
 
 ---
 
+## AD-011 — The score's experience factor is defined, and both deltas are reported
+**Decision.** `experience_fit = clamp(1 - (max(0, experience_delta) + max(0, seniority_delta)) / 2, 0, 1)`
+is the single place the experience and seniority deltas enter the score. The report's `factors`
+carries the four scored components **plus** the two raw deltas.
+**Why.** `docs/PLAN.md` §5 defined `experience_delta` and `seniority_delta` but the formula scored an
+undefined `experience_fit`, and `seniority_delta` was never used at all. Left alone, the worker
+building the scorer (T-032) would have invented the arithmetic, and the score would stop being
+reproducible from its own components. Shortfalls are penalised; meeting or exceeding the
+requirement never subtracts, because being over-qualified is not a gap.
+**Cost.** One step of granularity per shortfall — "one year short" and "one level under" each cost
+half the factor. That is a product call, not a technical one, and it is versioned in the config
+file with the weights.
+
+---
+
+## AD-010 — The session cookie token is stored as a separate hash column
+**Decision.** `sessions.id` is a random uuid (the identifier everything joins on).
+`sessions.token_hash` holds the **sha256 of the cookie token** and is unique. The plaintext token
+exists only in the cookie.
+**Why.** The data model said both "the row stores only the SHA-256 hash" and "`id` is the cookie
+value", and there was no column that could hold a hash — so the api migration (T-003) and the
+session logic (T-010) had to invent the schema between them. Splitting the identifier from the
+secret makes the foreign keys (`documents.session_id`, the AI service's `jobs.session_id`) ordinary
+uuids and keeps the cookie lookup on a dedicated unique index.
+**Cost.** One extra column and one extra lookup per request (hash the cookie, find the row). The
+`sessions.id` uuid is an identifier, not a secret — it never authenticates anything on its own.
+
+---
+
 ## AD-009 — The runtime's control state lives in Postgres, not in markdown files
 **Decision.** In the running app, tasks, reports, verifications and decisions are **rows** in
 PostgreSQL. Markdown files are used for the **dev workflow** (`docs/tasks/`) and for two per-job

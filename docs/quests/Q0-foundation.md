@@ -28,8 +28,9 @@
 
 ## Notes
 
-- **T-006 is already done** — the doc set and the contract were written during planning. The
-  manager should verify it (read `AGENTS.md` against the repo) and mark it `done`.
+- **T-006 is done and verified** — the doc set and the contract were written during planning; the
+  manager verified them against the repo on 2026-11-06 and fixed the six defects that pass found
+  (see the manager log in `docs/tasks/README.md`).
 - The compose file exists but the three app images do not. **T-002** creates the skeletons that make
   it work; until then `docker compose up` fails on the missing build contexts. That is expected.
 - `data/` holds the uploads, the artefacts and the logs. It is gitignored and disposable.

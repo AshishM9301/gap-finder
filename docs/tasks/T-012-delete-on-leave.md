@@ -42,7 +42,7 @@ PII-free audit row survives so we can still count what happened.
 - [ ] a crash in the middle of the purge leaves `status = deleting`, and the next janitor tick
       finishes it (test: simulate the crash, run the sweep, assert the data is gone)
 - [ ] the audit row exists after a purge and contains **no** filename, no text, no session id in the
-      clear (only the hash)
+      clear (only the hash of `sessions.id` — `session_audit.session_id_hash`)
 - [ ] deleting one session never touches another session's files (two sessions, delete one, assert
       the other's file still exists)
 - [ ] `GET /api/v1/admin/janitor` → the last sweep time, the rows swept and the failures

@@ -46,7 +46,7 @@ one?
 |---|---|---|
 | `next` | `16.4.5` | App Router |
 | `react` / `react-dom` | `19.3.1` | |
-| `typescript` | `7.0.2` | **verify**: Next 16's types may still expect the 5.x line. If `npm run typecheck` complains, pin the latest `5.x` instead and note it here |
+| `typescript` | `7.0.2` | **verify**: Next 16's types may still expect the 5.x line. If `pnpm typecheck` complains, pin the latest `5.x` instead and note it here |
 | `tailwindcss` | `4.3.4` | v4 syntax (`text-(--ink)`, `bg-(--pill)`) |
 | `@tanstack/react-query` | `5.106.1` | server state |
 | `eslint` | `10.14.0` | the rule that bans a second `fetch(` call site |

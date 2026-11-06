@@ -76,15 +76,21 @@ migration, not a redesign.
 ```
 required_coverage   = matched(required skills) / total(required skills)
 nice_to_have        = matched(nice-to-have skills) / total(nice-to-have skills)
-experience_delta    = clamp(years_required - years_evidence, -1, +1)
+experience_delta    = clamp(years_required - years_evidence, -1, +1)     # >0 = short on years
+seniority_delta     = -1 (over) | 0 (par) | +1 (under)                    # >0 = under-level
 cert_gate           = 1.0 if every required cert is held else 0.0   (hard gate)
-seniority_delta     = -1 (over) | 0 (par) | +1 (under)
+experience_fit      = clamp(1 - (max(0, experience_delta) + max(0, seniority_delta)) / 2, 0, 1)
 
 score = 100 * (0.55*required_coverage + 0.15*nice_to_have + 0.20*experience_fit + 0.10*cert_gate)
 band  = strong   if score >= 75 and no required gap and cert_gate == 1
         moderate if score >= 45
         weak     otherwise
 ```
+
+`experience_fit` is the **only** place the two deltas enter the score: meeting the years *and* the
+level → `1.0`; one year short → `0.5`; one level under → `0.5`; both → `0.0`. Meeting or exceeding
+the requirement never subtracts anything — being over-qualified is not a penalty.
+
 Every component is stored next to the score, so the report can explain itself and the number is
 reproducible. The weights live in one config file and are versioned.
 

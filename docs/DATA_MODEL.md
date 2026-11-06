@@ -19,7 +19,8 @@ API never reads the AI service's tables, and the AI service never reads the API'
 
 | Column | Type | Notes |
 |---|---|---|
-| `id` | `uuid` pk | random 256-bit token; also the cookie value (hashed at rest? no — see note) |
+| `id` | `uuid` pk | random identifier. It is **not** the cookie value — it is what `documents.session_id` and the AI service's `jobs.session_id` point at |
+| `token_hash` | `text` not null, unique | **sha256 of the cookie token.** The plaintext token exists only in the cookie |
 | `owner_id` | `uuid` null | future accounts. Null in v1. |
 | `created_at` | `timestamptz` | |
 | `last_seen_at` | `timestamptz` | sliding activity |
@@ -28,10 +29,12 @@ API never reads the AI service's tables, and the AI service never reads the API'
 | `status` | `active` \| `deleting` \| `deleted` | `deleting` makes the purge resumable |
 | `deleted_at` | `timestamptz` null | |
 
-Indexes: `delete_after` (janitor sweep), `status`.
+Indexes: `token_hash` (unique — the cookie lookup), `delete_after` (janitor sweep), `status`.
 
 > **Token handling:** the cookie carries a random 256-bit value; the row stores only its SHA-256
-> hash. A database leak must not yield live sessions.
+> hash in `token_hash`. A database leak must not yield live sessions. The `id` column is a separate
+> random uuid — it is an identifier, not a secret, and it is what the rest of the system joins on.
+> See `AD-010` in [`DECISIONS.md`](DECISIONS.md).
 
 ### `documents`
 
@@ -55,7 +58,7 @@ PII-free. Never deleted automatically.
 
 | Column | Type | Notes |
 |---|---|---|
-| `session_id_hash` | `text` pk | sha256 of the session id — not reversible |
+| `session_id_hash` | `text` pk | sha256 of `sessions.id` — the audit row cannot be joined back to a live session |
 | `created_at` | `timestamptz` | |
 | `deleted_at` | `timestamptz` | |
 | `document_count` | `int` | |

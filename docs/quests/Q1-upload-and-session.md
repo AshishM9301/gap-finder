@@ -17,8 +17,10 @@
 ## Acceptance
 
 - A user can drop a PDF, see it accepted, and see it listed as a document.
-- A file that is not really a PDF (renamed) is rejected with `415`; a 20 MB file is rejected with `413`.
-- The session cookie is httpOnly; the session id is stored hashed.
+- A file that is not really a PDF (renamed) is rejected with `415`; a file over the **10 MB** cap is
+  rejected with `413`.
+- The session cookie is httpOnly; the cookie token is stored hashed in `sessions.token_hash`
+  (`AD-010`) and the plaintext lives only in the cookie.
 - Closing the tab deletes the file and the rows. A test asserts **zero rows and zero files remain**.
 - A browser that never sends the beacon is still cleaned up by the janitor within the TTL.
 - The UI says, in plain words, that closing the tab deletes everything — and the "End session"

@@ -240,9 +240,9 @@ docker compose exec ai pytest tests/evals -q      # golden eval - runs with NO a
 
 # web
 cd apps/web
-npm run lint
-npm run typecheck
-npm run build
+pnpm lint
+pnpm typecheck
+pnpm build
 
 # smoke
 curl http://localhost:8000/api/v1/health
@@ -311,7 +311,8 @@ gap-finder/
 ## 11. Current state
 
 - **The repo is documentation-only.** No application code exists yet. `docker-compose.yml`,
-  `.env.example`, `infra/postgres/init.sql` and the whole `docs/` set are written; `apps/` is empty.
+  `.env.example`, `infra/postgres/init.sql` and the whole `docs/` set are written; `apps/` does not
+  exist yet, and `scripts/` arrives with T-001/T-002.
 - **Q0 · Foundation is the next quest** (`docs/quests/Q0-foundation.md`). The first task is **T-001**
   (version lock + environment proof).
 - **Q0 and Q1 have task briefs** (`docs/tasks/T-001…`, `T-002…` … `T-014…`). Q2–Q4 are planned in the

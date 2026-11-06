@@ -18,8 +18,10 @@ and the session can be extended, closed and deleted.
 - The endpoints are specified in [`docs/API.md`](../API.md) §1 (Session). The error envelope and
   status codes are the same section.
 - The table is specified in [`docs/DATA_MODEL.md`](../DATA_MODEL.md) §1 (`sessions`).
-- **The session id is stored hashed** (sha256). The plaintext lives only in the cookie. A database
-  leak must not yield live sessions.
+- **The cookie token is stored hashed** (sha256) in `sessions.token_hash`; the plaintext lives only
+  in the cookie. `sessions.id` is a separate random uuid — it is the identifier, not the secret
+  (`AD-010` in [`docs/DECISIONS.md`](../DECISIONS.md), and `docs/DATA_MODEL.md` §1). A database leak
+  must not yield live sessions.
 - `delete_after` is the sliding deadline: `last_seen_at + SESSION_TTL_SECONDS`. `SESSION_TTL_SECONDS`
   defaults to 600 (`AGENTS.md` §11 — it is only the orphan safety net; the normal path is the
   delete-on-leave beacon in T-012).
@@ -37,8 +39,9 @@ and the session can be extended, closed and deleted.
       → `delete_after` moves forward by roughly `SESSION_TTL_SECONDS`
 - [ ] `curl -X DELETE -b "gapfinder_session=<token>" http://localhost:8000/api/v1/session` →
       `{deleted: true, documents_deleted: 0}`; a **second** call returns the same shape (idempotent)
-- [ ] the row in `sessions` stores the **sha256** of the cookie value, not the value itself
-      (`docker compose exec api pytest -q tests/test_sessions.py::test_token_is_hashed` proves it)
+- [ ] the row in `sessions` stores the **sha256** of the cookie value in `token_hash`, not the value
+      itself (`docker compose exec api pytest -q tests/test_sessions.py::test_token_is_hashed` proves
+      it — the plaintext token appears nowhere in the row)
 - [ ] `GET /api/v1/session` with **no** cookie → `404` with the error envelope, not a 500
 - [ ] `curl http://localhost:8000/docs` still works (the cookie does not break the docs page)
 
