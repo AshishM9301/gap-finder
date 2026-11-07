@@ -4,6 +4,27 @@ ADR-style. Newest first. Each entry: what was decided, why, and what it costs us
 
 ---
 
+## AD-013 — Uploads go straight to the API origin; everything else stays same-origin
+**Decision.** The browser's **file upload** posts directly to `NEXT_PUBLIC_API_URL` with
+`credentials: "include"`. Every other call stays **same-origin** and is proxied by Next's rewrite
+(`next.config.ts`). The proxy's body limit is raised to 12 MB — above the API's 10 MiB cap — so a
+proxied over-cap body reaches the API whole and gets the API's real `413` instead of a truncated
+multipart.
+**Why.** Next buffers a proxied request body and **truncates it at 10 MB by default**. The manager
+reproduced it exactly: an 11 MB upload through the proxy returned a Next `500` after **30.07 s**
+(the API logged a `400` — it had received a broken multipart), while the same upload straight to the
+API returned `413` in **260 ms**. The API's `413` with its own message ("Files must be at most
+10 MB.") is the behaviour the user must see; a 30-second hang and a `500` is not.
+**Cost.** Two origins in play: the upload is cross-origin (so the API needs CORS with credentials —
+it already allows `http://localhost:3000`), and the API origin is in the browser bundle for that
+one call. It also means the **API and the web app must share a host** — but that is not new: the
+session cookie is **host-only** (no `Domain` attribute, `AD-010`), so a cookie set by the API on
+`api.example.com` would never reach `app.example.com` in the first place. The production overlay
+(T-045) therefore serves the API under the web app's host, which makes the upload same-origin
+anyway.
+
+---
+
 ## AD-012 — Two Alembic projects over one database, with namespaced version tables
 **Decision.** `apps/api/alembic` and `apps/ai/alembic` are two separate projects against the same
 `gapfinder` database. The api project uses the default `alembic_version` table; the ai project sets

@@ -335,15 +335,17 @@ gap-finder/
 - **The ai service is real** (T-004): the same shape plus a lazy model registry
   (`model_for('manager'|'worker'|'worker_fast'|'judge')`) and the `llm_calls` ledger table. It owns
   **only** `llm_calls`.
-- **The web app is real** (T-005): App Router + Tailwind v4 + TanStack Query, a typed client in
-  `src/lib/api/client.ts` (**the only** file allowed to call `fetch` — the ESLint rule enforces it),
-  types generated from the live OpenAPI spec, and a Next rewrite proxy so the browser calls the API
-  same-origin.
+- **The web app is real** (T-005, T-013): App Router + Tailwind v4 + TanStack Query, a typed client
+  in `src/lib/api/client.ts` (**the only** file allowed to call `fetch` — the ESLint rule enforces
+  it), types generated from the live OpenAPI spec, and a Next rewrite proxy so the browser calls the
+  API same-origin. **Uploads are the exception** — they post straight to the API origin because Next
+  truncates a proxied body at 10 MB (`AD-013`). The landing page has the upload zones, the JD
+  paste/upload field, the privacy banner and the "End session" modal with the pagehide beacon.
 - **Two Alembic projects, one database** (`AD-012`): `apps/api/alembic` uses `alembic_version`,
   `apps/ai/alembic` uses `alembic_version_ai`. Apply them separately.
-- **Q1 · Upload & session is the open quest** (`docs/quests/Q1-upload-and-session.md`). **T-010, T-011
-  and T-012 are done** (sessions, uploads, delete-on-leave). The next tasks are **T-013** (web
-  upload UI + the privacy banner) and **T-014** (typed client wiring) — they can run in parallel.
+- **Q1 · Upload & session is the open quest** (`docs/quests/Q1-upload-and-session.md`). **T-010, T-011,
+  T-012 and T-013 are done** (sessions, uploads, delete-on-leave, the web UI). The next task is
+  **T-014** (typed client wiring) — the last one in Q1.
 - **Q0 and Q1 have task briefs** (`docs/tasks/T-001…`, `T-002…` … `T-014…`). Q2–Q4 are planned in the
   board and their briefs get written by the manager when the quest opens. **Do not start a task
   without a file.**

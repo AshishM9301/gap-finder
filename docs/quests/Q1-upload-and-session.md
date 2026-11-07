@@ -11,7 +11,7 @@
 | T-010 | Session lifecycle: create, extend, close, cookie | done | T-003 |
 | T-011 | Document upload → local disk (magic bytes, size cap, sha256) | done | T-003, T-010 |
 | T-012 | Delete-on-leave: beacon, purge, janitor sweep, audit row | done | T-010, T-011 |
-| T-013 | Web upload UI + JD paste/upload + privacy banner + end session | ready | T-005, T-011 |
+| T-013 | Web upload UI + JD paste/upload + privacy banner + end session | done | T-005, T-011 |
 | T-014 | OpenAPI → TypeScript types + the typed client | ready | T-003 |
 
 ## Acceptance

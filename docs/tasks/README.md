@@ -27,7 +27,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 | T-010 | Session lifecycle: create, extend, close, cookie | [x] | s-20261107-0830 | T-003 | [T-010](T-010-session-lifecycle.md) |
 | T-011 | Document upload → local disk (magic bytes, size cap, sha256) | [x] | s-20261107-0930 | T-003, T-010 | [T-011](T-011-document-upload.md) |
 | T-012 | Delete-on-leave: beacon, purge, janitor, audit row | [x] | s-20261107-1040 | T-010, T-011 | [T-012](T-012-delete-on-leave.md) |
-| T-013 | Web upload UI + JD paste/upload + privacy banner | [>] | s-20261107-1215 | T-005, T-011 | [T-013](T-013-web-upload-ui.md) |
+| T-013 | Web upload UI + JD paste/upload + privacy banner | [x] | s-20261107-1215 | T-005, T-011 | [T-013](T-013-web-upload-ui.md) |
 | T-014 | OpenAPI → TypeScript types + the typed client | [ ] | - | T-003 | [T-014](T-014-openapi-to-typescript.md) |
 
 ## Q2 · AI pipeline — *goal: a document is analysed end to end; every model call is visible*
@@ -368,6 +368,41 @@ both "independent" uploads in one session; a janitor counter comparison that cou
 failures**.
 
 **Next tasks: T-013** (web upload UI + the beacon) and **T-014** (typed client wiring).
+
+### 2026-11-07 · manager s-20261107-1450 — T-013 verification (web upload UI)
+
+T-013 came back at `review` (worker `s-20261107-1215`). **Verdict: accepted.**
+
+`pnpm lint` / `typecheck` → exit 0 · `pnpm test` → **14 pass, 0 fail** · the container image rebuilds
+and serves. The **privacy banner copy is the contract copy, verbatim**, in the root layout (so it
+shows on every route). The **end-session modal** names what will be deleted, offers a disabled
+"Download report" with the T-041 copy, and only then deletes. The **upload zone** has its three
+states (`Uploading…` / `No file yet.` / the **API's own** error message — the file is never logged).
+The **JD field** has both paths and a **20 000-character counter**. The **beacon** is
+`pagehide` → `navigator.sendBeacon` with no body — not `fetch`, so the fetch ban is untouched.
+
+**The architectural deviation was checked, not waved through.** The worker moved uploads off the
+Next rewrite proxy onto the API origin. The manager reproduced the reason exactly: **11 MB through
+the proxy → Next `500` after 30.07 s** (the API logged a `400` — it had received a *truncated*
+multipart); the same upload straight to the API → **`413` in 260 ms**; 9 MB through the proxy →
+`201` in 1.25 s. Next's log names the cause: *"Request body exceeded 10MB"*. **The deviation is
+right** — the user must see the API's `413`, not a 30-second hang.
+
+**Manager hardening:** `next.config.ts` now sets `experimental.proxyClientMaxBodySize: "12mb"` —
+**above** the API's 10 MiB cap (Next's default is exactly the cap, so a boundary body was truncated
+into a broken multipart). Re-verified: an 11 MB upload through the proxy now returns **the API's
+own `413` in 246 ms**, 9 MB still `201`, and the truncation warning is gone.
+
+**The production consequence is not new** — the cookie flow across origins was checked (a cookie
+from `:8000` is sent to `:3000`; a proxied `GET /session` returned `document_count: 1`). The real
+constraint is that the API and the web app must share a host, and that already existed because the
+session cookie is **host-only** (`AD-010`). Recorded as **`AD-013`**, in `ARCHITECTURE.md` §1 and in
+the **Q4 quest notes** so T-045's brief carries it.
+
+**One check the manager could not run:** no browser is attached to this session, so the page render
+and a real `pagehide` were not watched. Everything the UI depends on was verified server-side.
+
+**Next task: T-014** (typed client wiring) — closes Q1.
 **T-023** must build the AI-side purge and usage endpoints that this task calls defensively.
 
 ## Error log

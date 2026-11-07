@@ -35,6 +35,13 @@
 There is **no tRPC, no NextAuth, no Prisma in the browser**. The web app is a plain REST client of
 FastAPI. One API surface for the web app today and any mobile client later.
 
+**How the browser reaches the API:** almost everything goes **same-origin** through Next's rewrite
+proxy (`/api/v1/*` → the API), so the API origin stays out of the bundle and there is no CORS.
+**File uploads are the exception** — they post straight to the API origin, because Next truncates a
+proxied body at 10 MB and an over-cap upload must reach the API to get its real `413` (`AD-013`).
+The API and the web app must therefore share a host — which the **host-only session cookie**
+already requires.
+
 **Three deployables, one repository.** They share no build tooling and no runtime:
 
 | Service | Owns | Deploys to |

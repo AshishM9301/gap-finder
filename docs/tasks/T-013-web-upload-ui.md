@@ -1,10 +1,10 @@
 # T-013 · Web upload UI + JD paste/upload + privacy banner
 
-- status: review
+- status: done
 - quest: Q1
 - depends: T-005, T-011
 - owner: s-20261107-1215
-- updated: 2026-11-07 13:05
+- updated: 2026-11-07 14:50
 - files: apps/web/src/app/**, apps/web/src/components/**, apps/web/src/lib/**
 
 ## Goal
@@ -143,3 +143,55 @@ The landing page lets the user drop a document, paste or upload a job descriptio
 ## Manager diagnosis
 
 ## Manager review
+
+### 2026-11-07 · manager s-20261107-1450
+- verdict: **accepted**
+- checked: the checks that can be run without a browser, re-run by the manager.
+  - `pnpm lint` → exit 0 · `pnpm typecheck` → exit 0 · `pnpm test` → **14 pass, 0 fail** ·
+    `pnpm build` → the manager rebuilt the container image from the committed code (exit 0) and the
+    app serves.
+  - **The privacy banner copy is the contract copy**, verbatim: *"Nothing is stored. Closing this
+    tab permanently deletes your file and results."* — and it lives in the **root layout**, so it
+    shows on every route (the 404 route included).
+  - **The end-session modal** names what will be deleted, offers a **disabled "Download report"**
+    with the T-041 copy, and only then deletes. Errors render the API's own message.
+  - **The upload zone** has the three states the brief demands — `Uploading…`, `No file yet.`, and
+    an error that renders `ApiError.message` (the API's own envelope text). **The file is never
+    logged** — the UI shows the message, not the file.
+  - **The JD field** has both paths (paste / upload) behind one toggle and a **20 000-character
+    counter** with `maxLength` — matching the API's `jd_text` cap.
+  - **The beacon** is `window.pagehide` → `navigator.sendBeacon(SESSION_END_PATH)` with **no body
+    and no content type** — `sendBeacon`, not `fetch`, so the ESLint fetch ban is untouched.
+- notes:
+  - **The architectural deviation was checked, not waved through.** The worker moved **uploads**
+    off the Next rewrite proxy and onto the API origin directly. The manager reproduced the reason
+    exactly: an 11 MB upload through the proxy → Next **`500` after 30.07 s** (the API logged a
+    `400` — it had received a *truncated* multipart); the same upload straight to the API →
+    **`413` in 260 ms**; a 9 MB upload through the proxy → `201` in 1.25 s. Next's own log names
+    the cause: *"Request body exceeded 10MB … Only the first 10MB will be available"*.
+    **The deviation is right** — the user must see the API's `413`, not a 30-second hang.
+  - **Manager hardening:** `next.config.ts` now sets
+    `experimental.proxyClientMaxBodySize: "12mb"` — **above** the API's 10 MiB cap. Next's default
+    is 10 MB, which is exactly the API's cap, so a body at the boundary was truncated into a broken
+    multipart (`400` → `500` → 30 s). Re-verified after the change: an 11 MB upload through the
+    proxy now returns **the API's own `413` in 246 ms**, a 9 MB upload still returns `201`, and the
+    "exceeded 10MB" warning is gone.
+  - **The production consequence is not new, and it is now written down.** The manager checked the
+    cookie flow across the two origins: a cookie set by `:8000` **is** sent to `:3000` (cookies
+    are host-scoped, not port-scoped) — a proxied `GET /session` with the cookie from the direct
+    upload returned the session with `document_count: 1`. The real constraint is that **the API and
+    the web app must share a host**, and that already existed because the session cookie is
+    **host-only** (`AD-010`) — a cookie set by `api.example.com` would never reach
+    `app.example.com` regardless of the upload path. The manager recorded this as **`AD-013`**
+    (the upload path and why), in `docs/ARCHITECTURE.md` §1, and in the **Q4 quest notes** so
+    T-045's brief (production overlay) carries it.
+  - **One check the manager could not run:** no browser is attached to this session, so the manager
+    could not watch the page render or fire a real `pagehide`. Everything the UI depends on was
+    verified server-side instead — the upload path (direct → `201`/`413`), the beacon endpoint, the
+    copy in the components, and the client methods' unit tests (14, covering the upload, the
+    `createJob` shape and the end-session call).
+  - **No fake job:** the Analyse button is disabled and labelled "Analyse (coming soon)" with a
+    title explaining why; `createJob()` exists and is typed and tested, but the UI never calls it
+    (the jobs endpoint lands in Q2).
+- next: **T-014** (typed client wiring) closes Q1. **T-040** turns Analyse on; **T-041** turns the
+  download on. **T-045** must serve the API under the web app's host (`AD-013`).

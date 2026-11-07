@@ -34,3 +34,8 @@
 - `/ops` reads the AI service's `/admin/*` endpoints. It is a local tool, not a public page.
 - The prod overlay keeps the same images and swaps the volume path and the env. Nothing else
   changes.
+- **T-045 must serve the API under the web app's host.** The session cookie is **host-only**
+  (`AD-010`), so the API and the web app already have to share a host — and the upload posts
+  straight to the API origin (`AD-013`). A reverse proxy that routes `/api/*` to the api service
+  satisfies both at once. A split-host deployment (web on `app.example.com`, api on
+  `api.example.com`) breaks the session cookie and would need a `Domain` on the cookie first.
