@@ -50,6 +50,12 @@ class Settings(BaseSettings):
     ai_max_model_calls_per_job: int = 12
     ai_max_tool_calls_per_job: int = 8
 
+    # cost table (USD per 1M tokens); 0 means "price unknown" and records a zero cost
+    ai_manager_input_cost_per_mtok: float = 0
+    ai_manager_output_cost_per_mtok: float = 0
+    ai_worker_input_cost_per_mtok: float = 0
+    ai_worker_output_cost_per_mtok: float = 0
+
     dependency_timeout_seconds: float = 2.5
 
     @property

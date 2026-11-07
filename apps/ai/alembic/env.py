@@ -19,7 +19,9 @@ VERSION_TABLE = "alembic_version_ai"
 config = context.config
 
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    # Keep application loggers alive: Alembic's default (disable_existing_loggers=True) would
+    # silently disable `app.*` loggers (and break test log capture) after a migration.
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 # The URL comes from the environment, never from alembic.ini (no secrets in the file).
 config.set_main_option("sqlalchemy.url", get_settings().database_url)

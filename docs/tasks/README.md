@@ -38,7 +38,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 
 | ID | Task | Status | Owner | Depends | Brief |
 |---|---|---|---|---|---|
-| T-020 | Provider layer: MiniMax + DeepSeek, usage logging, budgets | [ ] | - | T-004, T-001 | [T-020](T-020-provider-layer-and-usage-logging.md) |
+| T-020 | Provider layer: MiniMax + DeepSeek, usage logging, budgets | [>] | s-20261108-1300 | T-004, T-001 | [T-020](T-020-provider-layer-and-usage-logging.md) |
 | T-021 | Parsers: PDF (PyMuPDF), DOCX, TXT + OCR fallback + quality flags | [ ] | - | T-004 | [T-021](T-021-parsers-pdf-docx-txt-ocr.md) |
 | T-022 | Chunking + embeddings + the pgvector store (off until a provider exists) | [ ] | - | T-003, T-021 | [T-022](T-022-chunking-and-pgvector-store.md) |
 | T-023 | Queue + worker + job_events + Redis pub/sub + SSE | [ ] | - | T-003, T-004 | [T-023](T-023-queue-worker-and-events.md) |
