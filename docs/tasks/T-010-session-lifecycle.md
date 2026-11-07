@@ -1,10 +1,10 @@
 # T-010 · Session lifecycle: create, extend, close, cookie
 
-- status: review
+- status: done
 - quest: Q1
 - depends: T-003
 - owner: s-20261107-0830
-- updated: 2026-11-07 09:05
+- updated: 2026-11-07 13:42
 - files: apps/api/app/api/v1/sessions.py, apps/api/app/services/session.py, apps/api/app/core/deps.py, apps/api/app/core/security.py, apps/api/tests/test_sessions.py
 
 ## Goal
@@ -141,3 +141,58 @@ and the session can be extended, closed and deleted.
 ## Manager diagnosis
 
 ## Manager review
+
+### 2026-11-07 · manager s-20261107-1342
+- verdict: **accepted**
+- checked: all eight `## Done when` checks re-run by the manager against the running container and
+  the database.
+  - `docker compose exec api pytest -q tests/test_sessions.py` → `9 passed in 1.14s`; the full api
+    suite → `16 passed`. `ruff check .` → `All checks passed!`; `ruff format --check .` →
+    `27 files already formatted`.
+  - `POST /api/v1/session` → **`201`**, and the header is exactly
+    `set-cookie: gapfinder_session=…; HttpOnly; Max-Age=600; Path=/; SameSite=Lax`
+    — **no `Domain`**, and `Secure` only when `ENVIRONMENT=production`
+    (`apps/api/app/core/config.py: cookie_secure`). Body: `{"id","created_at","delete_after"}`.
+  - `GET /api/v1/session` with the cookie → `200` with all six state fields, `status: "active"`,
+    `document_count: 0`.
+  - `POST /api/v1/session/extend` → `delete_after` moves forward. Measured **600 s from now** after
+    6 s of idle — the slide is `delete_after = now + TTL`, exactly the `last_seen_at +
+    SESSION_TTL_SECONDS` rule in `docs/DATA_MODEL.md` §1. (The done-when line "moves forward by
+    roughly `SESSION_TTL_SECONDS`" is loose wording; an extend does not *add* a TTL to the old
+    deadline, it sets the deadline to *now* + TTL. The implementation follows the data model.)
+  - `DELETE /api/v1/session` → `{"deleted":true,"documents_deleted":0}`, and a **second** call
+    returns the same shape (idempotent, never a 404). The row is gone after the first call —
+    `select count(*) from sessions` → `0`.
+  - **The token is hashed.** The manager read the row out of Postgres: `token_hash` is 64 hex
+    characters and equals `sha256(cookie)` **exactly**; a query for the plaintext prefix in the
+    `sessions` table returns **0 rows**.
+  - `GET /api/v1/session` with **no** cookie → `404`
+    `{"error":{"code":"invalid_session","message":"No session cookie."}}` — not a 500. `/docs` →
+    `200`.
+- notes:
+  - **The manager's own checks, beyond the checklist:**
+    - **A GET never creates a row.** Counted the table before and after three cookie-less calls
+      (`GET /session` ×2, `GET /session/extend`): `1 → 1`. The landing page leaves no footprint.
+    - **The session token never reaches the logs.** The manager created a session, used the token
+      and grepped the container logs for it: **not present**. There is no `cookie`, `client_host`,
+      `remote_addr` or `user_agent` field in any log line — only method, path, status, duration and
+      a request id.
+    - The token is `secrets.token_urlsafe(32)` → 43 chars → 256 bits ✓.
+    - `DELETE` on an **expired** session returns `{"deleted":true,"documents_deleted":0}` rather
+      than a 404, so the beacon path stays idempotent.
+  - **Files outside the brief's list, accepted:** `app/schemas/session.py` (the response models),
+    the router mount in `app/api/v1/router.py`, and `app/services/__init__.py`. All three are
+    implied by adding endpoints; the worker flagged them rather than hiding them.
+  - **Carry into T-011 (the worker needs to know this):** `current_session` **404s** without a
+    cookie — it never creates one. The upload endpoint is the one implicit creator, so T-011 needs
+    its own "get the active session, or create one" dependency rather than reusing
+    `current_session`. `docs/API.md` §1 and the T-011 brief already say this; the manager is
+    making sure the worker does not have to rediscover it.
+  - **Carry into T-012:** an expired session is *invisible* (`find_session_by_token` treats
+    `delete_after <= now` as gone) but its **row still exists**. The janitor is what deletes it —
+    expiry alone is not deletion.
+  - **A design consequence worth keeping:** because the browser talks to the API through the Next
+    rewrite proxy (same-origin), the host-only cookie is stored for `localhost:3000` and
+    `SameSite=Lax` works. The proxy design and the cookie design agree.
+- next: **T-011** (document upload → local disk). It consumes `current_session` (or its own
+  implicit-creating variant) and the `services/session.py` helpers.

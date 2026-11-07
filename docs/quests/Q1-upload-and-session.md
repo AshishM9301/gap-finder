@@ -8,7 +8,7 @@
 
 | ID | Task | Status | Depends |
 |---|---|---|---|
-| T-010 | Session lifecycle: create, extend, close, cookie | ready | T-003 |
+| T-010 | Session lifecycle: create, extend, close, cookie | done | T-003 |
 | T-011 | Document upload → local disk (magic bytes, size cap, sha256) | ready | T-003, T-010 |
 | T-012 | Delete-on-leave: beacon, purge, janitor sweep, audit row | ready | T-010, T-011 |
 | T-013 | Web upload UI + JD paste/upload + privacy banner + end session | ready | T-005, T-011 |

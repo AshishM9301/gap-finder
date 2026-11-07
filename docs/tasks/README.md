@@ -24,7 +24,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 
 | ID | Task | Status | Owner | Depends | Brief |
 |---|---|---|---|---|---|
-| T-010 | Session lifecycle: create, extend, close, cookie | [>] | s-20261107-0830 | T-003 | [T-010](T-010-session-lifecycle.md) |
+| T-010 | Session lifecycle: create, extend, close, cookie | [x] | s-20261107-0830 | T-003 | [T-010](T-010-session-lifecycle.md) |
 | T-011 | Document upload → local disk (magic bytes, size cap, sha256) | [ ] | - | T-003, T-010 | [T-011](T-011-document-upload.md) |
 | T-012 | Delete-on-leave: beacon, purge, janitor, audit row | [ ] | - | T-010, T-011 | [T-012](T-012-delete-on-leave.md) |
 | T-013 | Web upload UI + JD paste/upload + privacy banner | [ ] | - | T-005, T-011 | [T-013](T-013-web-upload-ui.md) |
@@ -260,6 +260,32 @@ and the Q0 notes.
 
 **Q0 is done. Q1 is open** — **T-010** → **T-011** → **T-012**, with **T-013** and **T-014**
 alongside.
+
+### 2026-11-07 · manager s-20261107-1342 — T-010 verification (session lifecycle)
+
+T-010 came back at `review` (worker `s-20261107-0830`). The manager re-ran all eight
+`## Done when` checks against the running container and the database. **Verdict: accepted.**
+
+`pytest tests/test_sessions.py` → 9 passed (full suite 16) · ruff clean · `POST /session` → **201**
+with `set-cookie: gapfinder_session=…; HttpOnly; Max-Age=600; Path=/; SameSite=Lax` and **no
+`Domain`**, `Secure` only in production · `GET` with the cookie → the six state fields ·
+`extend` → `delete_after` = **now + 600 s** (the `last_seen_at + TTL` rule from `DATA_MODEL.md`) ·
+`DELETE` twice → both `{"deleted":true,"documents_deleted":0}`, row gone after the first ·
+cookie-less `GET` → `404 invalid_session` envelope · `/docs` → 200.
+
+**The token is hashed.** The manager pulled the row out of Postgres: `token_hash` is 64 hex chars
+and equals `sha256(cookie)` exactly; a query for the plaintext in the table returns **0 rows**.
+
+**The manager's own extra checks:** a GET never creates a row (table count `1 → 1` across three
+cookie-less calls) · **the token never appears in the logs** (grepped) · no `cookie`/`client_host`/
+`remote_addr`/`user_agent` in any log line · the token is 256 bits (`token_urlsafe(32)`, 43 chars) ·
+`DELETE` on an expired session returns the idempotent shape, never a 404.
+
+**Carry-forward for T-011:** `current_session` **404s** without a cookie and never creates one —
+the upload endpoint needs its own "get or create" dependency. **For T-012:** an expired session is
+*invisible* but its row still exists; the janitor is what deletes it.
+
+**Next task: T-011** (document upload → local disk).
 
 ## Error log
 
