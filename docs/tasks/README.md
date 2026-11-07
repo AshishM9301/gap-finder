@@ -38,7 +38,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 
 | ID | Task | Status | Owner | Depends | Brief |
 |---|---|---|---|---|---|
-| T-020 | Provider layer: MiniMax + DeepSeek, usage logging, budgets | [>] | s-20261108-1300 | T-004, T-001 | [T-020](T-020-provider-layer-and-usage-logging.md) |
+| T-020 | Provider layer: MiniMax + DeepSeek, usage logging, budgets | [x] | s-20261108-1300 | T-004, T-001 | [T-020](T-020-provider-layer-and-usage-logging.md) |
 | T-021 | Parsers: PDF (PyMuPDF), DOCX, TXT + OCR fallback + quality flags | [ ] | - | T-004 | [T-021](T-021-parsers-pdf-docx-txt-ocr.md) |
 | T-022 | Chunking + embeddings + the pgvector store (off until a provider exists) | [ ] | - | T-003, T-021 | [T-022](T-022-chunking-and-pgvector-store.md) |
 | T-023 | Queue + worker + job_events + Redis pub/sub + SSE | [ ] | - | T-003, T-004 | [T-023](T-023-queue-worker-and-events.md) |
@@ -593,6 +593,37 @@ and the spike run.
 **Three tasks are claimable right now** — **T-020** (the provider layer), **T-021** (the parsers) and
 **T-023** (the queue and the worker). They are independent of each other. Everything else waits on
 one of them.
+
+### 2026-11-08 · manager s-20261108-0220 — T-020 verification (the provider layer)
+
+T-020 came back at `review` (worker `s-20261108-1300`). **Verdict: accepted.**
+
+`pytest -q` → `19 passed, 2 skipped` — the two skips are the **live provider tests** and the
+environment has **no API keys**, so they skip loudly and nothing is faked; the same suite with dead
+proxies → `19 passed, 2 skipped` (**no test touches the network**) · ruff clean.
+
+**The manager wrote an independent probe** (21 checks) and ran it inside the ai container against the
+real database: one call → **exactly one** `llm_calls` row with the model, role, provider, tokens,
+latency, `ok=true` and the cost from the price table · the payload the provider received was
+`Contact [REDACTED_NAME] at [REDACTED_EMAIL]` — the email **and** the name gone before the call · a
+failed call → one row, `ok=false`, and the error is the **class name only** (the probe's fake
+failure message carried a fake key and a provider URL; **neither reached the row**) · the fallback →
+one row recording the **fallback** model with `ok=true` · the budget refuses the call and **the
+provider is never called** (and the refusal is recorded) · the cost arithmetic checked against a
+real price table (1M in → `$3.000000`, 1M out → `$15.000000`, unknown price → `0`) · the provider
+parameters: the manager gets `MiniMax-M3.1-Flash` @ `api.minimax.io/v1` with `reasoning_effort='high'`
+and **no `thinking` body**, the workers get `deepseek-v4-pro`/`deepseek-flash` with
+`thinking: enabled`, the judge falls back to `deepseek-flash`, and the key is masked in every repr.
+
+**The worker found a real bug and fixed it:** Alembic's `fileConfig` was silencing the application's
+loggers (`disable_existing_loggers=True`) — it broke a test, and in production a migration would have
+turned the ai service's logs off. Accepted (the file is outside T-020's list).
+
+**Three gaps filed in `docs/BACKLOG.md`:** phone numbers are not redacted (LangChain's detectors do
+not cover them) · person names need an explicit list (T-024 must supply them) · a failed provider
+call that still cost money is not in the ledger (a deliberate trade-off of the one-row rule).
+
+**Now unblocked:** T-027 (the MiniMax spike) and T-024/T-025 (the two chains).
 **T-023** must build the AI-side purge and usage endpoints that this task calls defensively.
 
 ## Error log

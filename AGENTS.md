@@ -360,8 +360,10 @@ gap-finder/
 - **`GET /api/v1/status`** is public and reports `api`/`db`/`redis`/`ai` as **states only** — never
   a URL, a DSN, a hostname or a port.
 - **Q0 and Q1 are complete** (2026-11-08). The next quest is **Q2 · AI pipeline**
-  (`docs/quests/Q2-ai-pipeline.md`) — its task files exist (T-020 … T-029). **T-020** (the provider
-  layer), **T-021** (the parsers) and **T-023** (the queue and the worker) are claimable now.
+  (`docs/quests/Q2-ai-pipeline.md`) — its task files exist (T-020 … T-029). **T-020 is done**
+  (the provider layer: redact → budget → call → one `llm_calls` row). **T-021** (the parsers) and
+  **T-023** (the queue and the worker) are claimable now, and **T-027** (the MiniMax spike) and
+  **T-024/T-025** (the chains) unblock on T-020.
   **Do not start a planned task without a file.**
 - **Q0 and Q1 have task briefs** (`docs/tasks/T-001…`, `T-002…` … `T-018…`). Q2–Q4 are planned in the
   board and their briefs get written by the manager when the quest opens. **Do not start a planned

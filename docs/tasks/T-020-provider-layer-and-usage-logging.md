@@ -1,10 +1,10 @@
 # T-020 · Provider layer: MiniMax + DeepSeek, usage logging, budgets
 
-- status: review
+- status: done
 - quest: Q2
 - depends: T-004, T-001
 - owner: s-20261108-1300
-- updated: 2026-11-08 13:20
+- updated: 2026-11-08 02:20
 - files: apps/ai/app/llm/**, apps/ai/app/observability/**, apps/ai/app/core/cost.py, apps/ai/app/core/config.py, apps/ai/tests/**
 
 ## Goal
@@ -151,3 +151,54 @@ costs a bounded amount instead of a surprise.
 ## Manager diagnosis
 
 ## Manager review
+
+### 2026-11-08 · manager s-20261108-0220
+- verdict: **accepted**
+- checked: the worker's suite, **plus an independent probe** the manager wrote and ran inside the ai
+  container against the real database (**21 checks, 0 failures**).
+  - `pytest -q` → `19 passed, 2 skipped` — the two skips are the **live provider tests**, and the
+    environment has **no API keys**, so they skip loudly and no result is faked. The same suite with
+    dead HTTP/HTTPS/ALL proxies → `19 passed, 2 skipped`: **no test touches the network.**
+  - `ruff check .` → `All checks passed!`; `ruff format --check .` → `23 files already formatted`.
+  - **The ledger, measured directly**: one call → **exactly one** `llm_calls` row carrying the model
+    (`MiniMax-M3.1-Flash`), the role (`manager`), the provider (`minimax`), the tokens (1000/500), the
+    latency, `ok=true`, no error, and the cost from the price table.
+  - **The PII is redacted before the provider sees it**: the payload the fake model received was
+    `Contact [REDACTED_NAME] at [REDACTED_EMAIL]` — the email **and** the name from the explicit
+    list.
+  - **A failed call**: exactly one row, `ok=false`, and the error is the **class name only**
+    (`RuntimeError`) — the manager's fake failure message contained a fake key and a provider URL,
+    and **neither reached the row**. No tokens on a failed row.
+  - **The fallback**: one row recording the **fallback** model (`deepseek-flash`) with `ok=true`.
+  - **The budget**: the call is refused, **the provider is never called** (`calls == 0`), and the
+    refusal is recorded as a failed row.
+  - **The cost arithmetic**, checked against a non-zero price table: 1M input tokens at $3/Mtok →
+    `$3.000000`; 1M output tokens at $15/Mtok → `$15.000000`; 1000 in + 500 out → `$0.010500`; the
+    judge is priced at the worker rate; an **unknown price → `0`**, never an error.
+  - **The provider parameters**: manager → `MiniMax-M3.1-Flash` @ `https://api.minimax.io/v1`,
+    `reasoning_effort='high'`, and **no `thinking` body** (MiniMax rejects one); worker →
+    `deepseek-v4-pro` @ `https://api.deepseek.com` with `extra_body={'thinking': {'type': 'enabled'}}`;
+    `worker_fast` → `deepseek-flash`; the judge → `deepseek-flash`. The key is masked in every repr.
+- notes:
+  - **The worker found a real bug and fixed it:** Alembic's `fileConfig` was installing its logging
+    config with `disable_existing_loggers=True`, which **silenced the application's loggers** —
+    it broke a `caplog` assertion, and in production a migration would have turned the ai service's
+    logs off. `apps/ai/alembic/env.py` now passes `disable_existing_loggers=False`. That file is
+    outside T-020's list, and the fix is right: **accepted.**
+  - **The fallback records one row, not two.** A failed primary that the provider charged for is
+    therefore not in the ledger, and the audit row's cost sum slightly under-counts. That is the
+    deliberate trade-off the brief asked for (one row per logical call, so the sums stay arithmetic),
+    and it is filed in the backlog as a follow-up rather than left implicit.
+  - **The cost is `0` in this environment** because `.env.example` ships zero prices — "unknown"
+    means zero, never an error. The manager checked the arithmetic separately with a real price
+    table, so the path is proven even though the env cannot exercise it.
+  - **One gap in the redaction, flagged by the worker and accepted:** LangChain's built-in detectors
+    cover the email, the IP, the credit card, the MAC address and the URL — **not the phone
+    number**. Person names need the explicit `redact_names` list (the extracted profile will supply
+    them in T-024/T-026). Both gaps are filed in the backlog.
+  - **No `ModelFallbackMiddleware` / `ModelCallLimitMiddleware` yet** — they wrap `create_agent` and
+    the call-limit one needs a checkpointer. The caller implements the same behaviour, so T-026 can
+    adopt the middleware without changing the ledger. Correct call, and it keeps this task testable
+    offline.
+- next: **T-027** (the MiniMax spike) and **T-024/T-025** (the two chains) now unblock on this
+  layer; **T-021** (the parsers) and **T-023** (the queue) are independent of it.

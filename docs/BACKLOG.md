@@ -32,6 +32,19 @@ Raw ideas. **The manager** owns this file. A one-liner here is not a task — a 
 - [ ] Prompt A/B testing harness over the golden set
 - [ ] Per-domain catalogue packs (nursing, law, teaching, finance)
 
+## Privacy
+
+- [ ] **Phone numbers are not redacted** — LangChain's PII detectors cover the email, the IP, the
+      credit card, the MAC address and the URL, but not the phone number. Add a custom detector
+      before a phone number can reach a provider (found during T-020, 2026-11-08).
+- [ ] **Person names need an explicit list** — there is no generic name detector, so the caller
+      passes `redact_names`. The extracted profile (T-024) must supply them, and the JD's names must
+      be handled too.
+- [ ] **A failed provider call that still cost money is not in the ledger** — the fallback path
+      records one row per logical call (the fallback model), so the audit row's cost sum
+      under-counts a failed primary. Deliberate (the sums must stay arithmetic); revisit if the
+      providers start charging for failures (found during T-020, 2026-11-08).
+
 ## Infra
 
 - [ ] Move to a server: prod compose overlay + a runbook (T-045)
