@@ -24,7 +24,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 
 | ID | Task | Status | Owner | Depends | Brief |
 |---|---|---|---|---|---|
-| T-010 | Session lifecycle: create, extend, close, cookie | [ ] | - | T-003 | [T-010](T-010-session-lifecycle.md) |
+| T-010 | Session lifecycle: create, extend, close, cookie | [>] | s-20261107-0830 | T-003 | [T-010](T-010-session-lifecycle.md) |
 | T-011 | Document upload → local disk (magic bytes, size cap, sha256) | [ ] | - | T-003, T-010 | [T-011](T-011-document-upload.md) |
 | T-012 | Delete-on-leave: beacon, purge, janitor, audit row | [ ] | - | T-010, T-011 | [T-012](T-012-delete-on-leave.md) |
 | T-013 | Web upload UI + JD paste/upload + privacy banner | [ ] | - | T-005, T-011 | [T-013](T-013-web-upload-ui.md) |
