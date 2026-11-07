@@ -1,7 +1,25 @@
 import type { components } from "./types";
 
-/** The generated OpenAPI schema for `GET /api/v1/health`. */
+/** Generated OpenAPI schemas. */
 export type HealthResponse = components["schemas"]["HealthResponse"];
+export type DocumentMetadata = components["schemas"]["DocumentMetadata"];
+export type DocumentKind = DocumentMetadata["kind"];
+export type SessionState = components["schemas"]["SessionState"];
+export type SessionDeleted = components["schemas"]["SessionDeleted"];
+
+export interface JobRequest {
+  document_id: string;
+  jd_text?: string;
+  jd_document_id?: string;
+}
+
+export interface JobAccepted {
+  id: string;
+  status: string;
+}
+
+/** `navigator.sendBeacon` target: POST, no body, no content type. */
+export const SESSION_END_PATH = "/api/v1/session/end";
 
 export interface RequestOptions {
   /** Absolute URL, or "" for same-origin (the Next rewrite proxy). Defaults to resolution below. */
@@ -9,6 +27,10 @@ export interface RequestOptions {
   signal?: AbortSignal;
   /** Injectable for tests; defaults to the global fetch. */
   fetchImpl?: typeof fetch;
+  method?: string;
+  body?: BodyInit | null;
+  headers?: Record<string, string>;
+  credentials?: RequestCredentials;
 }
 
 export interface ResolveBaseUrlOptions {
@@ -69,14 +91,28 @@ async function toApiError(response: Response): Promise<ApiError> {
   return new ApiError(response.status, code, message, requestId);
 }
 
+/**
+ * Uploads go **directly** to the API origin, not through the Next rewrite. The Next proxy
+ * stalls a multipart body over ~10 MB, which hid the API's own 413. Everything else stays
+ * same-origin; cookies are host-scoped, so the session set by the upload is visible to both
+ * origins. CORS is enabled for ALLOWED_ORIGINS with credentials.
+ */
+export function resolveBrowserApiUrl(options: ResolveBaseUrlOptions = {}): string {
+  const value = options.internalUrl ?? process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+  return value.replace(/\/+$/, "");
+}
+
 /** The only fetch call site in the app. */
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const doFetch = options.fetchImpl ?? fetch;
   const baseUrl = options.baseUrl ?? resolveBaseUrl();
 
   const response = await doFetch(`${baseUrl}${path}`, {
-    headers: { accept: "application/json" },
+    method: options.method ?? "GET",
+    headers: { accept: "application/json", ...options.headers },
+    body: options.body,
     signal: options.signal,
+    credentials: options.credentials,
   });
 
   if (!response.ok) {
@@ -87,4 +123,49 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
 
 export function health(options: RequestOptions = {}): Promise<HealthResponse> {
   return request<HealthResponse>("/api/v1/health", options);
+}
+
+export function getSession(options: RequestOptions = {}): Promise<SessionState> {
+  return request<SessionState>("/api/v1/session", options);
+}
+
+/** Multipart upload. No manual content-type: the browser sets the boundary. */
+export function uploadDocument(
+  file: File,
+  kind: DocumentKind,
+  options: RequestOptions = {},
+): Promise<DocumentMetadata> {
+  const form = new FormData();
+  form.append("file", file);
+  form.append("kind", kind);
+
+  const onServer = typeof window === "undefined";
+  return request<DocumentMetadata>("/api/v1/documents", {
+    ...options,
+    baseUrl:
+      options.baseUrl ?? (onServer ? resolveBaseUrl() : resolveBrowserApiUrl()),
+    credentials: options.credentials ?? "include",
+    method: "POST",
+    body: form,
+  });
+}
+
+export function endSession(options: RequestOptions = {}): Promise<SessionDeleted> {
+  return request<SessionDeleted>("/api/v1/session", { ...options, method: "DELETE" });
+}
+
+/**
+ * The jobs endpoint lands with Q2. The UI does not call this yet (Analyse stays disabled);
+ * the method exists so the call shape is typed and tested ahead of time.
+ */
+export function createJob(
+  payload: JobRequest,
+  options: RequestOptions = {},
+): Promise<JobAccepted> {
+  return request<JobAccepted>("/api/v1/jobs", {
+    ...options,
+    method: "POST",
+    headers: { "content-type": "application/json", ...options.headers },
+    body: JSON.stringify(payload),
+  });
 }

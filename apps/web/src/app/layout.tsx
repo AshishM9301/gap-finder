@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 
+import { PrivacyBanner } from "@/components/privacy-banner";
+import { SessionBeacon } from "@/components/session-beacon";
 import "../styles/globals.css";
 import { Providers } from "./providers";
 
@@ -14,6 +16,8 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body>
+        <PrivacyBanner />
+        <SessionBeacon />
         <Providers>{children}</Providers>
       </body>
     </html>
