@@ -1,6 +1,6 @@
 # Q1 · Upload & session
 
-- **status:** open
+- **status:** done
 - **goal:** a user uploads a document and a job description, and everything is deleted the moment
   they leave.
 
@@ -41,6 +41,10 @@
 
 ## Notes
 
+- **The quest is complete** (2026-11-08). T-010 … T-018 are all `done` and every acceptance line
+  was re-run by the manager against the running stack. Two things came out of it that the next
+  quest inherits: the **two session clocks** (`AD-014`) and the **status endpoint that reports
+  states, never addresses** (T-016).
 - **The privacy promise is the product.** T-012 is the task that makes it true; do not mark it done
   on a "it works when I close the tab" check — the test must assert the files are gone from disk.
 - The report does not exist yet, so "Download report" in T-013 is a disabled affordance with the

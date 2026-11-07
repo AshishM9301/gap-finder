@@ -1,6 +1,6 @@
 # Q2 · AI pipeline
 
-- **status:** planned
+- **status:** open
 - **goal:** the AI service analyses an uploaded document end to end through the manager/worker
   protocol, and every model call is visible.
 

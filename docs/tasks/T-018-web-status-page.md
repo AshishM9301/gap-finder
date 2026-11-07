@@ -1,10 +1,10 @@
 # T-018 · Web: the status page (its own route, public, states only)
 
-- status: review
+- status: done
 - quest: Q1
 - depends: T-014, T-016
 - owner: s-20261108-1100
-- updated: 2026-11-08 12:05
+- updated: 2026-11-08 01:55
 - files: apps/web/src/app/status/**, apps/web/src/components/**, apps/web/src/lib/**
 
 ## Goal
@@ -117,3 +117,44 @@ it works when the API is down, and it shows **states only**: no URLs, no hostnam
 ## Manager diagnosis
 
 ## Manager review
+
+### 2026-11-08 · manager s-20261108-0155
+- verdict: **accepted** — this closes **Q1**.
+- checked: every `## Done when` line the manager can run without a browser.
+  - `pnpm lint` → exit 0 · `pnpm typecheck` → exit 0 · `pnpm test` → **32 pass, 0 fail** ·
+    `pnpm build` → exit 0, and `/status` is in the route list.
+  - **The page is at its own route**: `GET http://localhost:3000/status` → **200**, and it renders
+    the Status shell with the four services (the rows are client-rendered after hydration, so the
+    raw HTML shows the panel shell).
+  - **The panel moved entirely off the landing page**: the served landing HTML has **no status
+    panel**, **does** have the footer link to `/status`, and still has the privacy banner.
+  - **It works when the API is down** — the manager stopped the api service and `GET /status` still
+    returned **200** with the page shell rendering; the proxied `GET /api/v1/status` returned
+    **500**, which is exactly what the client's `loadStatus()` catches. After restarting the api,
+    the same call returned `{"api":"ok","db":"ok","redis":"ok","ai":"ok"}`.
+  - **No addresses in the served page**: the served `/status` HTML contains none of `postgresql`,
+    `asyncpg`, `redis://`, `gapfinder:gapfinder`, `http://ai`, `:8001`, `:5432`, `:6379`,
+    `localhost`, `postgres:`, `DATABASE_URL` or `AI_SERVICE_URL`.
+  - **No session**: two page loads left the session count unchanged, and the landing page makes
+    **no** session request at all (the api's request log count was unchanged after a landing-page
+    load).
+  - **No polling**: the panel fetches once on mount (`useEffect(..., [])`) and offers a manual
+    **Refresh** — the old 15-second widget is gone (the old `api-status.tsx` was deleted).
+- notes:
+  - **The degraded state is a value, not an exception** — that is the design decision that makes
+    this page work, and it is tested: `loadStatus()` turns a rejected fetch (or the Next proxy's
+    500) into `{api:"down", db:"unknown", redis:"unknown", ai:"unknown", reachable:false}` and
+    never throws. The page renders in both cases.
+  - **One console error is expected while the api is stopped** — the browser logs the failed
+    request itself. That is the request, not a render crash; the worker flagged it and it is
+    correct.
+  - **A small addition the brief did not ask for:** the panel shows a "Checked at …" line. It is
+    harmless (a local time, no address), and the manager had said the timestamp was optional
+    polish — noted, left in place, no action.
+  - **One check the manager could not run:** no browser is attached to this session, so the manager
+    could not watch the four rows paint or click Refresh. The served HTML, the proxied request
+    behaviour with the api down, the fallback unit tests and the session-count checks were all
+    verified server-side instead; the worker reported its browser evidence.
+- next: **Q1 is complete** (T-010 … T-018). **Q2 · AI pipeline opens** — the manager writes its
+  task files (T-020 … T-027) before a worker can start. The first is **T-020** (the provider
+  layer: MiniMax + DeepSeek, the model registry, usage logging).

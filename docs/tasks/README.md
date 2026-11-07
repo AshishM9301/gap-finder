@@ -32,7 +32,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 | T-015 | API: the session lifetime model (idle timeout + hard ceiling) | [x] | s-20261107-1415 | T-010, T-012 | [T-015](T-015-api-session-lifetime.md) |
 | T-016 | API: the status endpoint (states only, never addresses) | [x] | s-20261107-1415 | T-004 | [T-016](T-016-api-status-endpoint.md) |
 | T-017 | Web: the wizard (upload → Next → JD → Next → Analyse) + the heartbeat | [x] | s-20261108-0900 | T-013, T-014, T-015 | [T-017](T-017-web-wizard-and-heartbeat.md) |
-| T-018 | Web: the status page (its own route, public) | [>] | s-20261108-1100 | T-014, T-016 | [T-018](T-018-web-status-page.md) |
+| T-018 | Web: the status page (its own route, public) | [x] | s-20261108-1100 | T-014, T-016 | [T-018](T-018-web-status-page.md) |
 
 ## Q2 · AI pipeline — *goal: a document is analysed end to end; every model call is visible*
 
@@ -519,6 +519,33 @@ not watch the wizard render or fire a real interaction. Everything the UI depend
 server-side instead.
 
 **Next task: T-018** (the status page) — the last task in Q1.
+
+### 2026-11-08 · manager s-20261108-0155 — T-018 verification (the status page) — **Q1 closed**
+
+T-018 came back at `review` (worker `s-20261108-1100`). **Verdict: accepted** — and with it,
+**Q1 is complete**.
+
+`pnpm lint` / `typecheck` / `build` → exit 0 · `pnpm test` → **32 pass, 0 fail** · `GET /status` → **200**
+with the page shell · **the panel moved entirely off the landing page** (no panel there, a footer link
+to `/status`, banner intact) · **it works when the API is down**: with the api service stopped,
+`GET /status` still returned **200** and the shell rendered, and the proxied `GET /api/v1/status`
+returned **500** — exactly what the client's `loadStatus()` catches; after the restart the same call
+returned all four `ok` · **no addresses in the served page** (none of `postgresql`, `asyncpg`,
+`redis://`, `gapfinder:gapfinder`, `http://ai`, `:8001`, `:5432`, `:6379`, `localhost`) · **two page
+loads created no session** and the landing page makes **no** session request at all · **no polling** —
+the panel fetches once on mount and offers a manual Refresh.
+
+**The degraded state is a value, not an exception** — that is what makes the page work, and it is
+tested: a rejected fetch becomes `{api:"down", db:"unknown", redis:"unknown", ai:"unknown",
+reachable:false}` and never throws. One console error while the api is stopped is expected — that is
+the failed request itself, not a render crash.
+
+**One check the manager could not run:** no browser is attached, so the manager could not watch the
+rows paint or click Refresh; the served HTML, the proxied behaviour with the api down, the fallback
+tests and the session counts were verified server-side instead.
+
+**Q1 is done (T-010 … T-018). Q2 · AI pipeline opens** — the manager writes its task files
+(T-020 … T-027) before a worker can start.
 **T-023** must build the AI-side purge and usage endpoints that this task calls defensively.
 
 ## Error log
