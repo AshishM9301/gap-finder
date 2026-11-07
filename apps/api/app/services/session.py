@@ -1,7 +1,9 @@
 """Session business rules: create, read, slide, delete.
 
-All datetimes are timezone-aware UTC. `delete_after` is the sliding deadline:
-`last_seen_at + SESSION_TTL_SECONDS`.
+All datetimes are timezone-aware UTC. Two clocks (AD-014):
+
+  * `delete_after` — the idle deadline, slid by a heartbeat / read / extend.
+  * `hard_expires_at` — the absolute ceiling, set at creation and moved by nothing.
 """
 
 import uuid
@@ -19,7 +21,12 @@ def utcnow() -> datetime:
     return datetime.now(UTC)
 
 
-async def create_session(db: AsyncSession, *, ttl_seconds: int) -> tuple[SessionRow, str]:
+async def create_session(
+    db: AsyncSession,
+    *,
+    ttl_seconds: int,
+    max_seconds: int,
+) -> tuple[SessionRow, str]:
     """Create the row and return it with the plaintext token (the caller sets the cookie)."""
     token = new_session_token()
     now = utcnow()
@@ -30,6 +37,7 @@ async def create_session(db: AsyncSession, *, ttl_seconds: int) -> tuple[Session
         created_at=now,
         last_seen_at=now,
         delete_after=now + timedelta(seconds=ttl_seconds),
+        hard_expires_at=now + timedelta(seconds=max_seconds),
         status="active",
     )
     db.add(row)
@@ -48,12 +56,14 @@ async def find_session_by_token(
         return row
     if row.status != "active" or row.deleted_at is not None:
         return None
-    if row.delete_after <= utcnow():
+    now = utcnow()
+    if row.delete_after <= now or row.hard_expires_at <= now:
         return None
     return row
 
 
 async def touch_session(db: AsyncSession, row: SessionRow, *, ttl_seconds: int) -> SessionRow:
+    """Slide the **idle** deadline only. `hard_expires_at` is never touched (AD-014)."""
     now = utcnow()
     row.last_seen_at = now
     row.delete_after = now + timedelta(seconds=ttl_seconds)

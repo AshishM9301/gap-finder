@@ -15,6 +15,7 @@ TABLE_COLUMNS: dict[str, set[str]] = {
         "last_seen_at",
         "closed_at",
         "delete_after",
+        "hard_expires_at",
         "status",
         "deleted_at",
     },

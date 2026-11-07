@@ -110,6 +110,7 @@ async def test_get_session_returns_the_state(
         "created_at",
         "last_seen_at",
         "delete_after",
+        "hard_expires_at",
         "status",
         "document_count",
     }

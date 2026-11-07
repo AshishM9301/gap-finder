@@ -22,7 +22,8 @@ class Settings(BaseSettings):
     redis_url: str = "redis://redis:6379/0"
     ai_service_url: str = "http://ai:8001"
     allowed_origins: str = "http://localhost:3000"
-    session_ttl_seconds: int = 600
+    session_ttl_seconds: int = 1800
+    session_max_seconds: int = 7200
     session_cookie_name: str = "gapfinder_session"
     max_upload_bytes: int = 10 * 1024 * 1024
     janitor_interval_seconds: int = 60

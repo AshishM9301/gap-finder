@@ -49,6 +49,10 @@ class Session(Base):
     delete_after: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, index=True
     )
+    # The absolute ceiling: set once at creation, moved by nothing. See AD-014.
+    hard_expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, index=True
+    )
     status: Mapped[str] = mapped_column(
         String(16), nullable=False, server_default="active", index=True
     )

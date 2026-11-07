@@ -8,9 +8,8 @@ migration (not just the models). It also leaves the database at head, which make
 from pathlib import Path
 
 import pytest
-from alembic.config import Config
-
 from alembic import command
+from alembic.config import Config
 
 API_ROOT = Path(__file__).resolve().parents[1]
 

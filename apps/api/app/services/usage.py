@@ -61,3 +61,25 @@ async def purge_ai_session(session_id: UUID) -> None:
 
     if response.status_code >= 400:
         logger.warning("ai_purge_unavailable", extra={"status_code": response.status_code})
+
+
+async def ai_session_is_running(session_id: UUID) -> bool:
+    """Ask the AI service whether a job is in flight for this session.
+
+    Forward contract (Q2/T-023): `{"running": bool}`. Any failure — 404, timeout, garbage —
+    answers False so the purge fails closed (AD-015).
+    """
+    url = f"{_base_url()}/internal/sessions/{session_id}/running"
+    try:
+        async with httpx.AsyncClient(timeout=get_settings().dependency_timeout_seconds) as client:
+            response = await client.post(url)
+    except Exception:
+        return False
+
+    if response.status_code != 200:
+        return False
+
+    try:
+        return bool(response.json().get("running", False))
+    except (ValueError, AttributeError):
+        return False

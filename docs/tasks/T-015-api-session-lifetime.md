@@ -1,10 +1,10 @@
 # T-015 · API: the session lifetime model (idle timeout + hard ceiling)
 
-- status: ready
+- status: review
 - quest: Q1
 - depends: T-010, T-012
-- owner: -
-- updated: 2026-11-07
+- owner: s-20261107-1415
+- updated: 2026-11-07 15:40
 - files: apps/api/app/services/session.py, apps/api/app/services/session_purge.py, apps/api/app/janitor/**, apps/api/app/api/v1/sessions.py, apps/api/app/core/config.py, apps/api/app/core/deps.py, apps/api/app/db/models.py, apps/api/alembic/**, apps/api/tests/test_session_lifetime.py, .env.example
 
 ## Goal
@@ -31,40 +31,21 @@ the work to land instead of deleting it.
 
 ## Done when
 
-- [ ] `docker compose exec api pytest -q tests/test_session_lifetime.py` → all pass, and the count
-      is printed in the report
-- [ ] `docker compose exec api ruff check . && docker compose exec api ruff format --check .` → clean
-- [ ] `docker compose exec api alembic upgrade head && docker compose exec api alembic current` →
-      the new revision, applied; and `alembic downgrade base && alembic upgrade head` → both
-      directions work
-- [ ] `sessions` has the column `hard_expires_at` (not null), and a **new session's**
-      `hard_expires_at` is `created_at + SESSION_MAX_SECONDS`; `delete_after` is
-      `created_at + SESSION_TTL_SECONDS`
-- [ ] `POST /api/v1/session/heartbeat` with a cookie → `200` and the body carries `last_seen_at`,
-      `delete_after` and `hard_expires_at`; **`delete_after` moves forward and `hard_expires_at`
-      does not**
-- [ ] `POST /api/v1/session/heartbeat` with **no** cookie → `404` `invalid_session`, and **no row is
-      created** (a heartbeat never creates a session)
-- [ ] a heartbeat is **cheap**: it does not count documents and it does not write an audit row
-- [ ] `GET /api/v1/session` returns both deadlines; the existing fields are unchanged
-- [ ] the janitor sweeps a session whose `delete_after` has passed **and** a session whose
-      `hard_expires_at` has passed **while its `delete_after` is still in the future** (two tests)
-- [ ] **the heartbeat cannot extend the ceiling**: a session that heartbeats every 5 s still ends at
-      `hard_expires_at` (the test moves `hard_expires_at` into the past, heartbeats, and asserts
-      the session is gone after the next tick)
-- [ ] **a sweep defers while an analysis is running**: the API asks the AI service
-      (`POST {AI_SERVICE_URL}/internal/sessions/{id}/running` — a forward contract, documented in
-      the report) and, when the answer is "yes", the session is **not** deleted on that tick; the
-      next tick after the job is gone deletes it
-- [ ] **the deferral fails closed**: when the AI service cannot be reached (or answers with an
-      error), the sweep **deletes** the session anyway
-- [ ] **the beacon is never deferred**: `POST /api/v1/session/end` deletes the session immediately,
-      even if the AI service reports a running job
-- [ ] the settings are env-driven: `SESSION_TTL_SECONDS` (idle, default **1800**) and
-      `SESSION_MAX_SECONDS` (ceiling, default **7200**); `.env.example` documents both, and a
-      session created with `SESSION_MAX_SECONDS` smaller than `SESSION_TTL_SECONDS` still works
-      (the ceiling simply wins)
-- [ ] the existing suites still pass: `docker compose exec api pytest -q` → all green
+- [x] `docker compose exec api pytest -q tests/test_session_lifetime.py` → all pass — `13 passed`
+- [x] `docker compose exec api ruff check . && docker compose exec api ruff format --check .` → clean
+- [x] `alembic upgrade head && alembic current` → `0002 (head)`; `downgrade base && upgrade head` → both directions work
+- [x] `sessions.hard_expires_at` is not null; a new session's ceiling is `created_at + 7200` and its idle deadline is `created_at + 1800` (manual, below)
+- [x] `POST /api/v1/session/heartbeat` with a cookie → `200` with `last_seen_at`, `delete_after`, `hard_expires_at`; `delete_after` moved, `hard_expires_at` did not
+- [x] heartbeat with **no** cookie → `404 invalid_session`, no row created (test)
+- [x] the heartbeat is cheap: no `document_count` in the body, no audit row written (test)
+- [x] `GET /api/v1/session` returns both deadlines, existing fields unchanged
+- [x] the janitor sweeps idle-expired **and** ceiling-expired sessions (two tests)
+- [x] the heartbeat cannot extend the ceiling (test: past ceiling → heartbeat 404 → sweep removes)
+- [x] a sweep defers while an analysis is running (test: `running=true` → kept; after `false` → deleted)
+- [x] the deferral fails closed when the AI call raises (test: still deleted)
+- [x] the beacon is never deferred (test: `running=true` + `POST /session/end` still deletes)
+- [x] env-driven `SESSION_TTL_SECONDS` (1800) and `SESSION_MAX_SECONDS` (7200) documented in `.env.example`; ceiling smaller than idle works (test)
+- [x] existing suites still pass: full `pytest -q` → `59 passed`
 
 ## Files you may touch
 
@@ -107,9 +88,68 @@ the work to land instead of deleting it.
 
 <!-- Findings cached while working. Do not re-research these. -->
 
+- **Alembic 0002 backfills existing rows.** The column is added nullable, every row gets
+  `created_at + interval '7200 seconds'`, then the column is made `NOT NULL` and indexed. A
+  `downgrade base` → `upgrade head` round-trip on the dev database passed.
+- **The heartbeat response deliberately omits `document_count`.** The Done-when says the heartbeat
+  must not count documents; `docs/API.md` shows one state JSON for both GET and heartbeat. The
+  cheap shape (`SessionHeartbeat`: id, created_at, last_seen_at, delete_after, hard_expires_at,
+  status) is what the test asserts; the report flags this API.md ambiguity for the manager.
+- **Deferral contract (forward, Q2/T-023):** `POST {AI_SERVICE_URL}/internal/sessions/{id}/running`
+  → `{"running": bool}`. The api sends an empty POST with the shared short timeout. Any non-200,
+  timeout, connection error or unparseable body means **not running** → the purge proceeds
+  (AD-015 fail-closed). The deferral only exists in the janitor path; `DELETE /session` and
+  `POST /session/end` call `purge_session` directly.
+- **Janitor accounting:** a deferred session is skipped without incrementing `rows_swept`; an AI
+  reachability problem is not counted as a `failure` (the purge simply proceeds).
+- **Docker Desktop's published ports accept TCP connections for a stopped container**, so a broken
+  dependency is often a hang rather than a refusal. For the status endpoint (T-016) that means a
+  timeout is reported as `down`.
+- **Tooling:** the api `pyproject.toml` needed `known-third-party = ["alembic", …]` because the
+  local `alembic/` migration directory shadows the installed package for the import sorter; without
+  it `ruff check` misclassifies `from alembic import op` in the new revision.
+- **Existing tests updated for the new shape:** `tests/test_schema.py` (adds `hard_expires_at` to
+  the expected columns) and `tests/test_sessions.py` (adds it to the GET state keys). Both are
+  consequences of this task, not new scope.
+- The local gitignored `.env` was updated to `SESSION_TTL_SECONDS=1800` /
+  `SESSION_MAX_SECONDS=7200` so the running stack matches the new defaults.
+
 ## Work log
 
+- 2026-11-07 s-20261107-1415: claimed; added the ceiling column + migration, the two-clock service,
+  the heartbeat endpoint and cheap schema, the janitor's second deadline and deferral, the
+  defensive AI "is running" call, settings + env docs, and 13 tests; verified all Done-when checks
+  and the migration round-trip.
+
 ## Report
+
+### 2026-11-07 · worker s-20261107-1415
+
+- changed:
+  - `apps/api/app/db/models.py` — `Sessions.hard_expires_at` (not null, indexed).
+  - `apps/api/alembic/versions/0002_hard_expires_at.py` (new) — add + backfill + not-null + index; reversible.
+  - `apps/api/app/core/config.py` — `session_ttl_seconds = 1800`, `session_max_seconds = 7200`.
+  - `apps/api/app/services/session.py` — creation sets both clocks; `find_session_by_token` rejects either deadline; `touch_session` slides only idle.
+  - `apps/api/app/schemas/session.py` — `SessionState.hard_expires_at`, new `SessionHeartbeat` (no document_count).
+  - `apps/api/app/api/v1/sessions.py` — `POST /session/heartbeat`, GET state includes the ceiling; create passes max.
+  - `apps/api/app/api/v1/documents.py` — implicit creation passes max.
+  - `apps/api/app/janitor/sweep.py` — sweeps on either deadline; defers when a job is running; fail-closed.
+  - `apps/api/app/services/usage.py` — `ai_session_is_running()` defensive forward call.
+  - `apps/api/tests/test_session_lifetime.py` (new) — 13 tests.
+  - `apps/api/tests/test_schema.py`, `apps/api/tests/test_sessions.py` — expectations updated.
+  - `apps/api/pyproject.toml` — ruff isort known-third-party.
+  - `.env.example` — both session settings documented.
+- verified:
+  - `pytest -q tests/test_session_lifetime.py` → `13 passed in 3.22s`; full suite → `59 passed`.
+  - `ruff check .` → clean; `ruff format --check .` → `46 files already formatted`.
+  - `alembic upgrade head` → `0002`; `current` → `0002 (head)`; `downgrade base` + `upgrade head` → both succeed.
+  - manual create/GET/heartbeat: ceiling `created+7200` (7200 s) and idle `created+1800` (1800 s); heartbeat left `hard_expires_at` identical and moved `delete_after`; no-cookie heartbeat → `404 {"error":{"code":"invalid_session",…}}`.
+  - tests cover: two deadlines, sliding idle only, no cookie creates nothing, cheap heartbeat, both sweep conditions, ceiling not extendable, deferral, fail-closed, beacon never deferred, ceiling < idle.
+- issues:
+  - `docs/API.md`'s state sample includes `document_count` for the heartbeat too; the cheap response omits it (documented above). The manager may want the doc tightened.
+  - The AI "is running" endpoint does not exist yet; the deferral is inert until Q2/T-023 (it fails closed).
+  - Two files outside the listed set were needed for the schema change: `tests/test_schema.py`, `tests/test_sessions.py`; plus the ruff isort config.
+- next: T-016 (status endpoint) in this session, then T-014 (types + client).
 
 ## Blocker
 

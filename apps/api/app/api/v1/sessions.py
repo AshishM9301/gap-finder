@@ -6,7 +6,12 @@ from app.core.deps import current_session
 from app.core.security import clear_session_cookie, set_session_cookie
 from app.db.models import Session as SessionRow
 from app.db.session import get_session
-from app.schemas.session import SessionCreated, SessionDeleted, SessionState
+from app.schemas.session import (
+    SessionCreated,
+    SessionDeleted,
+    SessionHeartbeat,
+    SessionState,
+)
 from app.services.session import (
     count_documents,
     create_session,
@@ -26,6 +31,7 @@ def _state(row: SessionRow, document_count: int) -> SessionState:
         created_at=row.created_at,
         last_seen_at=row.last_seen_at,
         delete_after=row.delete_after,
+        hard_expires_at=row.hard_expires_at,
         status=row.status,  # type: ignore[arg-type]
         document_count=document_count,
     )
@@ -45,7 +51,11 @@ async def create(
     db: AsyncSession = Depends(get_session),
 ) -> SessionCreated:
     settings = get_settings()
-    row, token = await create_session(db, ttl_seconds=settings.session_ttl_seconds)
+    row, token = await create_session(
+        db,
+        ttl_seconds=settings.session_ttl_seconds,
+        max_seconds=settings.session_max_seconds,
+    )
     set_session_cookie(response, token, settings)
     return SessionCreated(
         id=row.id,
@@ -78,6 +88,27 @@ async def extend(
     row = await touch_session(db, row, ttl_seconds=settings.session_ttl_seconds)
     _refresh_cookie(request, response)
     return _state(row, await count_documents(db, row.id))
+
+
+@router.post("/heartbeat", response_model=SessionHeartbeat)
+async def heartbeat(
+    request: Request,
+    response: Response,
+    row: SessionRow = Depends(current_session),
+    db: AsyncSession = Depends(get_session),
+) -> SessionHeartbeat:
+    """Slide the idle deadline only. Cheap: no document count, no audit row, no body."""
+    settings = get_settings()
+    row = await touch_session(db, row, ttl_seconds=settings.session_ttl_seconds)
+    _refresh_cookie(request, response)
+    return SessionHeartbeat(
+        id=row.id,
+        created_at=row.created_at,
+        last_seen_at=row.last_seen_at,
+        delete_after=row.delete_after,
+        hard_expires_at=row.hard_expires_at,
+        status=row.status,  # type: ignore[arg-type]
+    )
 
 
 @router.delete("", response_model=SessionDeleted)

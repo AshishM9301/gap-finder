@@ -18,6 +18,7 @@ from sqlalchemy import and_, or_, select
 from app.db.models import Session as SessionRow
 from app.db.session import async_session_factory
 from app.services.session_purge import purge_session
+from app.services.usage import ai_session_is_running
 from app.storage.base import Storage
 
 logger = logging.getLogger(__name__)
@@ -58,20 +59,37 @@ async def _due_session_ids() -> list[UUID]:
             select(SessionRow.id).where(
                 or_(
                     SessionRow.status == "deleting",
-                    and_(SessionRow.status == "active", SessionRow.delete_after <= now),
+                    and_(
+                        SessionRow.status == "active",
+                        or_(
+                            SessionRow.delete_after <= now,
+                            SessionRow.hard_expires_at <= now,
+                        ),
+                    ),
                 )
             )
         )
         return list(rows.all())
 
 
+async def _job_running(session_id: UUID) -> bool:
+    """Deferral question (AD-015). Ask first; any error means "proceed" (fail closed)."""
+    try:
+        return await ai_session_is_running(session_id)
+    except Exception:
+        return False
+
+
 async def sweep_once(*, storage: Storage | None = None) -> int:
-    """Purge every due session once. Returns how many were swept this tick."""
+    """Purge every due session once. Returns how many were actually swept this tick."""
     swept = 0
     failures = 0
 
     for session_id in await _due_session_ids():
         try:
+            if await _job_running(session_id):
+                # Deferred: the analysis gets another tick to land. Not counted as swept.
+                continue
             await purge_session(session_id, storage=storage)
             swept += 1
         except Exception:

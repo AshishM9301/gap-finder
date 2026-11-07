@@ -37,7 +37,11 @@ async def upload(
     session_row: SessionRow | None = await find_session_by_token(db, token) if token else None
     if session_row is None:
         # The upload is the only implicit session creator (AGENTS.md §2 rule 7).
-        session_row, new_token = await create_session(db, ttl_seconds=settings.session_ttl_seconds)
+        session_row, new_token = await create_session(
+            db,
+            ttl_seconds=settings.session_ttl_seconds,
+            max_seconds=settings.session_max_seconds,
+        )
         set_session_cookie(response, new_token, settings)
 
     row, created = await store_document(
