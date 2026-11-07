@@ -1,10 +1,10 @@
 # T-016 · API: the status endpoint (states only, never addresses)
 
-- status: review
+- status: done
 - quest: Q1
 - depends: T-004
 - owner: s-20261107-1415
-- updated: 2026-11-07 15:40
+- updated: 2026-11-07 16:05
 - files: apps/api/app/api/v1/status.py, apps/api/app/api/v1/router.py, apps/api/app/services/status.py, apps/api/tests/test_status.py
 
 ## Goal
@@ -128,3 +128,32 @@ leaks an address, a DSN or a hostname, and it never touches a session.
 ## Manager diagnosis
 
 ## Manager review
+
+### 2026-11-07 · manager s-20261107-1605
+- verdict: **accepted**
+- checked: every `## Done when` line re-run by the manager against the running stack.
+  - `pytest -q tests/test_status.py` → `7 passed` (the full api suite → `59 passed`).
+    `ruff check .` → `All checks passed!`; `ruff format --check .` → `46 files already formatted`.
+  - `GET /api/v1/status` → **200** with **exactly** the four keys `api`, `db`, `redis`, `ai`, each
+    a state literal (`ok` \| `down` \| `unknown`).
+  - **The leak test, against the live response**: the body contains **none** of `postgresql`,
+    `asyncpg`, `redis://`, `gapfinder:gapfinder`, `http://ai`, `:8001`, `:5432`, `:6379`,
+    `localhost`, `postgres:`, `DATABASE_URL` or `AI_SERVICE_URL`. **No address crosses the wire.**
+  - **Public and session-free**: it answers with **no cookie** and with an **invalid** cookie, and
+    the session count is **unchanged** — it never creates a session.
+  - **It answers while things are broken**: with **postgres stopped** → still **200**, `"db":"down"`,
+    and `api`/`redis`/`ai` still reported **ok** — one dead service does not blank the others. With
+    the **ai service stopped** → still **200** with `"ai":"down"`. The answer is bounded (0.5 s per
+    probe, run concurrently).
+- notes:
+  - **The worker's observation about Docker Desktop is worth keeping**: a stopped container's
+    published port keeps *listening*, so a broken dependency usually **times out** rather than
+    refuses — which is why the probe timeout (0.5 s) is the thing that matters, and why `down` is
+    reported for a timeout. `unknown` is reserved for a dependency that answered with something
+    unexpected. That is the right split.
+  - **`/health` was deliberately left alone.** It still returns **503** when a dependency is down —
+    correct for a readiness probe, wrong for a status page. Two different jobs, two endpoints.
+  - The endpoint is cheap by construction: three bounded probes, no query beyond `SELECT 1`, no
+    lock, no session.
+- next: **T-014** (the typed client) — it now depends on this task, so the generated types include
+  the status response.

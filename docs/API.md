@@ -75,11 +75,19 @@ A session ends when **either** deadline passes:
 | `delete_after` | the **idle deadline** — when the session dies if nobody touches it | the heartbeat |
 | `hard_expires_at` | the **hard ceiling** — the absolute lifetime, set when the session is created | **nobody** |
 
-Both are returned by `GET /api/v1/session` and by `POST /api/v1/session/heartbeat`:
+Both are returned by `GET /api/v1/session`:
 
 ```json
 { "id": "…", "created_at": "…", "last_seen_at": "…", "delete_after": "…",
   "hard_expires_at": "…", "status": "active", "document_count": 0 }
+```
+
+`POST /api/v1/session/heartbeat` returns the same shape **without `document_count`** — it is cheap
+on purpose: it must not count the documents, and it must not write an audit row.
+
+```json
+{ "id": "…", "created_at": "…", "last_seen_at": "…", "delete_after": "…",
+  "hard_expires_at": "…", "status": "active" }
 ```
 
 The janitor sweeps a session when `delete_after <= now` **or** `hard_expires_at <= now`. The

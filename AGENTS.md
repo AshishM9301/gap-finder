@@ -343,11 +343,15 @@ gap-finder/
   paste/upload field, the privacy banner and the "End session" modal with the pagehide beacon.
 - **Two Alembic projects, one database** (`AD-012`): `apps/api/alembic` uses `alembic_version`,
   `apps/ai/alembic` uses `alembic_version_ai`. Apply them separately.
-- **Q1 · Upload & session is the open quest** (`docs/quests/Q1-upload-and-session.md`). **T-010, T-011,
-  T-012 and T-013 are done** (sessions, uploads, delete-on-leave, the web UI). **T-015** (the
-  session lifetime: idle timeout + hard ceiling + the heartbeat) and **T-016** (the status
-  endpoint) are the next tasks; **T-014** (the typed client) depends on both, then **T-017** (the
-  wizard) and **T-018** (the status page).
+- **Q1 · Upload & session is the open quest** (`docs/quests/Q1-upload-and-session.md`). **T-010 … T-016
+  are done** (sessions, uploads, delete-on-leave, the web UI, the session lifetime, the status
+  endpoint, the typed client). The next tasks are **T-017** (the wizard + the activity heartbeat)
+  and **T-018** (the status page) — they can run in parallel.
+- **A session has two clocks** (`AD-014`): an **idle deadline** (30 min, slid by the client's
+  heartbeat) and a **hard ceiling** (2 h, moved by nothing). `POST /api/v1/session/heartbeat` slides
+  only the first; the janitor sweeps on either.
+- **`GET /api/v1/status`** is public and reports `api`/`db`/`redis`/`ai` as **states only** — never
+  a URL, a DSN, a hostname or a port.
 - **Q0 and Q1 have task briefs** (`docs/tasks/T-001…`, `T-002…` … `T-018…`). Q2–Q4 are planned in the
   board and their briefs get written by the manager when the quest opens. **Do not start a planned
   task without a file.**

@@ -37,16 +37,23 @@
   agent is used for one thing only: turning missing skills into cited courses and certifications.
 - The self-check gate lands in Q3, but the deterministic checks that the gate will use (schema
   validity, evidence present) are already in scope for the extraction chains.
-- **The browser polls job progress; it does not hold an SSE connection.** The user-facing progress
-  channel is short requests to the API (`GET /api/v1/jobs/{id}/events?after=<seq>`), so 100
-  concurrent users cost 100 short requests, not 100 connections held open for the length of an AI
-  analysis. The **long-lived SSE/Redis pub-sub stays server-to-server** (api ↔ ai service) — one
-  connection per *job*, not per browser. The API's SSE fallback is already documented in
-  `docs/API.md` §3.
+- **The job-progress channel is SSE, as `docs/API.md` §1 already specifies.** The user's objection
+  to long-lived sockets was about the **session keepalive** — "don't hold a connection open just to
+  check whether the tab is alive" — and that is answered by the client→server **heartbeat**
+  (`AD-014`), which holds nothing open. The progress stream is a different thing: it exists only
+  while a job runs, and its lifetime is the analysis's own duration — the AI work is the load
+  either way. The **browser-facing** stream stays SSE (`GET /api/v1/jobs/{id}/events`, with the
+  `EventSource` wrapper in `src/lib/api/client.ts`); the **api ↔ ai service** hop stays on Redis
+  pub/sub, and the API keeps its documented polling fallback
+  (`GET /internal/jobs/{id}/events?after=<seq>`) for when that connection is down.
 - **The AI service needs two session endpoints** that the API calls defensively:
   `POST /internal/sessions/{id}/purge` (already called by T-012) and
   `POST /internal/sessions/{id}/running` ("does this session have a job in flight?" — called by
   T-015's deferral, `AD-015`). Until the second one exists the answer is "no job running" and the
   deferral is inert.
+- **A committed migration is frozen.** T-015 re-sorted the imports in the already-applied
+  `0001_api_initial.py` because a ruff config change moved the isort grouping. Alembic does not
+  checksum migrations, so nothing broke — but from now on, fix the *config* (or exclude the file)
+  rather than edit a migration that has been applied.
 - **The jobs API must expose the session's own jobs** (`GET /api/v1/jobs` → the analyses of this
   session) — the web app needs it for the analysis list and the "New JD" flow (Q4/T-046).

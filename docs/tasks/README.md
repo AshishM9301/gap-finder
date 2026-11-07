@@ -28,9 +28,9 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 | T-011 | Document upload → local disk (magic bytes, size cap, sha256) | [x] | s-20261107-0930 | T-003, T-010 | [T-011](T-011-document-upload.md) |
 | T-012 | Delete-on-leave: beacon, purge, janitor, audit row | [x] | s-20261107-1040 | T-010, T-011 | [T-012](T-012-delete-on-leave.md) |
 | T-013 | Web upload UI + JD paste/upload + privacy banner | [x] | s-20261107-1215 | T-005, T-011 | [T-013](T-013-web-upload-ui.md) |
-| T-014 | OpenAPI → TypeScript types + the typed client | [>] | s-20261107-1415 | T-003, T-015, T-016 | [T-014](T-014-openapi-to-typescript.md) |
-| T-015 | API: the session lifetime model (idle timeout + hard ceiling) | [>] | s-20261107-1415 | T-010, T-012 | [T-015](T-015-api-session-lifetime.md) |
-| T-016 | API: the status endpoint (states only, never addresses) | [>] | s-20261107-1415 | T-004 | [T-016](T-016-api-status-endpoint.md) |
+| T-014 | OpenAPI → TypeScript types + the typed client | [x] | s-20261107-1415 | T-003, T-015, T-016 | [T-014](T-014-openapi-to-typescript.md) |
+| T-015 | API: the session lifetime model (idle timeout + hard ceiling) | [x] | s-20261107-1415 | T-010, T-012 | [T-015](T-015-api-session-lifetime.md) |
+| T-016 | API: the status endpoint (states only, never addresses) | [x] | s-20261107-1415 | T-004 | [T-016](T-016-api-status-endpoint.md) |
 | T-017 | Web: the wizard (upload → Next → JD → Next → Analyse) + the heartbeat | [ ] | - | T-013, T-014, T-015 | [T-017](T-017-web-wizard-and-heartbeat.md) |
 | T-018 | Web: the status page (its own route, public) | [ ] | - | T-014, T-016 | [T-018](T-018-web-status-page.md) |
 
@@ -447,6 +447,49 @@ pub-sub stays server-to-server. Recorded in the Q2 quest notes so T-023's brief 
 
 **Next tasks: T-015** and **T-016** (the two API tasks, independent of each other), then **T-014**
 (the typed client, now depending on both), then **T-017** and **T-018** (the web work).
+
+### 2026-11-07 · manager s-20261107-1605 — T-015, T-016 and T-014 verified
+
+All three came back at `review` from one worker session (`s-20261107-1415`). **Verdict: accepted on
+all three.**
+
+**T-015 — the two clocks.** `pytest tests/test_session_lifetime.py` → 13 passed (full api suite 59)
+· ruff clean · a new session's idle deadline is `created_at + 1800` and its ceiling is
+`created_at + 7200` (measured) · **the heartbeat slid the idle deadline by +4.30 s across a 4-second
+gap and moved the ceiling by 0.00 s** · a heartbeat with no cookie → `404 invalid_session` and **no
+row created** · a heartbeat on a session past its ceiling → `404` (the ceiling cannot be extended)
+· **the janitor sweeps on either deadline** — verified with real ticks in both directions (a
+session past its idle deadline is swept even with a future ceiling, and vice versa) · alembic
+`0002` round-trips both ways.
+
+**T-016 — the status endpoint.** `pytest tests/test_status.py` → 7 passed · `GET /status` → 200 with
+**exactly** the four keys, each a state literal · **the leak scan against the live body found none
+of** `postgresql`, `asyncpg`, `redis://`, `gapfinder:gapfinder`, `http://ai`, `:8001`, `:5432`,
+`:6379`, `localhost` · public and session-free (answers with no cookie and with a bogus one, and
+creates nothing) · **200 while broken**: postgres stopped → `"db":"down"` with the others still
+`ok`; the ai service stopped → `"ai":"down"` · bounded.
+
+**T-014 — the typed client.** lint/typecheck/build clean · `pnpm test` → **19 pass** ·
+`pnpm api:types` twice → the same SHA-256 **before, after run 1 and after run 2**, byte-identical to
+the committed file (no diff) · **the ESLint fetch ban still bites** (1 error, exit 1, clean after
+removal) · the mocked **413** and **415** tests keep the API's own code and message.
+
+**Three manager fixes:**
+1. `docs/API.md` showed `document_count` in the heartbeat's sample — the heartbeat deliberately
+   omits it (it must not count documents). **The manager had the contract wrong; the worker was
+   right.** The two shapes are now shown separately.
+2. **The manager had over-generalised the user's socket objection.** The Q2 notes said "the browser
+   polls job progress instead of holding an SSE connection". The user's objection was to a socket
+   held open *just to check whether the tab is alive* — answered by the heartbeat (`AD-014`). The
+   progress stream is a different thing: it lives exactly as long as the analysis, and the AI work
+   is the load either way. **The note is corrected** — the browser-facing stream stays SSE, as
+   `docs/API.md` §1 specifies and as the `EventSource` wrapper implements.
+3. **A committed migration is frozen.** T-015 re-sorted the imports in the already-applied
+   `0001_api_initial.py` (one blank line, caused by a ruff isort config change). Alembic does not
+   checksum migrations so nothing broke — but the rule is now written down in the Q2 quest notes.
+
+**Next tasks: T-017** (the wizard + the activity heartbeat) and **T-018** (the status page) — both
+consume the client that T-014 just finished.
 **T-023** must build the AI-side purge and usage endpoints that this task calls defensively.
 
 ## Error log

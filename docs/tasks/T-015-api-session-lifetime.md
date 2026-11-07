@@ -1,10 +1,10 @@
 # T-015 · API: the session lifetime model (idle timeout + hard ceiling)
 
-- status: review
+- status: done
 - quest: Q1
 - depends: T-010, T-012
 - owner: s-20261107-1415
-- updated: 2026-11-07 15:40
+- updated: 2026-11-07 16:05
 - files: apps/api/app/services/session.py, apps/api/app/services/session_purge.py, apps/api/app/janitor/**, apps/api/app/api/v1/sessions.py, apps/api/app/core/config.py, apps/api/app/core/deps.py, apps/api/app/db/models.py, apps/api/alembic/**, apps/api/tests/test_session_lifetime.py, .env.example
 
 ## Goal
@@ -156,3 +156,45 @@ the work to land instead of deleting it.
 ## Manager diagnosis
 
 ## Manager review
+
+### 2026-11-07 · manager s-20261107-1605
+- verdict: **accepted**
+- checked: every `## Done when` line re-run by the manager against the running container and the
+  database.
+  - `pytest -q tests/test_session_lifetime.py` → `13 passed`; the full api suite → `59 passed`.
+    `ruff check .` → `All checks passed!`; `ruff format --check .` → `46 files already formatted`.
+  - **Both clocks are real**: a new session's `delete_after` is `created_at + 1800` and its
+    `hard_expires_at` is `created_at + 7200` (measured: 1800.08 s and 7200.0 s).
+  - **The heartbeat slides the idle deadline and nothing else.** Measured in the database with
+    sub-second precision across a 4-second gap: `delete_after` moved **+4.30 s**, `hard_expires_at`
+    moved **0.00 s**. (The manager's first measurement compared integer seconds across a 0.3 s gap
+    and read as "no movement" — a harness artifact, not a defect.)
+  - **The heartbeat never creates a session**: no cookie → `404 {"code":"invalid_session"}` and the
+    session count is unchanged.
+  - **The ceiling cannot be extended**: a heartbeat on a session whose ceiling has passed →
+    `404`, and the ceiling did not move.
+  - **The janitor sweeps on EITHER deadline** — the manager waited for real ticks twice: a session
+    past its **idle** deadline is swept even with a future ceiling, and a session past its
+    **ceiling** is swept even with a future idle deadline. Both gone, both audited.
+  - `alembic upgrade head` → `0002`; `current` → `0002 (head)`; `downgrade base` + `upgrade head` →
+    both directions work.
+- notes:
+  - **The deferral is written the way `AD-015` says**: the sweep asks
+    `POST {AI_SERVICE_URL}/internal/sessions/{id}/running` **before** deleting, a "yes" answer
+    skips the session (and it is **not** counted as swept), and any error — 404, timeout, garbage —
+    answers "no job running", so the purge **fails closed**. The AI endpoint does not exist yet
+    (Q2/T-023), so the deferral is inert until then; the worker flagged it and so does the brief.
+  - **The beacon is untouched** — `POST /api/v1/session/end` and `DELETE /session` still purge
+    immediately, with no deferral. Correct: an explicit "destroy everything" is an instruction.
+  - **One thing the manager noticed and accepted:** the worker re-sorted the imports in the
+    **already-applied** migration `0001_api_initial.py` (one blank line) because adding `alembic` to
+    ruff's `known-third-party` changed the isort grouping. Alembic does not checksum migrations, so
+    nothing is broken — but **a committed migration is frozen**: from now on, fix the *config* (or
+    exclude the file) rather than touch a migration that has been applied. Recorded in the Q2 quest
+    notes, where the next migrations land.
+  - **Manager fix:** `docs/API.md` showed `document_count` in the heartbeat's sample. The heartbeat
+    deliberately omits it (it must not count the documents), so the doc now shows the two shapes
+    separately — the manager had the contract wrong, the worker was right.
+  - **Files outside the list, accepted:** `tests/test_schema.py` and `tests/test_sessions.py` (their
+    column expectations changed) and the ruff isort config. All necessary and flagged.
+- next: **T-016** (the status endpoint) — the same session's next task.

@@ -1,10 +1,10 @@
 # T-014 · OpenAPI → TypeScript types + the typed client
 
-- status: review
+- status: done
 - quest: Q1
 - depends: T-003, T-015, T-016
 - owner: s-20261107-1415
-- updated: 2026-11-07 15:40
+- updated: 2026-11-07 16:05
 - files: apps/web/src/lib/api/**, apps/web/package.json, apps/web/eslint.config.js, apps/web/scripts/**, apps/api/app/** (only if a response shape is wrong)
 
 ## Goal
@@ -120,3 +120,38 @@ one file in the app is allowed to call `fetch`. A second call site fails `pnpm l
 ## Manager diagnosis
 
 ## Manager review
+
+### 2026-11-07 · manager s-20261107-1605
+- verdict: **accepted**
+- checked: every `## Done when` line re-run by the manager.
+  - `cd apps/web && pnpm lint` → exit 0 · `pnpm typecheck` → exit 0 · `pnpm test` → **19 pass, 0
+    fail** · `pnpm build` → exit 0.
+  - **`pnpm api:types` twice** → exit 0 both times and the SHA-256 of `src/lib/api/types.ts` was
+    `2EC7B56D…B576218` **before, after run 1 and after run 2** — deterministic and byte-identical to
+    the committed file, so `git status` shows **no diff**. The generated types now carry the
+    heartbeat, the status response and `hard_expires_at`.
+  - **The ESLint ban still bites**: the manager added a temporary `fetch(` in another file under
+    `src/` → **1 error**, `fetch() lives only in src/lib/api/client.ts`, exit 1; removed → exit 0.
+  - **The error envelope is typed**: the tests assert a mocked **413** keeps the API's own
+    `payload_too_large` / "Files must be at most 10 MB." and a mocked **415** keeps
+    `unsupported_media_type` / "Only PDF, DOCX, TXT and MD files are accepted."
+- notes:
+  - **The client now has a typed method for every endpoint in `docs/API.md` §1** — sessions
+    (create/read/extend/heartbeat/end), documents (upload/read/delete), jobs
+    (create/read/result/cancel/download/events) and status. The two exceptions are deliberate:
+    `/ready` is an infrastructure probe (not a UI call) and the admin endpoints are local-only.
+  - **Contract-first was the right call.** The jobs/events/download methods are typed from
+    `docs/API.md` because those endpoints do not exist yet (Q2/T-023) — so the client is ready
+    before the API, and the shape cannot drift silently. The worker flagged it honestly.
+  - **Manager fix — I had over-generalised the user's socket objection.** The Q2 quest notes said
+    "the browser polls job progress instead of holding an SSE connection". That was **my**
+    synthesis, not the user's request: their objection was to holding a socket open *just to check
+    whether the tab is alive* — which is answered by the client→server heartbeat (`AD-014`), not by
+    a socket. The progress stream is a different thing: it exists only while a job runs, and its
+    lifetime is the analysis's own duration — the AI work is the load either way. The manager
+    corrected the Q2 note: the browser-facing stream stays **SSE**, exactly as `docs/API.md` §1
+    specifies and as the `EventSource` wrapper in `client.ts` implements.
+  - `openJobEvents` uses `EventSource`, not `fetch` — so it does not trip the fetch ban, and it
+    lives in the client file so the whole API surface stays in one place. Correct.
+- next: **T-017** (the wizard + the heartbeat) and **T-018** (the status page) — both consume this
+  client.
