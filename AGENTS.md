@@ -344,11 +344,13 @@ gap-finder/
 - **Two Alembic projects, one database** (`AD-012`): `apps/api/alembic` uses `alembic_version`,
   `apps/ai/alembic` uses `alembic_version_ai`. Apply them separately.
 - **Q1 · Upload & session is the open quest** (`docs/quests/Q1-upload-and-session.md`). **T-010, T-011,
-  T-012 and T-013 are done** (sessions, uploads, delete-on-leave, the web UI). The next task is
-  **T-014** (typed client wiring) — the last one in Q1.
-- **Q0 and Q1 have task briefs** (`docs/tasks/T-001…`, `T-002…` … `T-014…`). Q2–Q4 are planned in the
-  board and their briefs get written by the manager when the quest opens. **Do not start a task
-  without a file.**
+  T-012 and T-013 are done** (sessions, uploads, delete-on-leave, the web UI). **T-015** (the
+  session lifetime: idle timeout + hard ceiling + the heartbeat) and **T-016** (the status
+  endpoint) are the next tasks; **T-014** (the typed client) depends on both, then **T-017** (the
+  wizard) and **T-018** (the status page).
+- **Q0 and Q1 have task briefs** (`docs/tasks/T-001…`, `T-002…` … `T-018…`). Q2–Q4 are planned in the
+  board and their briefs get written by the manager when the quest opens. **Do not start a planned
+  task without a file.**
 - **The stack is decided:** Next.js (T3-style) + FastAPI + SQLAlchemy 2 async + Alembic +
   PostgreSQL 17 with **pgvector** + Redis 7 + LangChain v1 (`create_agent`, middleware) + Docker
   Compose. Local disk for files. No S3, no MinIO, no third-party observability.

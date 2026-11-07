@@ -28,7 +28,11 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 | T-011 | Document upload → local disk (magic bytes, size cap, sha256) | [x] | s-20261107-0930 | T-003, T-010 | [T-011](T-011-document-upload.md) |
 | T-012 | Delete-on-leave: beacon, purge, janitor, audit row | [x] | s-20261107-1040 | T-010, T-011 | [T-012](T-012-delete-on-leave.md) |
 | T-013 | Web upload UI + JD paste/upload + privacy banner | [x] | s-20261107-1215 | T-005, T-011 | [T-013](T-013-web-upload-ui.md) |
-| T-014 | OpenAPI → TypeScript types + the typed client | [ ] | - | T-003 | [T-014](T-014-openapi-to-typescript.md) |
+| T-014 | OpenAPI → TypeScript types + the typed client | [ ] | - | T-003, T-015, T-016 | [T-014](T-014-openapi-to-typescript.md) |
+| T-015 | API: the session lifetime model (idle timeout + hard ceiling) | [ ] | - | T-010, T-012 | [T-015](T-015-api-session-lifetime.md) |
+| T-016 | API: the status endpoint (states only, never addresses) | [ ] | - | T-004 | [T-016](T-016-api-status-endpoint.md) |
+| T-017 | Web: the wizard (upload → Next → JD → Next → Analyse) + the heartbeat | [ ] | - | T-013, T-014, T-015 | [T-017](T-017-web-wizard-and-heartbeat.md) |
+| T-018 | Web: the status page (its own route, public) | [ ] | - | T-014, T-016 | [T-018](T-018-web-status-page.md) |
 
 ## Q2 · AI pipeline — *goal: a document is analysed end to end; every model call is visible*
 
@@ -64,6 +68,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 | T-043 | The golden dataset + the pytest gate + CI | [ ] | - | T-035 | not written |
 | T-044 | Live course / cert search (needs a search key) | [ ] | - | T-034 | not written |
 | T-045 | Prod compose overlay + migration release step + backup runbook | [ ] | - | T-002 | not written |
+| T-046 | "New JD": analyse the same resume against another job description | [ ] | - | T-040 | not written — the design is in `docs/quests/Q4-report-and-polish.md` |
 
 ---
 
@@ -403,6 +408,45 @@ the **Q4 quest notes** so T-045's brief carries it.
 and a real `pagehide` were not watched. Everything the UI depends on was verified server-side.
 
 **Next task: T-014** (typed client wiring) — closes Q1.
+
+### 2026-11-07 · manager s-20261107-1600 — planning pass: the session lifetime, the status page, the wizard, "New JD"
+
+The user designed four things and the manager turned them into contracts, decisions and briefs.
+Nothing was coded — this is the plan.
+
+**Where each piece landed, and why:**
+
+| Piece | Home | Why |
+|---|---|---|
+| The session lifetime model (idle timeout + hard ceiling, the heartbeat, the deferral) | **Q1** → **T-015** | the session's lifetime *is* Q1's subject — Q1 is "upload a doc and everything dies when the user leaves" |
+| The status endpoint (`api`/`db`/`redis`/`ai`, states only) | **Q1** → **T-016** | it is a local diagnostic for the stack we are building now, not the `/ops` usage page (T-042) |
+| The three-step wizard + the activity heartbeat | **Q1** → **T-017** | it is T-013's UI, reshaped |
+| The status page (its own route, public) | **Q1** → **T-018** | it moves entirely off the landing page |
+| "New JD" — analyse the same resume against another JD | **Q4** → **T-046** | it needs the report page (T-040); the design is recorded in the Q4 quest notes so the brief, when Q4 opens, has it |
+
+**The decisions, recorded:** `AD-014` (two clocks — idle 30 min refreshed by the heartbeat, ceiling
+2 h that nothing refreshes; the heartbeat is client → server, activity-driven, throttled to ~3 min)
+· `AD-015` (a background sweep **defers** the purge while an analysis is running; it **fails
+closed** if the AI service cannot be reached; the beacon is **never** deferred).
+
+**The contracts, written before the briefs:** `docs/API.md` §1 now has
+`POST /api/v1/session/heartbeat` and `GET /api/v1/status` (with the four "states only, never
+addresses" rules) and the two deadlines on the session state · `docs/DATA_MODEL.md` §1 has the new
+`sessions.hard_expires_at` column.
+
+**Two decisions the user made that changed the shape of things:**
+- **No tab-close dialog.** The browser's "Leave site?" prompt cannot be customised, so the words
+  live in the **privacy banner** and the close is silent and immediate. The hardest promise in the
+  product, with nothing to apologise for.
+- **Being on the analysis/report view counts as activity**, and so does a running analysis — so a
+  user watching a job or reading a report is never swept out from under themselves.
+
+**One thing moved that is not on the board yet:** the **browser polls job progress** instead of
+holding an SSE connection (the user's "100 users = massive load" concern). The long-lived SSE/Redis
+pub-sub stays server-to-server. Recorded in the Q2 quest notes so T-023's brief carries it.
+
+**Next tasks: T-015** and **T-016** (the two API tasks, independent of each other), then **T-014**
+(the typed client, now depending on both), then **T-017** and **T-018** (the web work).
 **T-023** must build the AI-side purge and usage endpoints that this task calls defensively.
 
 ## Error log

@@ -4,6 +4,44 @@ ADR-style. Newest first. Each entry: what was decided, why, and what it costs us
 
 ---
 
+## AD-014 — A session has an idle timeout and a hard ceiling, and the heartbeat only moves the first
+**Decision.** A session carries **two** deadlines: `delete_after` (the **idle** deadline, slid by the
+client's heartbeat) and `hard_expires_at` (the **hard ceiling**, set at creation and moved by
+nothing). The session ends when either passes. Defaults: **idle 30 min, ceiling 2 h**, both in
+`.env`. The client sends `POST /api/v1/session/heartbeat` **only when there is real activity** —
+pointer/key/scroll/touch, **or** the user is on the analysis/report view, **or** an analysis is
+running for that session — throttled to at most one every ~3 minutes.
+**Why.** One clock cannot express both things the product needs. A *sliding* deadline alone keeps a
+tab nobody is looking at alive forever (data kept, heartbeats sent, load for no reason) — the
+"people leave tabs open" case. A *fixed* deadline alone kills a session while the user is working
+in it. Two clocks do both: the idle one collects forgotten tabs, the ceiling is the absolute
+backstop that nothing can push past. The heartbeat is **client → server** on purpose: it proves a
+person is there, where a server-side write would only prove a tab exists — and it holds no
+connection open, which matters at 100 concurrent users (`AD-013`).
+**Cost.** Two deadlines to reason about, and the ceiling can expire a session that is in use — which
+is why the purge **defers while an analysis is running** (`AD-015`). The heartbeat costs one small
+request per active tab per ~3 minutes.
+
+---
+
+## AD-015 — A purge defers while an analysis is running, but only for a background sweep
+**Decision.** When the **janitor** (the background sweep) finds a session whose deadline has
+passed, it asks the AI service whether that session has a job in flight. If one is running, the
+purge is **deferred** to the next tick, so the work can land. If the AI service cannot be reached,
+the purge **proceeds** — the ceiling is a privacy backstop, not a convenience. The **beacon**
+(`POST /api/v1/session/end` and `DELETE /api/v1/session`) is **never** deferred: the user asked for
+everything to be destroyed, so it is destroyed immediately, even mid-analysis.
+**Why.** Without the deferral, a long analysis can be deleted by the ceiling before it finishes —
+the user waits and gets nothing. Without the fail-closed rule, a dead AI service would make
+sessions immortal, which is the opposite of the promise. The two paths are different on purpose: a
+background sweep has no user waiting, so it can afford to wait; an explicit "destroy everything" is
+an instruction, not a suggestion.
+**Cost.** The API needs one more question to ask the AI service (`is a job running for this
+session?`) — the same defensive pattern as the purge and usage calls (`AD-004`). Until the AI
+service has that endpoint, the answer is "no job running" and the deferral is inert.
+
+---
+
 ## AD-013 — Uploads go straight to the API origin; everything else stays same-origin
 **Decision.** The browser's **file upload** posts directly to `NEXT_PUBLIC_API_URL` with
 `credentials: "include"`. Every other call stays **same-origin** and is proxied by Next's rewrite

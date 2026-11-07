@@ -23,14 +23,20 @@ API never reads the AI service's tables, and the AI service never reads the API'
 | `token_hash` | `text` not null, unique | **sha256 of the cookie token.** The plaintext token exists only in the cookie |
 | `owner_id` | `uuid` null | future accounts. Null in v1. |
 | `created_at` | `timestamptz` | |
-| `last_seen_at` | `timestamptz` | sliding activity |
+| `last_seen_at` | `timestamptz` | sliding activity — moved by the heartbeat |
 | `closed_at` | `timestamptz` null | set by the `pagehide` beacon or "End session" |
-| `delete_after` | `timestamptz` | when this session's data must be gone |
+| `delete_after` | `timestamptz` | the **idle deadline** — `last_seen_at + SESSION_TTL_SECONDS`. Moved by the heartbeat |
+| `hard_expires_at` | `timestamptz` | the **hard ceiling** — set at creation (`created_at + SESSION_MAX_SECONDS`) and **never moved**. The absolute lifetime of the session |
 | `status` | `active` \| `deleting` \| `deleted` | `deleting` makes the purge resumable |
 | `deleted_at` | `timestamptz` null | |
 
-Indexes: `token_hash` (unique — the cookie lookup), `delete_after` (janitor sweep), `status`.
+Indexes: `token_hash` (unique — the cookie lookup), `delete_after` (janitor sweep), `hard_expires_at`
+(janitor sweep), `status`.
 
+> **Two clocks** (`AD-014`): a session ends when `delete_after <= now` (nobody is using it) **or**
+> `hard_expires_at <= now` (it has been alive too long, whatever the user is doing). The heartbeat
+> moves the first and never the second.
+>
 > **Token handling:** the cookie carries a random 256-bit value; the row stores only its SHA-256
 > hash in `token_hash`. A database leak must not yield live sessions. The `id` column is a separate
 > random uuid — it is an identifier, not a secret, and it is what the rest of the system joins on.

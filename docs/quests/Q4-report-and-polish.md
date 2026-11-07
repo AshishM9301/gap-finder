@@ -39,3 +39,15 @@
   straight to the API origin (`AD-013`). A reverse proxy that routes `/api/*` to the api service
   satisfies both at once. A split-host deployment (web on `app.example.com`, api on
   `api.example.com`) breaks the session cookie and would need a `Domain` on the cookie first.
+- **T-046 · "New JD"** — the flow, as designed with the user:
+  1. the wizard ends at **Analyse** and the analysis/report view appears;
+  2. at the **top of that view** there is a button — *"New JD"*;
+  3. clicking it opens a **JD textarea** (the same field the wizard uses);
+  4. the user pastes a JD and the app **analyses the same resume against it** — the resume is
+     **not** re-uploaded;
+  5. the earlier analyses **stay in the session** and can be re-opened from a list.
+
+  It needs the report page (T-040) and the session's job list (Q2/T-023). It does **not** need a
+  new API contract for creating the job — `POST /api/v1/jobs` already takes
+  `{document_id, jd_text}` — but it does need `GET /api/v1/jobs` (the session's analyses) and the
+  report page to host the button.

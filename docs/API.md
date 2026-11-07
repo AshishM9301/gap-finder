@@ -20,6 +20,28 @@ The HTTP contract. The browser talks **only** to `apps/api`. The AI service is i
 | GET | `/api/v1/health` | public | liveness + db/redis reachability, service name/version |
 | GET | `/api/v1/ready` | public | readiness — 200 only when the service can serve a request |
 
+### Status (the diagnostic page)
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| GET | `/api/v1/status` | public | the state of every service in the stack — **states only** |
+
+```json
+{ "api": "ok", "db": "ok", "redis": "ok", "ai": "ok" }
+```
+
+Rules, and they are not negotiable:
+
+- **States only.** The value of each key is `ok` \| `down` \| `unknown`. The response must **never**
+  contain a URL, a DSN, a hostname, a port or a credential — not `postgresql+asyncpg://…`, not
+  `redis://…`, not `http://ai:8001`, not `localhost:5432`. The browser must not be able to learn
+  the internal topology.
+- **It returns `200` even when a dependency is down** (that is the whole point of the page) — the
+  client renders the states. Only a failure of the api service itself makes the request fail.
+- **No session and no user data.** It is public: it must answer when the api is up but the
+  database is not, and it must never touch a session.
+- Cheap: no heavy queries, no locks, no waiting on a slow dependency beyond a short timeout.
+
 ### Session
 
 | Method | Path | Auth | Purpose |
@@ -27,6 +49,7 @@ The HTTP contract. The browser talks **only** to `apps/api`. The AI service is i
 | POST | `/api/v1/session` | public | create a session (normally created implicitly by the first upload) → `{id, created_at, delete_after}` |
 | GET | `/api/v1/session` | cookie | current session state → `{id, created_at, last_seen_at, delete_after, status, document_count}` |
 | POST | `/api/v1/session/extend` | cookie | slide `delete_after` forward (the "keep alive" button) |
+| POST | `/api/v1/session/heartbeat` | cookie | **the liveness ping** — slide the *idle* deadline forward. No body |
 | POST | `/api/v1/session/end` | cookie | **the browser beacon** — same effect as `DELETE /session`, but POST so `navigator.sendBeacon` can call it |
 | DELETE | `/api/v1/session` | cookie | **delete everything now** → `{deleted: true, documents_deleted: n}` |
 
@@ -37,6 +60,30 @@ The HTTP contract. The browser talks **only** to `apps/api`. The AI service is i
 > and it does exactly what `DELETE /api/v1/session` does. It is safe against a cross-site request:
 > the session cookie is `SameSite=Lax`, so the browser does not attach it to a cross-site POST — and
 > a request without the cookie deletes nothing.
+>
+> **The heartbeat.** A tiny POST that says "this session is still in use" — it slides the **idle**
+> deadline (`delete_after`) forward and never touches the hard ceiling. It is the only thing that
+> keeps a session alive, so a tab that is open but idle stops sending it and the session is swept.
+> It **never creates a session**: no cookie → `404` `invalid_session`.
+
+### The session's two clocks
+
+A session ends when **either** deadline passes:
+
+| Field | What it is | Who moves it |
+|---|---|---|
+| `delete_after` | the **idle deadline** — when the session dies if nobody touches it | the heartbeat |
+| `hard_expires_at` | the **hard ceiling** — the absolute lifetime, set when the session is created | **nobody** |
+
+Both are returned by `GET /api/v1/session` and by `POST /api/v1/session/heartbeat`:
+
+```json
+{ "id": "…", "created_at": "…", "last_seen_at": "…", "delete_after": "…",
+  "hard_expires_at": "…", "status": "active", "document_count": 0 }
+```
+
+The janitor sweeps a session when `delete_after <= now` **or** `hard_expires_at <= now`. The
+heartbeat extends the idle deadline only — a session that is in use still reaches its ceiling.
 
 ### Documents
 
