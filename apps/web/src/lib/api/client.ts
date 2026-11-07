@@ -3,9 +3,22 @@ import type { components } from "./types";
 /** Generated OpenAPI schemas. */
 export type HealthResponse = components["schemas"]["HealthResponse"];
 export type DocumentMetadata = components["schemas"]["DocumentMetadata"];
+export type DocumentDeleted = components["schemas"]["DocumentDeleted"];
 export type DocumentKind = DocumentMetadata["kind"];
+export type SessionCreated = components["schemas"]["SessionCreated"];
 export type SessionState = components["schemas"]["SessionState"];
+export type SessionHeartbeatResponse = components["schemas"]["SessionHeartbeat"];
 export type SessionDeleted = components["schemas"]["SessionDeleted"];
+export type StatusResponse = components["schemas"]["StatusResponse"];
+
+export type JsonObject = Record<string, unknown>;
+
+/**
+ * The jobs endpoints are contract-first: docs/API.md §1 defines them, but the spec does not serve
+ * them until Q2 (T-023). These types match the documented shapes and can be replaced by generated
+ * types when the endpoints land.
+ */
+export type JobStatusValue = "queued" | "running" | "done" | "failed" | "cancelled";
 
 export interface JobRequest {
   document_id: string;
@@ -15,7 +28,28 @@ export interface JobRequest {
 
 export interface JobAccepted {
   id: string;
-  status: string;
+  status: "queued";
+}
+
+export interface JobStatus {
+  id: string;
+  status: JobStatusValue;
+  step: string;
+  progress_pct: number;
+  error?: string | null;
+  created_at: string;
+  finished_at?: string | null;
+}
+
+export type JobReport = JsonObject;
+
+export interface JobEvent {
+  job_id: string;
+  seq: number;
+  step: string;
+  status: "started" | "ok" | "failed" | "info";
+  message: string;
+  payload?: JsonObject;
 }
 
 /** `navigator.sendBeacon` target: POST, no body, no content type. */
@@ -121,12 +155,73 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   return (await response.json()) as T;
 }
 
+/** A binary response (the report download); errors still use the JSON envelope. */
+async function requestBlob(path: string, options: RequestOptions = {}): Promise<Blob> {
+  const doFetch = options.fetchImpl ?? fetch;
+  const baseUrl = options.baseUrl ?? resolveBaseUrl();
+
+  const response = await doFetch(`${baseUrl}${path}`, {
+    method: options.method ?? "GET",
+    headers: { accept: "*/*", ...options.headers },
+    signal: options.signal,
+    credentials: options.credentials,
+  });
+
+  if (!response.ok) {
+    throw await toApiError(response);
+  }
+  return response.blob();
+}
+
 export function health(options: RequestOptions = {}): Promise<HealthResponse> {
   return request<HealthResponse>("/api/v1/health", options);
 }
 
+export function getStatus(options: RequestOptions = {}): Promise<StatusResponse> {
+  return request<StatusResponse>("/api/v1/status", options);
+}
+
+export function createSession(options: RequestOptions = {}): Promise<SessionCreated> {
+  return request<SessionCreated>("/api/v1/session", { ...options, method: "POST" });
+}
+
 export function getSession(options: RequestOptions = {}): Promise<SessionState> {
   return request<SessionState>("/api/v1/session", options);
+}
+
+export function extendSession(options: RequestOptions = {}): Promise<SessionState> {
+  return request<SessionState>("/api/v1/session/extend", { ...options, method: "POST" });
+}
+
+/** The liveness ping: slides the idle deadline only (no document count, no audit row). */
+export function heartbeatSession(
+  options: RequestOptions = {},
+): Promise<SessionHeartbeatResponse> {
+  return request<SessionHeartbeatResponse>("/api/v1/session/heartbeat", {
+    ...options,
+    method: "POST",
+  });
+}
+
+export function endSession(options: RequestOptions = {}): Promise<SessionDeleted> {
+  return request<SessionDeleted>("/api/v1/session", { ...options, method: "DELETE" });
+}
+
+export function getDocument(
+  documentId: string,
+  options: RequestOptions = {},
+): Promise<DocumentMetadata> {
+  return request<DocumentMetadata>(`/api/v1/documents/${encodeURIComponent(documentId)}`, options);
+}
+
+export function deleteDocument(
+  documentId: string,
+  options: RequestOptions = {},
+): Promise<DocumentDeleted> {
+  return request<DocumentDeleted>(`/api/v1/documents/${encodeURIComponent(documentId)}`, {
+    ...options,
+    method: "DELETE",
+  });
 }
 
 /** Multipart upload. No manual content-type: the browser sets the boundary. */
@@ -150,10 +245,6 @@ export function uploadDocument(
   });
 }
 
-export function endSession(options: RequestOptions = {}): Promise<SessionDeleted> {
-  return request<SessionDeleted>("/api/v1/session", { ...options, method: "DELETE" });
-}
-
 /**
  * The jobs endpoint lands with Q2. The UI does not call this yet (Analyse stays disabled);
  * the method exists so the call shape is typed and tested ahead of time.
@@ -168,4 +259,49 @@ export function createJob(
     headers: { "content-type": "application/json", ...options.headers },
     body: JSON.stringify(payload),
   });
+}
+
+export function getJob(jobId: string, options: RequestOptions = {}): Promise<JobStatus> {
+  return request<JobStatus>(`/api/v1/jobs/${encodeURIComponent(jobId)}`, options);
+}
+
+export function getJobResult(jobId: string, options: RequestOptions = {}): Promise<JobReport> {
+  return request<JobReport>(`/api/v1/jobs/${encodeURIComponent(jobId)}/result`, options);
+}
+
+export function cancelJob(jobId: string, options: RequestOptions = {}): Promise<JobStatus> {
+  return request<JobStatus>(`/api/v1/jobs/${encodeURIComponent(jobId)}/cancel`, {
+    ...options,
+    method: "POST",
+  });
+}
+
+export function downloadJob(
+  jobId: string,
+  format: "md" | "json" = "md",
+  options: RequestOptions = {},
+): Promise<Blob> {
+  return requestBlob(
+    `/api/v1/jobs/${encodeURIComponent(jobId)}/download?format=${format}`,
+    options,
+  );
+}
+
+/**
+ * SSE wrapper for `GET /jobs/{id}/events`. `EventSource` is not `fetch`, but it lives here so the
+ * whole API surface stays in one file. Same-origin, so the session cookie rides along.
+ */
+export function openJobEvents(
+  jobId: string,
+  handlers: { onEvent?: (event: JobEvent) => void } = {},
+): EventSource {
+  const source = new EventSource(`/api/v1/jobs/${encodeURIComponent(jobId)}/events`);
+
+  const dispatch = (message: MessageEvent<string>) => {
+    handlers.onEvent?.(JSON.parse(message.data) as JobEvent);
+  };
+  for (const name of ["progress", "done", "error"] as const) {
+    source.addEventListener(name, dispatch as EventListener);
+  }
+  return source;
 }

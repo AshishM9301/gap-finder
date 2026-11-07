@@ -38,6 +38,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Status
+         * @description The state of every service — public, session-free, and always 200 while the api is up.
+         */
+        get: operations["status_api_v1_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/session": {
         parameters: {
             query?: never;
@@ -71,6 +91,26 @@ export interface paths {
         put?: never;
         /** Extend */
         post: operations["extend_api_v1_session_extend_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/session/heartbeat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Heartbeat
+         * @description Slide the idle deadline only. Cheap: no document count, no audit row, no body.
+         */
+        post: operations["heartbeat_api_v1_session_heartbeat_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -334,6 +374,42 @@ export interface components {
             /** Documents Deleted */
             documents_deleted: number;
         };
+        /**
+         * SessionHeartbeat
+         * @description The cheap heartbeat response — deliberately no document_count (AD-014).
+         */
+        SessionHeartbeat: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Last Seen At
+             * Format: date-time
+             */
+            last_seen_at: string;
+            /**
+             * Delete After
+             * Format: date-time
+             */
+            delete_after: string;
+            /**
+             * Hard Expires At
+             * Format: date-time
+             */
+            hard_expires_at: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "active" | "deleting" | "deleted";
+        };
         /** SessionState */
         SessionState: {
             /**
@@ -357,12 +433,40 @@ export interface components {
              */
             delete_after: string;
             /**
+             * Hard Expires At
+             * Format: date-time
+             */
+            hard_expires_at: string;
+            /**
              * Status
              * @enum {string}
              */
             status: "active" | "deleting" | "deleted";
             /** Document Count */
             document_count: number;
+        };
+        /** StatusResponse */
+        StatusResponse: {
+            /**
+             * Api
+             * @enum {string}
+             */
+            api: "ok" | "down" | "unknown";
+            /**
+             * Db
+             * @enum {string}
+             */
+            db: "ok" | "down" | "unknown";
+            /**
+             * Redis
+             * @enum {string}
+             */
+            redis: "ok" | "down" | "unknown";
+            /**
+             * Ai
+             * @enum {string}
+             */
+            ai: "ok" | "down" | "unknown";
         };
         /** ValidationError */
         ValidationError: {
@@ -422,6 +526,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReadyResponse"];
+                };
+            };
+        };
+    };
+    status_api_v1_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatusResponse"];
                 };
             };
         };
@@ -502,6 +626,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SessionState"];
+                };
+            };
+        };
+    };
+    heartbeat_api_v1_session_heartbeat_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionHeartbeat"];
                 };
             };
         };

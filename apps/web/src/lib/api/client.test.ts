@@ -1,7 +1,19 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { ApiError, SESSION_END_PATH, createJob, endSession, health, request, resolveBaseUrl, uploadDocument } from "./client.ts";
+import {
+  ApiError,
+  SESSION_END_PATH,
+  createJob,
+  createSession,
+  endSession,
+  getStatus,
+  health,
+  heartbeatSession,
+  request,
+  resolveBaseUrl,
+  uploadDocument,
+} from "./client.ts";
 
 test("server base URL comes from the trusted internal URL", () => {
   assert.equal(resolveBaseUrl({ server: true, internalUrl: "http://api:8000" }), "http://api:8000");
@@ -147,4 +159,98 @@ test("createJob posts the JSON job request", async () => {
 
 test("the beacon path is the POST endpoint", () => {
   assert.equal(SESSION_END_PATH, "/api/v1/session/end");
+});
+
+test("a 413 keeps the API's own message", async () => {
+  const fetchImpl = async () =>
+    new Response(JSON.stringify({ error: { code: "payload_too_large", message: "Files must be at most 10 MB." } }), {
+      status: 413,
+      headers: { "content-type": "application/json" },
+    });
+
+  await assert.rejects(
+    request("/api/v1/documents", { baseUrl: "http://api.test", fetchImpl: fetchImpl as typeof fetch }),
+    (error: unknown) => {
+      assert.ok(error instanceof ApiError);
+      assert.equal(error.status, 413);
+      assert.equal(error.code, "payload_too_large");
+      assert.equal(error.message, "Files must be at most 10 MB.");
+      return true;
+    },
+  );
+});
+
+test("a 415 keeps the API's own message", async () => {
+  const fetchImpl = async () =>
+    new Response(
+      JSON.stringify({
+        error: { code: "unsupported_media_type", message: "Only PDF, DOCX, TXT and MD files are accepted." },
+      }),
+      { status: 415, headers: { "content-type": "application/json" } },
+    );
+
+  await assert.rejects(
+    request("/api/v1/documents", { baseUrl: "http://api.test", fetchImpl: fetchImpl as typeof fetch }),
+    (error: unknown) => {
+      assert.ok(error instanceof ApiError);
+      assert.equal(error.status, 415);
+      assert.equal(error.code, "unsupported_media_type");
+      assert.equal(error.message, "Only PDF, DOCX, TXT and MD files are accepted.");
+      return true;
+    },
+  );
+});
+
+test("createSession posts to the session endpoint", async () => {
+  let method = "";
+  let url = "";
+  const fetchImpl = async (input: RequestInfo | URL, init?: RequestInit) => {
+    url = String(input);
+    method = init?.method ?? "";
+    return new Response(
+      JSON.stringify({ id: "s1", created_at: "2026-11-07T00:00:00Z", delete_after: "2026-11-07T00:30:00Z" }),
+      { status: 201, headers: { "content-type": "application/json" } },
+    );
+  };
+
+  const session = await createSession({ baseUrl: "http://api.test", fetchImpl: fetchImpl as typeof fetch });
+
+  assert.equal(session.id, "s1");
+  assert.equal(method, "POST");
+  assert.equal(url, "http://api.test/api/v1/session");
+});
+
+test("heartbeatSession posts and parses the two deadlines", async () => {
+  let url = "";
+  const fetchImpl = async (input: RequestInfo | URL) => {
+    url = String(input);
+    return new Response(
+      JSON.stringify({
+        id: "s1",
+        created_at: "2026-11-07T00:00:00Z",
+        last_seen_at: "2026-11-07T00:05:00Z",
+        delete_after: "2026-11-07T00:35:00Z",
+        hard_expires_at: "2026-11-07T02:00:00Z",
+        status: "active",
+      }),
+      { status: 200, headers: { "content-type": "application/json" } },
+    );
+  };
+
+  const beat = await heartbeatSession({ baseUrl: "http://api.test", fetchImpl: fetchImpl as typeof fetch });
+
+  assert.equal(beat.hard_expires_at, "2026-11-07T02:00:00Z");
+  assert.equal(url, "http://api.test/api/v1/session/heartbeat");
+});
+
+test("getStatus reads the four states", async () => {
+  const fetchImpl = async () =>
+    new Response(JSON.stringify({ api: "ok", db: "down", redis: "ok", ai: "unknown" }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+
+  const status = await getStatus({ baseUrl: "http://api.test", fetchImpl: fetchImpl as typeof fetch });
+
+  assert.deepEqual(status, { api: "ok", db: "down", redis: "ok", ai: "unknown" });
 });

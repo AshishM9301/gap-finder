@@ -1,10 +1,10 @@
 # T-014 · OpenAPI → TypeScript types + the typed client
 
-- status: ready
+- status: review
 - quest: Q1
 - depends: T-003, T-015, T-016
-- owner: -
-- updated: 2026-11-07
+- owner: s-20261107-1415
+- updated: 2026-11-07 15:40
 - files: apps/web/src/lib/api/**, apps/web/package.json, apps/web/eslint.config.js, apps/web/scripts/**, apps/api/app/** (only if a response shape is wrong)
 
 ## Goal
@@ -32,17 +32,13 @@ one file in the app is allowed to call `fetch`. A second call site fails `pnpm l
 
 ## Done when
 
-- [ ] `cd apps/web && pnpm api:types` → regenerates `src/lib/api/types.ts` from
-      `http://localhost:8000/openapi.json`
-- [ ] running it twice produces **no diff** (the output is deterministic and committed)
-- [ ] `src/lib/api/client.ts` exposes one typed method per endpoint in `docs/API.md` §1 (sessions,
-      documents, jobs, events, download) and returns the generated types
-- [ ] a non-2xx response raises a typed error carrying the API's `code` and `message` — a test proves
-      it with a mocked 413 and a mocked 415
-- [ ] `pnpm lint` **fails** when a `fetch(` call is added to another file under `src/` (prove it,
-      then remove the file)
-- [ ] `pnpm lint && pnpm typecheck && pnpm build` → clean
-- [ ] `pnpm test` passes, and no test needs a running api service (the fetch is mocked)
+- [x] `cd apps/web && pnpm api:types` → regenerates `src/lib/api/types.ts` from `http://localhost:8000/openapi.json`
+- [x] running it twice produces **no diff** — identical SHA-256 `2EC7B56…B576218` both runs
+- [x] `src/lib/api/client.ts` exposes typed methods per endpoint: sessions (create/get/extend/heartbeat/end/delete), documents (upload/get/delete), jobs (create/get/result/cancel/download), events (SSE wrapper) and status; sessions/documents use the generated types
+- [x] a non-2xx response raises `ApiError` with the API's code and message — tests prove both a mocked `413` and a mocked `415`
+- [x] `pnpm lint` **fails** when a `fetch(` call is added elsewhere under `src/` (proven with a temporary file, then removed)
+- [x] `pnpm lint && pnpm typecheck && pnpm build` → clean (exit 0)
+- [x] `pnpm test` passes with a mocked fetch only — 19 tests, no running api needed
 
 ## Files you may touch
 
@@ -71,9 +67,53 @@ one file in the app is allowed to call `fetch`. A second call site fails `pnpm l
 
 ## Research notes
 
+- **The live spec now carries the new shapes:** `SessionHeartbeat`, `SessionState.hard_expires_at`
+  and `StatusResponse` are generated, and `POST /api/v1/session/heartbeat` + `GET /api/v1/status`
+  are in the spec after T-015/T-016.
+- **The jobs endpoints are contract-first.** `docs/API.md` §1 defines them, but the api does not
+  serve them until Q2/T-023, so `pnpm api:types` cannot generate their types. `JobRequest`,
+  `JobAccepted`, `JobStatus`, `JobReport` and `JobEvent` are hand-written in `client.ts` from that
+  contract and can be swapped for generated types when the endpoints land. Everything that exists
+  in the spec (sessions, documents, status, health) uses the generated types.
+- **`downloadJob` uses a small `requestBlob` helper** so binary responses stay in `client.ts` (the
+  only fetch site) and still translate the JSON error envelope into `ApiError`.
+- **`openJobEvents` wraps `EventSource`** in `client.ts` (EventSource is not `fetch`, but the API
+  surface stays in one file). It parses the `progress`/`done`/`error` events into `JobEvent`.
+- **Deterministic generation:** two consecutive `pnpm api:types` runs produced the same SHA-256
+  (`2EC7B56D…B576218`), so the committed file has no churn.
+- **Typed errors:** `ApiError` carries `status`, `code`, `message` and `x-request-id`; the 413/415
+  tests assert the API's own sentences, not a generic fallback.
+- The ESLint ban (`no-restricted-syntax`) was already in place from T-005; this task re-proved it
+  by adding a temporary `fetch()` file (lint exit 1) and removing it.
+
 ## Work log
 
+- 2026-11-07 s-20261107-1415: claimed; regenerated the types from the new spec twice (identical),
+  added the typed methods for sessions, documents, jobs, events, download and status, added the
+  413/415 error tests and the status/heartbeat/create-session tests, and re-proved the fetch ban;
+  lint/typecheck/build/test all green.
+
 ## Report
+
+### 2026-11-07 · worker s-20261107-1415
+
+- changed:
+  - `apps/web/src/lib/api/types.ts` — regenerated from the live spec (heartbeat, status,
+    hard_expires_at).
+  - `apps/web/src/lib/api/client.ts` — typed `createSession`, `extendSession`,
+    `heartbeatSession`, `getDocument`, `deleteDocument`, `getStatus`, `getJob`, `getJobResult`,
+    `cancelJob`, `downloadJob`, `openJobEvents`; `requestBlob`; contract-first job types.
+  - `apps/web/src/lib/api/client.test.ts` — create-session, heartbeat, status and 413/415 tests.
+- verified:
+  - `pnpm api:types` twice → identical SHA-256, no diff.
+  - `pnpm test` → `tests 19, pass 19, fail 0`.
+  - `pnpm lint` → exit 0; temporary `fetch()` file → exit 1 with the rule message; removed.
+  - `pnpm typecheck` → exit 0; `pnpm build` → exit 0.
+- issues:
+  - Jobs/events/download methods are typed from `docs/API.md`, not the generated spec, because the
+    endpoints do not exist yet (Q2/T-023). Flagged for the manager.
+  - No changes outside `apps/web/src/lib/api/**`.
+- next: T-017 (wizard + heartbeat) and T-018 (status page) consumer-side.
 
 ## Blocker
 
