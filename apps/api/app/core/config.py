@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     allowed_origins: str = "http://localhost:3000"
     session_ttl_seconds: int = 600
     session_cookie_name: str = "gapfinder_session"
+    max_upload_bytes: int = 10 * 1024 * 1024
     data_dir: str = "./data"
 
     # How long /health and /ready wait for Postgres/Redis before reporting a failure.

@@ -3,6 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.deps import current_session
+from app.core.security import clear_session_cookie, set_session_cookie
 from app.db.models import Session as SessionRow
 from app.db.session import get_session
 from app.schemas.session import SessionCreated, SessionDeleted, SessionState
@@ -27,35 +28,12 @@ def _state(row: SessionRow, document_count: int) -> SessionState:
     )
 
 
-def _set_cookie(response: Response, token: str) -> None:
-    settings = get_settings()
-    response.set_cookie(
-        key=settings.session_cookie_name,
-        value=token,
-        max_age=settings.session_ttl_seconds,
-        httponly=True,
-        samesite="Lax",
-        secure=settings.cookie_secure,
-        path="/",
-    )
-
-
 def _refresh_cookie(request: Request, response: Response) -> None:
     """Slide the browser cookie's max-age along with `delete_after`."""
-    token = request.cookies.get(get_settings().session_cookie_name)
-    if token:
-        _set_cookie(response, token)
-
-
-def _clear_cookie(response: Response) -> None:
     settings = get_settings()
-    response.delete_cookie(
-        key=settings.session_cookie_name,
-        path="/",
-        httponly=True,
-        samesite="Lax",
-        secure=settings.cookie_secure,
-    )
+    token = request.cookies.get(settings.session_cookie_name)
+    if token:
+        set_session_cookie(response, token, settings)
 
 
 @router.post("", status_code=201, response_model=SessionCreated)
@@ -65,7 +43,7 @@ async def create(
 ) -> SessionCreated:
     settings = get_settings()
     row, token = await create_session(db, ttl_seconds=settings.session_ttl_seconds)
-    _set_cookie(response, token)
+    set_session_cookie(response, token, settings)
     return SessionCreated(
         id=row.id,
         created_at=row.created_at,
@@ -110,5 +88,5 @@ async def remove(
     token = request.cookies.get(settings.session_cookie_name)
 
     documents_deleted = await delete_session(db, token) if token else 0
-    _clear_cookie(response)
+    clear_session_cookie(response, settings)
     return SessionDeleted(deleted=True, documents_deleted=documents_deleted)
