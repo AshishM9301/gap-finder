@@ -15,7 +15,7 @@
 | T-014 | OpenAPI → TypeScript types + the typed client | ready | T-003, T-015, T-016 |
 | T-015 | API: the session lifetime model (idle timeout + hard ceiling) | ready | T-010, T-012 |
 | T-016 | API: the status endpoint (states only, never addresses) | ready | T-004 |
-| T-017 | Web: the wizard (upload → Next → JD → Next → Analyse) + the heartbeat | ready | T-013, T-014, T-015 |
+| T-017 | Web: the wizard (upload → Next → JD → Next → Analyse) + the heartbeat | done | T-013, T-014, T-015 |
 | T-018 | Web: the status page (its own route, public) | ready | T-014, T-016 |
 
 ## Acceptance

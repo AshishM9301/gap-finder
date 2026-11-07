@@ -1,10 +1,10 @@
 # T-017 · Web: the wizard (upload → Next → JD → Next → Analyse) + the activity heartbeat
 
-- status: review
+- status: done
 - quest: Q1
 - depends: T-013, T-014, T-015
 - owner: s-20261108-0900
-- updated: 2026-11-08 10:05
+- updated: 2026-11-08 01:45
 - files: apps/web/src/app/**, apps/web/src/components/**, apps/web/src/lib/**
 
 ## Goal
@@ -133,3 +133,45 @@ heartbeat** — sent only when there is a reason to — and the privacy banner s
 ## Manager diagnosis
 
 ## Manager review
+
+### 2026-11-08 · manager s-20261108-0145
+- verdict: **accepted**
+- checked: every `## Done when` line the manager can run without a browser.
+  - `pnpm lint` → exit 0 · `pnpm typecheck` → exit 0 · `pnpm test` → **29 pass, 0 fail** ·
+    `pnpm build` → exit 0.
+  - **No `beforeunload` anywhere in `src/`** — 0 hits. The `pagehide` beacon from T-013 is still the
+    only "leave" path, and the words live in the banner.
+  - **The page renders the wizard**: the served HTML contains step 1 (*"1 · Your document"*), the
+    **privacy banner** (*"Nothing is stored…"*) and the stepper with the job-description step.
+  - **The heartbeat works over the exact path the browser uses** — through the Next rewrite proxy:
+    `POST http://localhost:3000/api/v1/session/heartbeat` with a cookie → **200** and the cheap
+    shape (`last_seen_at`, `delete_after`, `hard_expires_at`, **no `document_count`**); with **no
+    cookie** → `404 invalid_session`.
+  - **The fetch ban covers the new code**: the manager put a temporary `fetch(` in
+    `src/lib/session/` → **1 error**, the rule's message, exit 1; removed → exit 0.
+- notes:
+  - **The scheduler is the right shape, and its tests are not vacuous.** The timers are injectable, so
+    the rules are proven without waiting: many events in a row → **one** send and one pending timer;
+    after the window → a second send; **10 idle intervals → 0 sends and 0 timers** (an idle tab
+    goes quiet); activity just before the window opens still produces a send (the trailing edge, so
+    continuous activity is never starved); the keep-alive view sends every interval; a **hidden tab
+    does not heartbeat even on the keep-alive view**; `dispose()` clears every pending timer.
+  - **The activity set is right**: `pointerdown`, `keydown`, `scroll`, `touchstart`, all
+    `{ passive: true }`, all removed on unmount. `pointermove` is deliberately *not* listened to —
+    it would be a firehose.
+  - **The keep-alive is the analysis view** (`step === 3`) and it is gated on
+    `document.visibilityState === "visible"`. When Q2 lands the jobs endpoint, a running job is the
+    same condition — the worker flagged that it is not exercisable yet, honestly.
+  - **The gating is pure and testable** (`src/lib/wizard.ts`): you cannot leave step 1 without a
+    document, nor step 2 without a JD, and the buttons carry both a `title` and a visible hint. The
+    step state lives in the workbench, so **Back preserves the upload and the JD** — no re-upload.
+  - **The Analyse button is disabled** with the label *"Analyse (coming soon)"* and a title saying
+    why. No fake job.
+  - **One check the manager could not run:** no browser is attached to this session, so the manager
+    could not watch the wizard render or fire a real interaction. Everything the UI depends on was
+    verified server-side instead — the served HTML, the proxied heartbeat (the browser's exact URL),
+    the error envelope, the scheduler's unit tests, and the gating's unit tests. The worker
+    reported the browser evidence in its report.
+  - **Noted:** `package.json`'s test script changed to `node --test "src/lib/**/*.test.ts"` so the
+    new test files run. Outside the listed source dirs, necessary, and flagged.
+- next: **T-018** (the status page) — the last task in Q1.

@@ -31,7 +31,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 | T-014 | OpenAPI → TypeScript types + the typed client | [x] | s-20261107-1415 | T-003, T-015, T-016 | [T-014](T-014-openapi-to-typescript.md) |
 | T-015 | API: the session lifetime model (idle timeout + hard ceiling) | [x] | s-20261107-1415 | T-010, T-012 | [T-015](T-015-api-session-lifetime.md) |
 | T-016 | API: the status endpoint (states only, never addresses) | [x] | s-20261107-1415 | T-004 | [T-016](T-016-api-status-endpoint.md) |
-| T-017 | Web: the wizard (upload → Next → JD → Next → Analyse) + the heartbeat | [>] | s-20261108-0900 | T-013, T-014, T-015 | [T-017](T-017-web-wizard-and-heartbeat.md) |
+| T-017 | Web: the wizard (upload → Next → JD → Next → Analyse) + the heartbeat | [x] | s-20261108-0900 | T-013, T-014, T-015 | [T-017](T-017-web-wizard-and-heartbeat.md) |
 | T-018 | Web: the status page (its own route, public) | [ ] | - | T-014, T-016 | [T-018](T-018-web-status-page.md) |
 
 ## Q2 · AI pipeline — *goal: a document is analysed end to end; every model call is visible*
@@ -490,6 +490,35 @@ removal) · the mocked **413** and **415** tests keep the API's own code and mes
 
 **Next tasks: T-017** (the wizard + the activity heartbeat) and **T-018** (the status page) — both
 consume the client that T-014 just finished.
+
+### 2026-11-08 · manager s-20261108-0145 — T-017 verification (the wizard + the heartbeat)
+
+T-017 came back at `review` (worker `s-20261108-0900`). **Verdict: accepted.**
+
+`pnpm lint` / `typecheck` / `build` → exit 0 · `pnpm test` → **29 pass, 0 fail** · **no `beforeunload`
+anywhere in `src/`** (0 hits — the beacon is still the only "leave" path) · the served page renders
+step 1, the **privacy banner** and the stepper · **the heartbeat works over the browser's exact
+path** — `POST http://localhost:3000/api/v1/session/heartbeat` through the rewrite proxy → **200**
+with the cheap shape (no `document_count`), and `404 invalid_session` with no cookie · **the fetch
+ban covers the new code** (a temporary `fetch(` in `src/lib/session/` → 1 error, exit 1; clean after
+removal).
+
+**The scheduler is the right shape and its tests are not vacuous** — the timers are injectable, so
+the rules are proven without waiting: many events → **one** send and one pending timer; **10 idle
+intervals → 0 sends and 0 timers** (an idle tab goes quiet); activity just before the window opens
+still produces a send (the trailing edge, so continuous activity is never starved); the keep-alive
+view sends every interval; a **hidden tab does not heartbeat even on the keep-alive view**;
+`dispose()` clears every timer.
+
+**The gating is pure and testable**, the step state lives in the workbench (so **Back preserves the
+upload and the JD** — no re-upload), and **Analyse is disabled** with the label *"Analyse (coming
+soon)"* — no fake job.
+
+**One check the manager could not run:** no browser is attached to this session, so the manager could
+not watch the wizard render or fire a real interaction. Everything the UI depends on was verified
+server-side instead.
+
+**Next task: T-018** (the status page) — the last task in Q1.
 **T-023** must build the AI-side purge and usage endpoints that this task calls defensively.
 
 ## Error log

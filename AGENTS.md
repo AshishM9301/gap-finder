@@ -343,13 +343,14 @@ gap-finder/
   paste/upload field, the privacy banner and the "End session" modal with the pagehide beacon.
 - **Two Alembic projects, one database** (`AD-012`): `apps/api/alembic` uses `alembic_version`,
   `apps/ai/alembic` uses `alembic_version_ai`. Apply them separately.
-- **Q1 · Upload & session is the open quest** (`docs/quests/Q1-upload-and-session.md`). **T-010 … T-016
+- **Q1 · Upload & session is the open quest** (`docs/quests/Q1-upload-and-session.md`). **T-010 … T-017
   are done** (sessions, uploads, delete-on-leave, the web UI, the session lifetime, the status
-  endpoint, the typed client). The next tasks are **T-017** (the wizard + the activity heartbeat)
-  and **T-018** (the status page) — they can run in parallel.
+  endpoint, the typed client, the wizard). The next task is **T-018** (the status page) — the last
+  one in Q1.
 - **A session has two clocks** (`AD-014`): an **idle deadline** (30 min, slid by the client's
   heartbeat) and a **hard ceiling** (2 h, moved by nothing). `POST /api/v1/session/heartbeat` slides
-  only the first; the janitor sweeps on either.
+  only the first; the janitor sweeps on either. The client heartbeats **only on real activity**
+  (pointer/key/scroll/touch, the analysis view, or a running analysis), throttled to one per 3 min.
 - **`GET /api/v1/status`** is public and reports `api`/`db`/`redis`/`ai` as **states only** — never
   a URL, a DSN, a hostname or a port.
 - **Q0 and Q1 have task briefs** (`docs/tasks/T-001…`, `T-002…` … `T-018…`). Q2–Q4 are planned in the
