@@ -21,8 +21,9 @@ The landing page lets the user drop a document, paste or upload a job descriptio
 - **The warning copy is part of the product** (`docs/PLAN.md` §8): a permanent banner — *"Nothing is
   stored. Closing this tab permanently deletes your file and results."* — plus a confirm modal on
   "End session" with a **Download report** action.
-- The beacon: on `pagehide`, call `navigator.sendBeacon` to the delete endpoint. It must be
-  `navigator.sendBeacon`, not `fetch`, because `fetch` is cancelled on unload.
+- The beacon: on `pagehide`, call `navigator.sendBeacon` to **`POST /api/v1/session/end`** — the
+  beacon endpoint, because `navigator.sendBeacon` can only POST. It takes no body and no content
+  type, and it does exactly what `DELETE /api/v1/session` does (`docs/API.md` §1).
 - The report does not exist yet. The "Download report" affordance is present but disabled, with the
   right copy. It goes live in T-041.
 - This task is the UI only. The analysis itself (the job, the progress, the report page) is Q2/Q4.
@@ -38,8 +39,8 @@ The landing page lets the user drop a document, paste or upload a job descriptio
 - [ ] the privacy banner is visible on the landing page and on every page
 - [ ] "End session" opens a confirm modal that names what will be deleted, offers **Download
       report** (disabled, with the copy), and only then deletes
-- [ ] closing the tab fires the beacon: with the network panel open, a request to the delete
-      endpoint is recorded on `pagehide`
+- [ ] closing the tab fires the beacon: with the network panel open, a `POST` to
+      `/api/v1/session/end` is recorded on `pagehide`
 - [ ] the upload UI has loading, empty and error states — no silent failures
 - [ ] `pnpm test` covers the client calls (upload, create job, end session) with a mocked fetch
 

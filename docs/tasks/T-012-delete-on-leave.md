@@ -18,12 +18,23 @@ PII-free audit row survives so we can still count what happened.
 - The privacy promise is the product (`docs/PLAN.md` §8). This task is where it becomes true.
 - The endpoints: `DELETE /api/v1/session` (T-010) and the janitor's admin endpoints
   (`docs/API.md` §1, Admin).
+- **The beacon endpoint is `POST /api/v1/session/end`** — `navigator.sendBeacon` can only POST, so
+  the browser's `pagehide` beacon calls that, not `DELETE`. It takes **no body, no CSRF token and
+  no content type**, and it does exactly what `DELETE /api/v1/session` does. It is cross-site safe
+  because the session cookie is `SameSite=Lax` — the browser does not attach it to a cross-site
+  POST, so a request without the cookie deletes nothing. (Documented in `docs/API.md` §1; T-013
+  calls it.)
 - The purge is **transactional per table** (`DELETE … WHERE session_id = ?`) and therefore testable.
   A directory sweep is not — that is why the file deletion happens after the rows, and the
   `status = deleting` marker makes a crashed purge resumable (see `AD-004`).
+- **Files: delete the session's whole folder** — `data/uploads/{session_id}/` and everything in it,
+  including any leftover `.{uuid}.part` staging file from an interrupted upload. Deleting only the
+  rows' `stored_path` values would leave the staging files behind.
 - The audit row is `session_audit` in [`docs/DATA_MODEL.md`](../DATA_MODEL.md) §1 — **no PII**, only a
   hash of the session id, counts, tokens, cost and duration. The token/cost totals come from the AI
   service's `llm_calls` (the api service asks the AI service — it does not read its tables).
+  `session_id_hash` is **sha256 of `sessions.id`** (`AD-010` — `sessions.id` is a random uuid, not
+  the cookie token).
 - The **orphan sweep**: every 60 seconds, delete sessions that are past `delete_after` (the beacon
   never arrived) and finish any session stuck in `deleting`.
 - The beacon is the browser's `pagehide` → `navigator.sendBeacon`. That is the web app's job
@@ -46,6 +57,9 @@ PII-free audit row survives so we can still count what happened.
 - [ ] deleting one session never touches another session's files (two sessions, delete one, assert
       the other's file still exists)
 - [ ] `GET /api/v1/admin/janitor` → the last sweep time, the rows swept and the failures
+- [ ] `POST /api/v1/session/end` (the beacon) → `{deleted: true, documents_deleted: n}` with **no
+      request body and no content type**; a cross-site request **without** the cookie deletes
+      nothing and returns the same idempotent shape
 
 ## Files you may touch
 

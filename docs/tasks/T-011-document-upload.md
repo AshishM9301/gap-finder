@@ -1,10 +1,10 @@
 # T-011 · Document upload → local disk
 
-- status: review
+- status: done
 - quest: Q1
 - depends: T-003, T-010
 - owner: s-20261107-0930
-- updated: 2026-11-07 10:05
+- updated: 2026-11-07 13:59
 - files: apps/api/app/api/v1/documents.py, apps/api/app/services/documents.py, apps/api/app/storage/**, apps/api/app/core/security.py, apps/api/tests/test_documents.py
 
 ## Goal
@@ -140,3 +140,53 @@ rejected with the documented status codes.
 ## Manager diagnosis
 
 ## Manager review
+
+### 2026-11-07 · manager s-20261107-1359
+- verdict: **accepted**
+- checked: every `## Done when` line re-run by the manager with a scripted client (httpx) against the
+  running container and the filesystem. **34 checks, 0 failures.** (The manager's first two
+  attempts at this were thrown away: a PowerShell harness mis-built the URL and silently ran the
+  upload cases *without a cookie*, which made the dedupe case look broken. It was not — the app was
+  right and the harness was wrong. The results below are from the third, scripted run.)
+  - `pytest -q tests/test_documents.py` → `12 passed`; the full api suite → `28 passed`. `ruff check
+    .` → `All checks passed!`; `ruff format --check .` → `34 files already formatted`.
+  - Upload a real PDF with **no cookie** → **201**, and the response **sets a session cookie**
+    (the upload is the one implicit creator — the carry-forward the manager wrote into T-010's
+    review).
+  - **The response carries no filesystem path** ✓ and no `stored_path` field ✓.
+  - The file on disk is `data/uploads/<session_id>/<document_id>.pdf` — the stored name is the
+    **uuid**, not the client's `resume.pdf` — and its **sha256 equals the response's sha256** ✓.
+  - **Dedupe**: the same bytes again in the same session → **200** with the **same id** and the
+    **same sha256**, and **still exactly one file on disk** ✓.
+  - **The rejections, each leaving no file behind** (file count stayed at 1): a renamed PNG → **415
+    `unsupported_media_type`**; a **plain ZIP renamed `.docx`** → **415** (the OOXML content type
+    is checked inside the archive, not just the `PK` signature); an `.exe` → **415**; an **11 MB**
+    file → **413 `payload_too_large`** ✓.
+  - A **real DOCX** → 201 with the OOXML mime
+    (`application/vnd.openxmlformats-officedocument.wordprocessingml.document`); a **TXT** → 201 ✓.
+  - `GET /api/v1/documents/{id}` → 200, **metadata only** — no file bytes in the response ✓.
+  - The same document id from **another session** → **404 `not_found`**, not 403 ✓.
+  - `DELETE /api/v1/documents/{id}` → 200, and **the file is gone from disk** and the document is
+    gone from the API ✓.
+  - **Nothing user-derived in the logs**: no uploaded filename, no file content (`%PDF`/`JVBER`),
+    no cookie or token ✓.
+- notes:
+  - **The storage layer is the right shape.** `stage()` streams the chunks, hashes and counts as it
+    goes, raises the moment the cap is crossed and deletes the `.part` file on any exception;
+    `commit()` is an `os.replace()` onto the final name — so a crash can never leave a
+    half-written "PDF". `LocalStorage._resolve()` refuses any path that escapes the root, and the
+    service never calls `open()` itself, so the S3 swap later is still a swap (`AD-006c`).
+  - **The dedupe is correct because the staged file is discarded.** On a duplicate the service
+    returns the existing row and the `finally` block removes the staged file — which is why there is
+    exactly one file on disk and not two.
+  - **The 415 path is safe**: the file is staged, sniffed, rejected, and the staging file is
+    discarded — the manager confirmed the file count never moved for any rejection.
+  - **Noted, not a defect (the worker's own words):** `documents` has no DB unique constraint on
+    `(session_id, sha256)`, so dedupe is a read-then-write check and two *concurrent* uploads of the
+    same bytes could create two rows. Fine for v1 (a browser uploads one file at a time). If
+    concurrency ever matters, add the unique constraint.
+  - **The `kind` form field** (`resume` | `jd` | `doc`, default `doc`) is an addition to the
+    contract in `docs/API.md`. It is the *purpose*, not the file type — the type comes from the
+    bytes. The manager has documented it in `docs/API.md` §1 so T-013 and T-014 see the same thing.
+- next: **T-012** (delete-on-leave: beacon, purge, janitor, audit row) — now unblocked and
+  claimable.

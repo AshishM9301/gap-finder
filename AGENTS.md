@@ -324,6 +324,10 @@ gap-finder/
   (`SameSite=Lax`, `Path=/`, `Secure` in production) and the row stores only its **sha256**. A GET
   never creates a session. `POST /extend` slides `delete_after = now + TTL`; `DELETE` is a hard
   delete and is idempotent.
+- **Uploads work** (T-011): a PDF/DOCX/TXT/MD lands in `data/uploads/{session_id}/{uuid}.{ext}` —
+  the type comes from the **bytes**, never the name; the cap is enforced while streaming; the write
+  is atomic (`.part` → `os.replace()`); the same bytes in the same session return the existing
+  document; a bad type is `415`, too big is `413`, and **a rejected upload leaves nothing on disk**.
 - **The ai service is real** (T-004): the same shape plus a lazy model registry
   (`model_for('manager'|'worker'|'worker_fast'|'judge')`) and the `llm_calls` ledger table. It owns
   **only** `llm_calls`.
@@ -333,9 +337,9 @@ gap-finder/
   same-origin.
 - **Two Alembic projects, one database** (`AD-012`): `apps/api/alembic` uses `alembic_version`,
   `apps/ai/alembic` uses `alembic_version_ai`. Apply them separately.
-- **Q1 · Upload & session is the open quest** (`docs/quests/Q1-upload-and-session.md`). **T-010 is
-  done** (session lifecycle). The next task is **T-011** (document upload → local disk), then
-  **T-012** (delete-on-leave — the task that makes the privacy promise true).
+- **Q1 · Upload & session is the open quest** (`docs/quests/Q1-upload-and-session.md`). **T-010 and
+  T-011 are done** (sessions, uploads). The next task is **T-012** (delete-on-leave — the task that
+  makes the privacy promise true), with **T-013** and **T-014** alongside.
 - **Q0 and Q1 have task briefs** (`docs/tasks/T-001…`, `T-002…` … `T-014…`). Q2–Q4 are planned in the
   board and their briefs get written by the manager when the quest opens. **Do not start a task
   without a file.**

@@ -27,9 +27,16 @@ The HTTP contract. The browser talks **only** to `apps/api`. The AI service is i
 | POST | `/api/v1/session` | public | create a session (normally created implicitly by the first upload) → `{id, created_at, delete_after}` |
 | GET | `/api/v1/session` | cookie | current session state → `{id, created_at, last_seen_at, delete_after, status, document_count}` |
 | POST | `/api/v1/session/extend` | cookie | slide `delete_after` forward (the "keep alive" button) |
+| POST | `/api/v1/session/end` | cookie | **the browser beacon** — same effect as `DELETE /session`, but POST so `navigator.sendBeacon` can call it |
 | DELETE | `/api/v1/session` | cookie | **delete everything now** → `{deleted: true, documents_deleted: n}` |
 
 > `DELETE /session` is idempotent. A second call returns `{deleted: true, documents_deleted: 0}`.
+>
+> **The beacon endpoint.** `navigator.sendBeacon` can only **POST**, so the browser's `pagehide`
+> beacon calls `POST /api/v1/session/end`. It takes **no body, no CSRF token and no content type**,
+> and it does exactly what `DELETE /api/v1/session` does. It is safe against a cross-site request:
+> the session cookie is `SameSite=Lax`, so the browser does not attach it to a cross-site POST — and
+> a request without the cookie deletes nothing.
 
 ### Documents
 

@@ -25,7 +25,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 | ID | Task | Status | Owner | Depends | Brief |
 |---|---|---|---|---|---|
 | T-010 | Session lifecycle: create, extend, close, cookie | [x] | s-20261107-0830 | T-003 | [T-010](T-010-session-lifecycle.md) |
-| T-011 | Document upload → local disk (magic bytes, size cap, sha256) | [>] | s-20261107-0930 | T-003, T-010 | [T-011](T-011-document-upload.md) |
+| T-011 | Document upload → local disk (magic bytes, size cap, sha256) | [x] | s-20261107-0930 | T-003, T-010 | [T-011](T-011-document-upload.md) |
 | T-012 | Delete-on-leave: beacon, purge, janitor, audit row | [ ] | - | T-010, T-011 | [T-012](T-012-delete-on-leave.md) |
 | T-013 | Web upload UI + JD paste/upload + privacy banner | [ ] | - | T-005, T-011 | [T-013](T-013-web-upload-ui.md) |
 | T-014 | OpenAPI → TypeScript types + the typed client | [ ] | - | T-003 | [T-014](T-014-openapi-to-typescript.md) |
@@ -286,6 +286,55 @@ the upload endpoint needs its own "get or create" dependency. **For T-012:** an 
 *invisible* but its row still exists; the janitor is what deletes it.
 
 **Next task: T-011** (document upload → local disk).
+
+### 2026-11-07 · manager s-20261107-1359 — T-011 verification (document upload)
+
+T-011 came back at `review` (worker `s-20261107-0930`). The manager re-ran every `## Done when`
+line with a scripted client against the running container and the filesystem: **34 checks,
+0 failures**. **Verdict: accepted.**
+
+(The manager threw away two earlier attempts at this harness: a PowerShell script mis-built the
+URL and silently ran the upload cases *without a cookie*, which made the dedupe case look broken.
+It was not — the app was right and the harness was wrong.)
+
+`pytest tests/test_documents.py` → 12 passed (full suite 28) · ruff clean · PDF upload with **no
+cookie** → 201 **and a session cookie set** (the implicit creator) · the response carries **no
+filesystem path** and no `stored_path` · the file on disk is `uploads/<session_id>/<uuid>.pdf` —
+**the uuid, not the client's filename** — and its **sha256 equals the response's** · **dedupe** →
+200 with the same id and sha256 and **still one file on disk** · **every rejection left no file
+behind**: renamed PNG → 415, **plain ZIP renamed `.docx` → 415**, `.exe` → 415, 11 MB → 413 ·
+real DOCX → 201 with the OOXML mime · `GET /documents/{id}` → metadata only, no bytes · another
+session's document id → **404, not 403** · `DELETE` → the file and the row both go · **no
+filename, file content, cookie or token in the logs**.
+
+**The storage layer is the right shape:** streaming cap, a `.part` file removed on any exception,
+`os.replace()` for the final write, and a path-escape guard — so a crash can never leave a
+half-written "PDF", and the S3 swap later is still a swap (`AD-006c`).
+
+**Manager fix:** the `kind` form field (`resume` | `jd` | `doc`) was an undocumented addition to
+the contract — now documented in `docs/API.md` §1.
+
+### 2026-11-07 · manager s-20261107-1342 — T-012 pre-flight (the task the user asked about)
+
+**T-012 has not been worked** — it was `ready`, owner `-`, no report. It was also blocked: it
+depends on T-011, which was still at `review`. With T-011 accepted it is now **claimable**, and
+the manager closed two contract gaps in its brief first:
+
+1. **The beacon endpoint did not exist in the contract.** `navigator.sendBeacon` can only **POST**,
+   but `docs/API.md` documented only `DELETE /api/v1/session`. T-012 must build "the server side
+   of the beacon" and T-013 must call it — two workers would have invented two endpoints. The
+   manager added **`POST /api/v1/session/end`** to `docs/API.md` §1 (no body, no CSRF, no content
+   type; cross-site safe because the `SameSite=Lax` cookie is not attached to a cross-site POST),
+   and pointed T-012 and T-013 at it.
+2. **The purge must delete the session's whole folder** — `uploads/{session_id}/` including any
+   leftover `.{uuid}.part` staging file from an interrupted upload. Deleting only the rows'
+   `stored_path` values would leave the staging files behind.
+
+Also recorded in the brief: `session_audit.session_id_hash` is sha256 of `sessions.id` (`AD-010`),
+and the ai service's purge endpoint does not exist yet (T-023) — so call it defensively and the
+"zero rows in the ai's tables" assertion is currently vacuous.
+
+**Next task: T-012** (delete-on-leave: beacon, purge, janitor, audit row) — claimable now.
 
 ## Error log
 
