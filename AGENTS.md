@@ -238,6 +238,12 @@ docker compose exec ai pytest -q
 docker compose exec ai ruff check .
 docker compose exec ai ruff format --check .
 docker compose exec ai pytest tests/evals -q      # golden eval - runs with NO api key
+docker compose exec ai alembic upgrade head        # the AI service's own migration tree
+docker compose exec ai alembic current
+docker compose exec ai alembic downgrade base      # then upgrade head again
+
+# a provider call, only with a key in the env
+docker compose exec ai pytest -q tests/spike -k reasoning
 
 # web
 cd apps/web
@@ -354,8 +360,9 @@ gap-finder/
 - **`GET /api/v1/status`** is public and reports `api`/`db`/`redis`/`ai` as **states only** — never
   a URL, a DSN, a hostname or a port.
 - **Q0 and Q1 are complete** (2026-11-08). The next quest is **Q2 · AI pipeline**
-  (`docs/quests/Q2-ai-pipeline.md`) — the manager writes its task files (T-020 … T-027) before a
-  worker can start. **Do not start a planned task without a file.**
+  (`docs/quests/Q2-ai-pipeline.md`) — its task files exist (T-020 … T-029). **T-020** (the provider
+  layer), **T-021** (the parsers) and **T-023** (the queue and the worker) are claimable now.
+  **Do not start a planned task without a file.**
 - **Q0 and Q1 have task briefs** (`docs/tasks/T-001…`, `T-002…` … `T-018…`). Q2–Q4 are planned in the
   board and their briefs get written by the manager when the quest opens. **Do not start a planned
   task without a file.**

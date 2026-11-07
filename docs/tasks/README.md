@@ -38,14 +38,16 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 
 | ID | Task | Status | Owner | Depends | Brief |
 |---|---|---|---|---|---|
-| T-020 | Provider layer: MiniMax + DeepSeek, model registry, usage logging | [ ] | - | T-004, T-001 | not written — the manager writes it when Q2 opens |
-| T-021 | Parsers: PDF, DOCX, TXT + OCR fallback | [ ] | - | T-004 | not written |
-| T-022 | Chunking + embeddings + the pgvector store (off for now) | [ ] | - | T-003, T-021 | not written |
-| T-023 | Queue + worker + job_events + pub/sub + SSE | [ ] | - | T-003, T-004 | not written |
-| T-024 | Chain: extract the candidate profile | [ ] | - | T-020, T-021 | not written |
-| T-025 | Chain: extract the JD requirements | [ ] | - | T-020, T-021 | not written |
-| T-026 | The runtime manager/worker protocol | [ ] | - | T-023, T-024, T-025 | not written |
-| T-027 | Provider spike: MiniMax tool-calling + reasoning round-trip | [ ] | - | T-020 | not written |
+| T-020 | Provider layer: MiniMax + DeepSeek, usage logging, budgets | [ ] | - | T-004, T-001 | [T-020](T-020-provider-layer-and-usage-logging.md) |
+| T-021 | Parsers: PDF (PyMuPDF), DOCX, TXT + OCR fallback + quality flags | [ ] | - | T-004 | [T-021](T-021-parsers-pdf-docx-txt-ocr.md) |
+| T-022 | Chunking + embeddings + the pgvector store (off until a provider exists) | [ ] | - | T-003, T-021 | [T-022](T-022-chunking-and-pgvector-store.md) |
+| T-023 | Queue + worker + job_events + Redis pub/sub + SSE | [ ] | - | T-003, T-004 | [T-023](T-023-queue-worker-and-events.md) |
+| T-024 | Chain: extract the candidate profile (structured output) | [ ] | - | T-020, T-021 | [T-024](T-024-extract-the-candidate-profile.md) |
+| T-025 | Chain: extract the JD requirements (structured output) | [ ] | - | T-020, T-021 | [T-025](T-025-extract-the-jd-requirements.md) |
+| T-026 | The runtime manager/worker protocol: briefs, reports, verifications, decisions | [ ] | - | T-023, T-024, T-025, T-027 | [T-026](T-026-runtime-manager-worker-protocol.md) |
+| T-027 | Provider spike: MiniMax tool-calling + the `reasoning_content` round-trip | [ ] | - | T-020 | [T-027](T-027-minimax-tool-calling-spike.md) |
+| T-028 | AI: the session endpoints the API calls (purge, running, the session's jobs) | [ ] | - | T-023 | [T-028](T-028-ai-session-endpoints.md) |
+| T-029 | API: the jobs endpoints (create, status, result, events, cancel, download) | [ ] | - | T-003, T-023 | [T-029](T-029-api-jobs-endpoints.md) |
 
 ## Q3 · Matching & score — *goal: the score is computed in code; gaps become courses and certs*
 
@@ -546,6 +548,51 @@ tests and the session counts were verified server-side instead.
 
 **Q1 is done (T-010 … T-018). Q2 · AI pipeline opens** — the manager writes its task files
 (T-020 … T-027) before a worker can start.
+
+### 2026-11-08 · manager s-20261108-0210 — Q2's task files written
+
+Q2 opened with **ten** briefs, not eight. The quest's original table had two gaps that would have
+left the pipeline broken, so the manager closed them:
+
+- **T-028 · AI: the session endpoints the API calls** — the api already calls
+  `POST /internal/sessions/{id}/purge`, `GET /internal/sessions/{id}/usage` and
+  `POST /internal/sessions/{id}/running` **defensively** (T-012 and T-015 call them today and get
+  404s), plus the session's job list that the "New JD" flow needs.
+- **T-029 · API: the jobs endpoints** — the browser-facing `POST /api/v1/jobs`, the status, the
+  result, the **SSE relay** and the download. The quest's table had no task on the **api** side of
+  the jobs contract, and the Q2 acceptance ("the browser's progress bar moves step by step")
+  cannot happen without it.
+
+**The order that matters:**
+
+```
+T-020 (provider layer) ─┬─► T-027 (the MiniMax spike) ─┐
+                         ├─► T-024 (the profile chain) ─┤
+                         └─► T-025 (the JD chain) ──────┼─► T-026 (the runtime protocol)
+T-021 (parsers) ─► T-022 (chunking)                     │
+T-023 (queue + worker + events) ─┬─► T-028 (the session endpoints)
+                                 └─► T-029 (the api's jobs endpoints)
+```
+
+**T-027 comes early on purpose.** The quest says the spike should be done *before* anything depends
+on multi-turn tool use, so it is second, not last — and **T-026 depends on its verdict**.
+
+**What every brief carries:**
+- **No API key, no fake result.** The live checks are marked as conditional; the rest of the
+  suite must pass with no key and no network. A worker that cannot run a live check says so.
+- **The privacy rule**, task by task: no user content in a log line, an event payload, an error
+  message or a decision; the `httpx` logger stays silenced; the PII middleware is on by default.
+- **Embeddings stay off** (`AD-007b`) and **no HNSW index** is built over an all-NULL column.
+- **A committed migration is frozen**; the ai service's tree is `alembic_version_ai` (`AD-012`).
+- **OCR must be local** (T-021) — an external OCR service would ship the user's document to a third
+  party and break the promise.
+
+**Two new canonical commands** were added to `AGENTS.md` §8: the ai service's own Alembic commands,
+and the spike run.
+
+**Three tasks are claimable right now** — **T-020** (the provider layer), **T-021** (the parsers) and
+**T-023** (the queue and the worker). They are independent of each other. Everything else waits on
+one of them.
 **T-023** must build the AI-side purge and usage endpoints that this task calls defensively.
 
 ## Error log

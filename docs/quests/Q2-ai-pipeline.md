@@ -8,14 +8,16 @@
 
 | ID | Task | Status | Depends |
 |---|---|---|---|
-| T-020 | Provider layer: MiniMax + DeepSeek, model registry, usage logging | ready | T-004, T-001 |
+| T-020 | Provider layer: MiniMax + DeepSeek, usage logging, budgets | ready | T-004, T-001 |
+| T-027 | Provider spike: MiniMax tool-calling + the `reasoning_content` round-trip | ready | T-020 |
 | T-021 | Parsers: PDF (PyMuPDF), DOCX, TXT + OCR fallback + quality flags | ready | T-004 |
 | T-022 | Chunking + embeddings + the pgvector store (off until a provider exists) | ready | T-003, T-021 |
 | T-023 | Queue + worker + job_events + Redis pub/sub + SSE to the browser | ready | T-003, T-004 |
+| T-028 | AI: the session endpoints the API calls (purge, running, the session's jobs) | ready | T-023 |
 | T-024 | Chain: extract the candidate profile (structured output) | ready | T-020, T-021 |
 | T-025 | Chain: extract the JD requirements (structured output) | ready | T-020, T-021 |
-| T-026 | The runtime manager/worker protocol: briefs, reports, verifications, decisions | ready | T-023, T-024, T-025 |
-| T-027 | Provider spike: MiniMax tool-calling + the `reasoning_content` round-trip | ready | T-020 |
+| T-026 | The runtime manager/worker protocol: briefs, reports, verifications, decisions | ready | T-023, T-024, T-025, T-027 |
+| T-029 | API: the jobs endpoints (create, status, result, events, cancel, download) | ready | T-003, T-023 |
 
 ## Acceptance
 
