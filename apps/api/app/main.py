@@ -1,8 +1,9 @@
+import asyncio
 import logging
 import time
 import uuid
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -13,6 +14,7 @@ from app.core.config import get_settings
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging, request_id_var
 from app.db.session import engine
+from app.janitor.sweep import run_janitor
 
 logger = logging.getLogger(__name__)
 
@@ -20,13 +22,20 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
+    stop_janitor = asyncio.Event()
+    janitor = asyncio.create_task(run_janitor(stop_janitor, settings.janitor_interval_seconds))
     logger.info(
         "service_started",
         extra={"service": settings.app_name, "version": settings.app_version},
     )
-    yield
-    await engine.dispose()
-    logger.info("service_stopped", extra={"service": settings.app_name})
+    try:
+        yield
+    finally:
+        stop_janitor.set()
+        with suppress(asyncio.CancelledError):
+            await janitor
+        await engine.dispose()
+        logger.info("service_stopped", extra={"service": settings.app_name})
 
 
 async def request_context_middleware(

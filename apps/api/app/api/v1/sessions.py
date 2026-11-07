@@ -10,9 +10,12 @@ from app.schemas.session import SessionCreated, SessionDeleted, SessionState
 from app.services.session import (
     count_documents,
     create_session,
-    delete_session,
+    find_session_by_token,
     touch_session,
 )
+from app.services.session_purge import purge_session
+from app.storage import get_storage
+from app.storage.base import Storage
 
 router = APIRouter(prefix="/session", tags=["session"])
 
@@ -82,11 +85,40 @@ async def remove(
     request: Request,
     response: Response,
     db: AsyncSession = Depends(get_session),
+    storage: Storage = Depends(get_storage),
 ) -> SessionDeleted:
     """Hard delete now. Safe to call twice and safe on a missing/expired cookie."""
+    return await _purge(request, response, db, storage)
+
+
+@router.post("/end", response_model=SessionDeleted)
+async def end(
+    request: Request,
+    response: Response,
+    db: AsyncSession = Depends(get_session),
+    storage: Storage = Depends(get_storage),
+) -> SessionDeleted:
+    """`navigator.sendBeacon` target: POST, no body, no content type, no CSRF token.
+
+    SameSite=Lax means a cross-site POST arrives without the cookie and deletes nothing.
+    """
+    return await _purge(request, response, db, storage)
+
+
+async def _purge(
+    request: Request,
+    response: Response,
+    db: AsyncSession,
+    storage: Storage,
+) -> SessionDeleted:
     settings = get_settings()
     token = request.cookies.get(settings.session_cookie_name)
 
-    documents_deleted = await delete_session(db, token) if token else 0
+    documents_deleted = 0
+    row = await find_session_by_token(db, token, active_only=False) if token else None
+    if row is not None:
+        result = await purge_session(row.id, storage=storage)
+        documents_deleted = result.documents_deleted
+
     clear_session_cookie(response, settings)
     return SessionDeleted(deleted=True, documents_deleted=documents_deleted)

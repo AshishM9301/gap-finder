@@ -4,8 +4,10 @@ Writes are atomic: bytes go to a `.part` file in the same directory, are fsynced
 `os.replace()` into place. A rejected or crashed upload leaves no half-written document.
 """
 
+import asyncio
 import hashlib
 import os
+import shutil
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import AbstractContextManager
@@ -83,3 +85,9 @@ class LocalStorage:
 
     async def delete(self, relative_path: str) -> None:
         self._resolve(relative_path).unlink(missing_ok=True)
+
+    async def delete_session(self, session_id: uuid.UUID) -> None:
+        session_dir = self._resolve(f"uploads/{session_id}")
+        if not session_dir.exists():
+            return
+        await asyncio.to_thread(shutil.rmtree, session_dir)

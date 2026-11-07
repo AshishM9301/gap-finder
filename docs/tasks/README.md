@@ -26,7 +26,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 |---|---|---|---|---|---|
 | T-010 | Session lifecycle: create, extend, close, cookie | [x] | s-20261107-0830 | T-003 | [T-010](T-010-session-lifecycle.md) |
 | T-011 | Document upload → local disk (magic bytes, size cap, sha256) | [x] | s-20261107-0930 | T-003, T-010 | [T-011](T-011-document-upload.md) |
-| T-012 | Delete-on-leave: beacon, purge, janitor, audit row | [ ] | - | T-010, T-011 | [T-012](T-012-delete-on-leave.md) |
+| T-012 | Delete-on-leave: beacon, purge, janitor, audit row | [>] | s-20261107-1040 | T-010, T-011 | [T-012](T-012-delete-on-leave.md) |
 | T-013 | Web upload UI + JD paste/upload + privacy banner | [ ] | - | T-005, T-011 | [T-013](T-013-web-upload-ui.md) |
 | T-014 | OpenAPI → TypeScript types + the typed client | [ ] | - | T-003 | [T-014](T-014-openapi-to-typescript.md) |
 
