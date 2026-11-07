@@ -59,6 +59,11 @@ def configure_logging(level: str = "INFO") -> None:
         logger.handlers.clear()
         logger.propagate = True
 
+    # httpx logs every outbound request at INFO with the full URL — and our URLs carry the session
+    # id (`/internal/sessions/{id}/usage`). We do not keep session ids in the clear anywhere, so
+    # that logger is silenced. Our own request line already records the outcome.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+
     # The access line carries the client IP and user agent, which we do not keep. The request-id
     # middleware already logs a safe line without either.
     logging.getLogger("uvicorn.access").disabled = True

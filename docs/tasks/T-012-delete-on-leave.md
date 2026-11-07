@@ -1,10 +1,10 @@
 # T-012 · Delete-on-leave: beacon, purge, janitor, audit row
 
-- status: review
+- status: done
 - quest: Q1
 - depends: T-010, T-011
 - owner: s-20261107-1040
-- updated: 2026-11-07 11:05
+- updated: 2026-11-07 14:20
 - files: apps/api/app/services/session_purge.py, apps/api/app/janitor/**, apps/api/app/api/v1/sessions.py, apps/api/app/api/v1/admin.py, apps/api/app/services/usage.py, apps/api/tests/test_purge.py
 
 ## Goal
@@ -164,3 +164,61 @@ PII-free audit row survives so we can still count what happened.
 ## Manager diagnosis
 
 ## Manager review
+
+### 2026-11-07 · manager s-20261107-1420
+- verdict: **accepted** (with one manager-applied defect fix — see below)
+- checked: every `## Done when` line re-run by the manager against the running stack, the database
+  and the filesystem.
+  - `pytest -q tests/test_purge.py` → `9 passed`; the full api suite → `37 passed` (39 after the
+    manager's logging test). `ruff check .` → `All checks passed!`; `ruff format --check .` →
+    `40 files already formatted`.
+  - **The privacy promise, end to end**: upload a file → `DELETE /api/v1/session` →
+    `{"deleted":true,"documents_deleted":1}` → the session's **folder is gone from disk**, **zero
+    `documents` rows**, **zero `sessions` rows**, and **one audit row**.
+  - **The audit row is PII-free and correct.** The manager read it out of Postgres:
+    `<sha256>|1|193|0|0|0.0000` — the hash is **exactly sha256(`sessions.id`)** (`AD-010`), the
+    document count and bytes are right, the AI figures are zero (the AI endpoints do not exist
+    yet), and the row contains **no filename, no text and no session id in the clear**.
+  - **Idempotence**: a second `DELETE` returns `{"deleted":true,"documents_deleted":0}` and there
+    is **still exactly one** audit row for that session — no double count.
+  - **The beacon** `POST /api/v1/session/end` → `{"deleted":true,"documents_deleted":1}`, folder
+    gone, rows gone. With **no cookie** → `{"deleted":true,"documents_deleted":0}` and it deletes
+    nothing — the cross-site-safe no-op the contract promises (`SameSite=Lax`).
+  - **Cross-session isolation**: two independent sessions (two clients, two cookie jars) — deleting
+    A leaves **B's file on disk**, **B's row** and B's working session **intact**.
+  - **The janitor really sweeps, without a request.** The manager pushed a session's
+    `delete_after` into the past and waited for a real tick: the session was purged, its folder
+    gone, and it got an audit row. Then the manager marked a session `status='deleting'` (the
+    crash marker): **the janitor finished it** — row gone, folder gone, audit row written.
+    `GET /api/v1/admin/janitor` → `{"rows_swept":1,"failures":0,"running":true,"interval_seconds":60}`.
+  - `GET /api/v1/admin/sessions` → 200 and **no `token_hash`** in the payload.
+- notes:
+  - **Defect found by the manager and fixed (the worker could not have seen it).** The api's logs
+    contained **session ids in the clear** — not from the request path, but from **httpx's own
+    INFO log line**, which prints the full URL of the outbound call:
+    `"HTTP Request: GET http://ai:8001/internal/sessions/12ac95b4-…/usage"`. That defeats the
+    reason the audit row stores `sha256(sessions.id)` — "we do not keep session ids in the clear".
+    The manager fixed it in both services (`app/core/logging.py`:
+    `logging.getLogger("httpx").setLevel(logging.WARNING)`) and added
+    `apps/api/tests/test_logging.py` as a regression guard. Re-verified: **0 uuids** in the api's
+    logs, no httpx lines in either service.
+  - **The manager's own harness failed the first time — and the app was right.** The first run
+    reported 5 failures. Four were the harness (it counted audit rows across *all* sessions, let
+    httpx's cookie jar put both "independent" uploads in one session, and compared the janitor's
+    per-tick counter in a way that could not distinguish "swept 1" from "swept 1 again"). The
+    fifth was the real defect above. The re-run, with separate clients and the counting fixed:
+    **19 checks, 0 failures**.
+  - **The purge order is right and the marker works**: `deleting` → AI rows → api rows → **the
+    session's whole folder** (so interrupted `.part` staging files go too) → audit row → session
+    row. The audit insert checks the hash-keyed row first, so a resumed purge never double-counts.
+  - **The AI calls are properly defensive**: `POST {ai}/internal/sessions/{id}/purge` and
+    `GET {ai}/internal/sessions/{id}/usage` both return **404** today (T-023 has not built them)
+    and both are swallowed — the purge completes and the audit row carries zeroed AI figures.
+  - **The admin surface exposes no secrets**: ids, status, ages and counts only — no token hash,
+    no filename, no content.
+  - **Noted by the worker and accepted:** the counts are taken *before* the rows are deleted, so a
+    crash between the delete and the audit insert writes a **zero-count** audit row — an undercount,
+    never a leak. There is no column to stash the pre-delete totals.
+- next: **T-013** (web upload UI + the `pagehide` beacon) and **T-014** (typed client wiring).
+  **T-023** must implement the AI-side `POST /internal/sessions/{id}/purge` and
+  `GET /internal/sessions/{id}/usage` that this task calls defensively.

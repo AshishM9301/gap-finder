@@ -57,5 +57,8 @@ def configure_logging(level: str = "INFO") -> None:
         logger.handlers.clear()
         logger.propagate = True
 
+    # httpx logs every outbound request at INFO with the full URL. Keep it out of our logs.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+
     # The access line carries the client IP and user agent; we do not keep either.
     logging.getLogger("uvicorn.access").disabled = True

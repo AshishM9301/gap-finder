@@ -26,7 +26,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 |---|---|---|---|---|---|
 | T-010 | Session lifecycle: create, extend, close, cookie | [x] | s-20261107-0830 | T-003 | [T-010](T-010-session-lifecycle.md) |
 | T-011 | Document upload → local disk (magic bytes, size cap, sha256) | [x] | s-20261107-0930 | T-003, T-010 | [T-011](T-011-document-upload.md) |
-| T-012 | Delete-on-leave: beacon, purge, janitor, audit row | [>] | s-20261107-1040 | T-010, T-011 | [T-012](T-012-delete-on-leave.md) |
+| T-012 | Delete-on-leave: beacon, purge, janitor, audit row | [x] | s-20261107-1040 | T-010, T-011 | [T-012](T-012-delete-on-leave.md) |
 | T-013 | Web upload UI + JD paste/upload + privacy banner | [ ] | - | T-005, T-011 | [T-013](T-013-web-upload-ui.md) |
 | T-014 | OpenAPI → TypeScript types + the typed client | [ ] | - | T-003 | [T-014](T-014-openapi-to-typescript.md) |
 
@@ -335,6 +335,40 @@ and the ai service's purge endpoint does not exist yet (T-023) — so call it de
 "zero rows in the ai's tables" assertion is currently vacuous.
 
 **Next task: T-012** (delete-on-leave: beacon, purge, janitor, audit row) — claimable now.
+
+### 2026-11-07 · manager s-20261107-1420 — T-012 verification (delete-on-leave) — **the privacy promise**
+
+T-012 came back at `review` (worker `s-20261107-1040`). The manager re-ran every `## Done when`
+line against the running stack, the database and the filesystem. **Verdict: accepted** — with one
+manager-applied defect fix.
+
+**The privacy promise, verified end to end:** upload → `DELETE /api/v1/session` →
+`{"deleted":true,"documents_deleted":1}` → the session's **folder is gone from disk**, **zero
+`documents` rows**, **zero `sessions` rows**, **one audit row**. The audit row read out of Postgres
+is `<sha256>|1|193|0|0|0.0000` — the hash is **exactly sha256(`sessions.id`)**, and it holds **no
+filename, no text and no session id in the clear**. A second `DELETE` returns the idempotent shape
+and still leaves **exactly one** audit row.
+
+**The beacon** `POST /api/v1/session/end` deletes everything; **with no cookie it deletes nothing**
+(the cross-site-safe no-op `SameSite=Lax` buys). **Cross-session isolation**: deleting session A
+leaves B's file, B's row and B's session intact. **The janitor really sweeps without a request** —
+the manager waited for real ticks and saw both the orphan sweep and the **crash-resume** finish a
+session left in `status='deleting'`, each with its audit row and no failures.
+
+**Defect found by the manager and fixed:** the api's logs carried **session ids in the clear** —
+from **httpx's own INFO line** printing the full URL of the ai-service call
+(`…/internal/sessions/12ac95b4-…/usage`), which defeats the reason the audit row stores a hash.
+Fixed in both services (`logging.getLogger("httpx").setLevel(logging.WARNING)`) with a regression
+test (`apps/api/tests/test_logging.py`). Re-verified: **0 uuids** in the logs.
+
+**The manager's own harness failed the first run — and the app was right.** Four of the five
+failures were the harness (audit rows counted across all sessions; httpx's cookie jar putting
+both "independent" uploads in one session; a janitor counter comparison that could not tell
+"swept 1" from "swept 1 again"). The fifth was the real defect. The re-run: **19 checks, 0
+failures**.
+
+**Next tasks: T-013** (web upload UI + the beacon) and **T-014** (typed client wiring).
+**T-023** must build the AI-side purge and usage endpoints that this task calls defensively.
 
 ## Error log
 
