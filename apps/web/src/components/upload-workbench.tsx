@@ -5,22 +5,76 @@ import { useState } from "react";
 import type { DocumentMetadata } from "@/lib/api/client";
 import { buildJobRequest, type JdInput } from "@/lib/api/jobs";
 import { formatBytes, shortHash } from "@/lib/format";
+import { useSessionHeartbeat } from "@/lib/session/use-session-heartbeat";
+import { canAdvance, nextStep, previousStep, type WizardStep } from "@/lib/wizard";
 import { EndSession } from "./end-session";
 import { JdField } from "./jd-field";
 import { UploadZone } from "./upload-zone";
 
+const STEPS = [
+  { number: 1, label: "Document" },
+  { number: 2, label: "Job description" },
+  { number: 3, label: "Analyse" },
+] as const;
+
+function Stepper({ step }: Readonly<{ step: WizardStep }>) {
+  return (
+    <ol className="flex flex-wrap items-center gap-2 text-xs">
+      {STEPS.map(({ number, label }) => {
+        const active = step === number;
+        const done = step > number;
+        return (
+          <li
+            key={number}
+            aria-current={active ? "step" : undefined}
+            className={`flex items-center gap-2 rounded-full px-3 py-1 ${
+              active
+                ? "bg-(--ink) text-(--paper)"
+                : done
+                  ? "bg-(--pill) text-(--ok)"
+                  : "bg-(--pill) text-(--muted)"
+            }`}
+          >
+            <span aria-hidden className="font-mono text-[0.7rem]">
+              {done ? "✓" : number}
+            </span>
+            <span className="font-medium uppercase tracking-[0.1em]">{label}</span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
 export function UploadWorkbench() {
+  const [step, setStep] = useState<WizardStep>(1);
   const [documents, setDocuments] = useState<DocumentMetadata[]>([]);
   const [jd, setJd] = useState<JdInput | null>(null);
   const [ended, setEnded] = useState(false);
 
+  // Step 3 is the analysis view: being there counts as activity (AD-014).
+  useSessionHeartbeat({ keepAlive: step === 3 });
+
   const resume = documents.at(-1) ?? null;
+  const canGoNext = canAdvance(step, {
+    resumeReady: resume !== null,
+    jdReady: jd !== null,
+  });
   const jobRequest = buildJobRequest(resume?.id ?? null, jd);
 
   function reset() {
     setDocuments([]);
     setJd(null);
+    setStep(1);
     setEnded(false);
+  }
+
+  function addDocument(document: DocumentMetadata) {
+    setDocuments((current) =>
+      current.some((existing) => existing.id === document.id)
+        ? current.map((existing) => (existing.id === document.id ? document : existing))
+        : [...current, document],
+    );
   }
 
   if (ended) {
@@ -43,55 +97,99 @@ export function UploadWorkbench() {
 
   return (
     <div className="space-y-6">
-      <UploadZone
-        kind="resume"
-        title="1 · Your document"
-        hint="The resume or CV you want analysed"
-        uploaded={resume}
-        onUploaded={(document) =>
-          setDocuments((current) =>
-            current.some((existing) => existing.id === document.id)
-              ? current.map((existing) => (existing.id === document.id ? document : existing))
-              : [...current, document],
-          )
-        }
-      />
+      <Stepper step={step} />
 
-      {documents.length > 1 ? (
+      {step === 1 ? (
+        <div className="space-y-4">
+          <UploadZone
+            kind="resume"
+            title="1 · Your document"
+            hint="The resume or CV you want analysed"
+            uploaded={resume}
+            onUploaded={addDocument}
+          />
+
+          {documents.length > 1 ? (
+            <section className="rounded-2xl border border-(--line) bg-white/60 p-6">
+              <h2 className="text-sm font-semibold uppercase tracking-[0.15em] text-(--muted)">
+                In this session ({documents.length})
+              </h2>
+              <ul className="mt-3 space-y-1 text-sm">
+                {documents.map((document) => (
+                  <li key={document.id} className="flex flex-wrap justify-between gap-3">
+                    <span className="truncate">{document.filename}</span>
+                    <span className="text-(--muted)">
+                      {formatBytes(document.size_bytes)} · sha256 {shortHash(document.sha256)}…
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+        </div>
+      ) : null}
+
+      {step === 2 ? <JdField onJdChange={setJd} /> : null}
+
+      {step === 3 ? (
         <section className="rounded-2xl border border-(--line) bg-white/60 p-6">
           <h2 className="text-sm font-semibold uppercase tracking-[0.15em] text-(--muted)">
-            In this session ({documents.length})
+            3 · Review
           </h2>
-          <ul className="mt-3 space-y-1 text-sm">
-            {documents.map((document) => (
-              <li key={document.id} className="flex flex-wrap justify-between gap-3">
-                <span className="truncate">{document.filename}</span>
-                <span className="text-(--muted)">
-                  {formatBytes(document.size_bytes)} · sha256 {shortHash(document.sha256)}…
-                </span>
-              </li>
-            ))}
-          </ul>
-          <p className="mt-3 text-xs text-(--muted)">
-            Every document in the session is deleted together when you leave.
+          <dl className="mt-4 grid gap-2 text-sm">
+            <div className="flex flex-wrap justify-between gap-3">
+              <dt className="text-(--muted)">Document</dt>
+              <dd>{resume ? `${resume.filename} (${formatBytes(resume.size_bytes)})` : "none"}</dd>
+            </div>
+            <div className="flex flex-wrap justify-between gap-3">
+              <dt className="text-(--muted)">Job description</dt>
+              <dd>
+                {jd?.mode === "text"
+                  ? `pasted text (${jd.text.trim().length.toLocaleString()} characters)`
+                  : jd?.mode === "file"
+                    ? "uploaded file"
+                    : "none"}
+              </dd>
+            </div>
+          </dl>
+          <p className="mt-4 text-sm text-(--muted)">
+            {jobRequest
+              ? "Job request ready — analysis is not wired yet."
+              : "Add a document and a job description first."}
           </p>
         </section>
       ) : null}
 
-      <JdField onJdChange={setJd} />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        {step > 1 ? (
+          <button
+            type="button"
+            onClick={() => setStep(previousStep(step))}
+            className="rounded-full border border-(--line) px-4 py-2 text-sm font-medium"
+          >
+            Back
+          </button>
+        ) : (
+          <span />
+        )}
 
-      <section className="rounded-2xl border border-(--line) bg-white/60 p-6">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h2 className="text-sm font-semibold uppercase tracking-[0.15em] text-(--muted)">
-              3 · Analyse
-            </h2>
-            <p className="mt-1 text-sm text-(--muted)">
-              {jobRequest
-                ? "Job request ready — analysis is not wired yet."
-                : "Add a document and a job description first."}
-            </p>
-          </div>
+        {step < 3 ? (
+          <button
+            type="button"
+            disabled={!canGoNext}
+            onClick={() => setStep(nextStep(step))}
+            title={
+              canGoNext
+                ? undefined
+                : step === 1
+                  ? "Upload a document to continue."
+                  : "Add a job description to continue."
+            }
+            className="rounded-full bg-(--ink) px-4 py-2 text-sm font-medium text-(--paper) disabled:opacity-40"
+          >
+            Next
+          </button>
+        ) : (
           <button
             type="button"
             disabled
@@ -100,14 +198,14 @@ export function UploadWorkbench() {
           >
             Analyse (coming soon)
           </button>
-        </div>
-        {jobRequest ? (
-          <p className="mt-3 text-xs text-(--muted)">
-            Request shape: resume document +{" "}
-            {jd?.mode === "text" ? "pasted job description" : "uploaded job description file"}.
-          </p>
-        ) : null}
-      </section>
+        )}
+      </div>
+
+      {!canGoNext && step < 3 ? (
+        <p className="text-xs text-(--muted)">
+          {step === 1 ? "Upload a document to continue." : "Add a job description to continue."}
+        </p>
+      ) : null}
 
       <div className="flex flex-wrap items-center justify-between gap-4 border-t border-(--line) pt-6">
         <p className="text-sm text-(--muted)">
