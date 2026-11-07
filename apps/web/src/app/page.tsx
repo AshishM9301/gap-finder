@@ -1,4 +1,5 @@
-import { ApiStatus } from "@/components/api-status";
+import Link from "next/link";
+
 import { UploadWorkbench } from "@/components/upload-workbench";
 
 const docsUrl = `${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000"}/docs`;
@@ -19,18 +20,24 @@ export default function Home() {
 
       <UploadWorkbench />
 
-      <ApiStatus />
-
       <footer className="flex flex-wrap items-center justify-between gap-4 border-t border-(--line) pt-6 text-sm text-(--muted)">
         <span>Analysis, progress and the report arrive in the next milestones.</span>
-        <a
-          className="underline decoration-(--line) underline-offset-4 hover:text-(--ink)"
-          href={docsUrl}
-          target="_blank"
-          rel="noreferrer"
-        >
-          API docs
-        </a>
+        <span className="flex flex-wrap items-center gap-4">
+          <Link
+            className="underline decoration-(--line) underline-offset-4 hover:text-(--ink)"
+            href="/status"
+          >
+            Status
+          </Link>
+          <a
+            className="underline decoration-(--line) underline-offset-4 hover:text-(--ink)"
+            href={docsUrl}
+            target="_blank"
+            rel="noreferrer"
+          >
+            API docs
+          </a>
+        </span>
       </footer>
     </main>
   );

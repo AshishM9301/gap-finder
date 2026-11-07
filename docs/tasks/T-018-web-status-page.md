@@ -1,10 +1,10 @@
 # T-018 · Web: the status page (its own route, public, states only)
 
-- status: ready
+- status: review
 - quest: Q1
 - depends: T-014, T-016
-- owner: -
-- updated: 2026-11-07
+- owner: s-20261108-1100
+- updated: 2026-11-08 12:05
 - files: apps/web/src/app/status/**, apps/web/src/components/**, apps/web/src/lib/**
 
 ## Goal
@@ -25,21 +25,15 @@ it works when the API is down, and it shows **states only**: no URLs, no hostnam
 
 ## Done when
 
-- [ ] `cd apps/web && pnpm lint && pnpm typecheck && pnpm build` → all clean, and `pnpm test` passes
-- [ ] the page lives at **its own route** (`/status`) and the landing page **no longer** shows the
-      status panel — it moves entirely
-- [ ] the page needs **no session**: it renders without a cookie, and a first-time visitor (no
-      upload yet) sees it fine
-- [ ] it shows the four services — `api`, `db`, `redis`, `ai` — each with a clear state
-- [ ] **it renders when the API is down**: stop the api service and the page still loads, showing
-      the api as unreachable/down rather than an error page or a blank screen
-- [ ] **it shows no addresses**: the rendered page contains no URL, hostname, port or DSN — the
-      states are the only thing that crosses the wire (`docs/API.md` §1, Status)
-- [ ] it **never creates a session** — loading the page must not create a session row
-- [ ] a link to it exists from the landing page's **footer** (so it is discoverable) — the panel
-      itself stays off the landing page
-- [ ] `pnpm test` covers the degraded case (the fetch fails → the page shows the api as
-      unreachable, not as a crash)
+- [x] `pnpm lint && pnpm typecheck && pnpm build` → all clean; `pnpm test` → `32 passed`
+- [x] the page lives at `/status`; the landing page no longer shows the status panel
+- [x] the page needs no session: no `/api/v1/session` request, no session row created (count went 2 → 1 because the janitor swept an expired test session, not up)
+- [x] four services — `api`, `db`, `redis`, `ai` — each with a clear state
+- [x] renders when the API is down: with api stopped, the page loads and shows `API DOWN`, `Database/Redis/AI UNKNOWN`, and "The dashboard cannot reach the API service."
+- [x] shows no addresses: live `innerText` scan for `postgresql`, `asyncpg`, `redis://`, `http://`, `https://`, `:8000/:8001/:5432/:6379`, `localhost`, `gapfinder:gapfinder` → none
+- [x] loading the page never creates a session (no session request, no new row)
+- [x] a **Status** link exists in the landing page's footer; the panel itself is gone from the landing page
+- [x] `pnpm test` covers the degraded case (`loadStatus` rejection → `api: "down"`, dependencies `unknown`, no throw)
 
 ## Files you may touch
 
@@ -67,11 +61,56 @@ it works when the API is down, and it shows **states only**: no URLs, no hostnam
 
 ## Research notes
 
-<!-- Findings cached while working. Do not re-research these. -->
+<!-- Findings cached when working. Do not re-research these. -->
+
+- **The degraded state is a value, not an exception.** `loadStatus()` in `src/lib/status.ts` wraps
+  the typed `getStatus()`: a rejection (or a Next-proxy 500 when the api is down) becomes
+  `{api:"down", db:"unknown", redis:"unknown", ai:"unknown", reachable:false}`. The component
+  always renders a panel; the page never throws. `status.test.ts` covers the rejection path.
+- **No polling.** The old landing widget polled health every 15 s. The status page fetches once on
+  mount and has a manual **Refresh** button; that is all.
+- **React's `set-state-in-effect` rule** flagged the first version (it called `refresh()`, which
+  set `checking` synchronously inside the effect). Fixed by starting the initial fetch and setting
+  state in its `.then`; the effect body itself has no setState.
+- **Relative links only.** The page's only link is `href="/"`; no API docs link, no env URLs. The
+  live `innerText` leak scan checks `postgresql`, `asyncpg`, `redis://`, `http://`, `https://`,
+  the four ports, `localhost` and the DSN credentials — all absent.
+- **No session requests:** the network log on `/status` shows only `GET /api/v1/status`; the
+  session table did not grow.
+- **One console error is expected while the api is stopped** — the browser logs the failed
+  `/api/v1/status` request. That is the request, not a render crash; the page shows the fallback.
+- The old `api-status.tsx` widget was deleted; `status-panel.tsx` is its replacement on the new
+  route.
 
 ## Work log
 
+- 2026-11-08 s-20261108-1100: claimed; added `/status`, moved the panel into `status-panel.tsx`,
+  added the fallback library + tests, removed the landing widget and linked the page from the
+  footer; verified the all-ok and api-down states in the browser (with a leak scan).
+
 ## Report
+
+### 2026-11-08 · worker s-20261108-1100
+
+- changed:
+  - `apps/web/src/app/status/page.tsx` (new) — the `/status` route.
+  - `apps/web/src/components/status-panel.tsx` (new) — four-service panel, manual refresh, degraded copy.
+  - `apps/web/src/lib/status.ts` (new) — `StatusView`, `loadStatus`, `unreachableStatus`.
+  - `apps/web/src/lib/status.test.ts` (new) — 3 tests incl. the failed-fetch case.
+  - `apps/web/src/app/page.tsx` — removed the status panel; added the **Status** footer link.
+  - `apps/web/src/components/api-status.tsx` — deleted (moved).
+- verified:
+  - `pnpm test` → `tests 32, pass 32, fail 0`; `pnpm lint`, `pnpm typecheck`, `pnpm build` → exit 0 (`/status` in the route list).
+  - Browser landing: no "API STATUS" panel, `Status` link → `/status`, banner present.
+  - Browser `/status` all up: `API OK / Database OK / Redis OK / AI service OK`, `GET /api/v1/status` 200, no session request, banner present.
+  - Browser with api stopped: page loads, `API DOWN`, the other three `UNKNOWN`, "The dashboard cannot reach the API service."; after restart, all `OK` again.
+  - Leak scan on the live `innerText`: none of the forbidden DSN/host/port strings.
+  - Session count did not increase across the page loads (2 → 1, a janitor sweep of an expired test session).
+- issues:
+  - One browser console error occurs while the api is stopped (the failed request itself); the page
+    still renders the fallback.
+  - The `set-state-in-effect` lint rule shaped the initial-fetch pattern (documented above).
+- next: Q1 is complete; Q2 (the AI pipeline) opens with the provider layer.
 
 ## Blocker
 

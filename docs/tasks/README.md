@@ -32,7 +32,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 | T-015 | API: the session lifetime model (idle timeout + hard ceiling) | [x] | s-20261107-1415 | T-010, T-012 | [T-015](T-015-api-session-lifetime.md) |
 | T-016 | API: the status endpoint (states only, never addresses) | [x] | s-20261107-1415 | T-004 | [T-016](T-016-api-status-endpoint.md) |
 | T-017 | Web: the wizard (upload → Next → JD → Next → Analyse) + the heartbeat | [x] | s-20261108-0900 | T-013, T-014, T-015 | [T-017](T-017-web-wizard-and-heartbeat.md) |
-| T-018 | Web: the status page (its own route, public) | [ ] | - | T-014, T-016 | [T-018](T-018-web-status-page.md) |
+| T-018 | Web: the status page (its own route, public) | [>] | s-20261108-1100 | T-014, T-016 | [T-018](T-018-web-status-page.md) |
 
 ## Q2 · AI pipeline — *goal: a document is analysed end to end; every model call is visible*
 
