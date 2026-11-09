@@ -15,6 +15,12 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+# `docker compose` writes its progress (image builds, container starts) to **stderr**, and with
+# ErrorActionPreference = 'Stop' PowerShell turns that into a terminating error — so the script
+# died on a perfectly normal build. Native commands are therefore run with the error preference
+# relaxed, and the real check is the exit code.
+$ErrorActionPreference = 'Continue'
+
 $Root = Split-Path -Parent $PSScriptRoot
 Set-Location $Root
 
@@ -37,7 +43,7 @@ if ($LASTEXITCODE -ne 0) {
     exit 1
 }
 
-$services = @('postgres', 'redis', 'api', 'ai', 'web')
+$services = @('postgres', 'redis', 'api', 'ai', 'worker', 'web')
 $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
 
 Write-Host ''
@@ -59,7 +65,9 @@ while ((Get-Date) -lt $deadline) {
 
     $pending = @($services | Where-Object {
             $state = $states[$_]
-            $ok = ($state -eq 'healthy') -or ($_ -eq 'web' -and $state -eq 'running')
+            # `web` and `worker` have no healthcheck in the compose contract - "running" is
+            # the correct ready state for them.
+            $ok = ($state -eq 'healthy') -or ($_ -in @('web', 'worker') -and $state -eq 'running')
             -not $ok
         })
 

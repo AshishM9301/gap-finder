@@ -745,6 +745,14 @@ the schema agree.
 **Next: T-024/T-025** (the two chains) and **T-027** (the spike); **T-026** replaces the
 placeholder handler, **T-029** proxies the stream to the browser.
 
+**One more manager fix, found while restarting the stack:** `scripts/dev.ps1` — the documented way
+to start everything — **died on a normal build**. `docker compose` writes its progress to *stderr*,
+and the script ran with `$ErrorActionPreference = 'Stop'`, so PowerShell turned ordinary build
+output into a terminating error. The script now relaxes the preference around the native commands
+and checks the exit code instead, and it waits for the new **worker** service as well. Verified:
+`./scripts/dev.ps1` → all six services up, `stack is up:`, exit 0 — and a job posted to the API was
+picked up and finished in 0.30 s with the gap-free events `1 starting`, `2 placeholder`, `3 done`.
+
 ## Error log
 
 One row per failure that went through the escalation loop (`AGENTS.md` §12). The manager owns this
