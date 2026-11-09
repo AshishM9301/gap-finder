@@ -28,6 +28,11 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+      # After a machine restart Postgres replays its WAL and fsyncs the data
+      # directory, which can take well over a minute. Without this window the
+      # healthcheck gives up first and `depends_on: service_healthy` refuses to
+      # start the api/ai/web on a stack that is actually fine.
+      start_period: 120s
 
   redis:
     image: redis:7-alpine
@@ -77,6 +82,11 @@ services:
     environment:
       DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://gapfinder:gapfinder@postgres:5432/gapfinder}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      # LangSmith could ship every prompt to a cloud. Nothing may leave this
+      # machine (docs/PLAN.md section 8), so tracing is pinned off here and not
+      # left to the .env.
+      LANGCHAIN_TRACING_V2: "false"
+      LANGSMITH_TRACING: "false"
     ports:
       - "8001:8001"
     volumes:

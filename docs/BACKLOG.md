@@ -34,6 +34,10 @@ Raw ideas. **The manager** owns this file. A one-liner here is not a task — a 
 
 ## Privacy
 
+- [ ] **LangSmith is installed** — it comes with `langchain` and can ship every prompt and model
+      call to a cloud service. It is inactive by default, and the compose file now pins
+      `LANGCHAIN_TRACING_V2=false` / `LANGSMITH_TRACING=false` for the ai service. Keep it that way:
+      nothing may leave this machine (found during T-020, 2026-11-08).
 - [ ] **Phone numbers are not redacted** — LangChain's PII detectors cover the email, the IP, the
       credit card, the MAC address and the URL, but not the phone number. Add a custom detector
       before a phone number can reach a provider (found during T-020, 2026-11-08).

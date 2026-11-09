@@ -166,6 +166,7 @@ does not outlive the session.
 
 | Symptom | Cause | Fix |
 |---|---|---|
+| `dependency failed to start: container gap-finder-postgres-1 is unhealthy` right after a machine restart | Postgres replays its WAL and fsyncs the data directory on an unclean shutdown — it can take **over a minute** | it is **not** a broken volume: wait for `docker compose logs postgres` to say *"database system is ready to accept connections"*, then `docker compose up -d` again. The healthcheck now has a 120 s `start_period` so this does not bite again |
 | `docker compose` fails with `failed to connect to the docker API at npipe:////./pipe/dockerDesktopLinuxEngine` | **the Docker Desktop engine is not running** | start it: `Start-Process "$env:LOCALAPPDATA\Programs\DockerDesktop\Docker Desktop.exe"`, then wait for `docker info` to succeed (it can take a minute). It is a per-user install, not a Windows service |
 | `docker compose up` fails on `api`/`ai`/`web` | the images do not exist yet | expected until T-002/T-003/T-004 land |
 | `relation "vector" does not exist` | the extension was not created | `CREATE EXTENSION IF NOT EXISTS vector;` in the database |
