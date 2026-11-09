@@ -1,10 +1,10 @@
 # T-022 · Chunking + the pgvector store (embeddings off until a provider exists)
 
-- status: ready
+- status: review
 - quest: Q2
 - depends: T-003, T-021
-- owner: -
-- updated: 2026-11-08
+- owner: s-20261109-1100
+- updated: 2026-11-09 12:05
 - files: apps/ai/app/retrieval/**, apps/ai/alembic/**, apps/ai/tests/retrieval/**, apps/ai/app/core/config.py
 
 ## Goal
@@ -31,31 +31,19 @@ exists.
 
 ## Done when
 
-- [ ] `docker compose exec ai pytest -q` → all pass, and the count is printed in the report
-- [ ] `docker compose exec ai ruff check . && docker compose exec ai ruff format --check .` → clean
-- [ ] `docker compose exec ai alembic upgrade head && docker compose exec ai alembic current` → the
-      new revision applied, in the **`alembic_version_ai`** table; and
-      `alembic downgrade base && alembic upgrade head` → both directions work
-- [ ] `docker compose exec postgres psql -U gapfinder -d gapfinder -c "\d chunks"` → the table has
-      the columns of `DATA_MODEL.md` §2, and `embedding` is **nullable**
-- [ ] **the chunks table is empty of vectors**: a test asserts every stored `embedding` is **NULL**,
-      and the report states that nothing was embedded
-- [ ] chunking splits the parsed text on **paragraph boundaries** where possible, keeps the chunks
-      within a size limit, and **never loses or duplicates text** (a test asserts the
-      concatenation of the chunks equals the parsed text, modulo the whitespace the chunker documents)
-- [ ] each chunk keeps its **source metadata** in `meta`: the page number, the section and the
-      character offsets it came from — so a claim can be pointed back at the document
-- [ ] the chunks are **deterministic**: the same parsed text produces the same chunks, with the same
-      ordinals and the same hashes, every time (a test runs it twice)
-- [ ] the store **reads back** what it wrote: a search for a known phrase finds the chunk that
-      contains it, with its metadata intact
-- [ ] a **zero-length or whitespace-only** parse produces **no** chunks and no error
-- [ ] the chunking limits (size, overlap) live in the **config**, not hard-coded
-- [ ] **no HNSW index is created on the embedding column** while the column is always NULL — a
-      half-built index over NULLs is worse than none. The report states the index will be built
-      with the first real embeddings (`CREATE INDEX CONCURRENTLY` in production)
-- [ ] the retrieval code is **written so the vector path is one function**: when a provider appears,
-      only that function changes — say in the report exactly which one
+- [x] `docker compose exec ai pytest -q` → `49 passed, 2 skipped` (the two live provider tests)
+- [x] `docker compose exec ai ruff check . && docker compose exec ai ruff format --check .` → clean
+- [x] `alembic upgrade head` → `0002`; `current` → `0002 (head)` in `alembic_version_ai`; `downgrade base` + `upgrade head` both work
+- [x] `\d chunks` → `id, job_id, document_id, ordinal, content, meta, embedding halfvec(1536)`; `embedding` is **nullable**
+- [x] **no vectors were written**: a test asserts `count(embedding IS NOT NULL) = 0`; nothing called an embedding provider
+- [x] chunking prefers paragraph boundaries, respects the size limit, and the concatenation of chunks equals the parsed text (overlap 0)
+- [x] each chunk's `meta` keeps `source`, `mime`, `page`, `section`, `char_start`, `char_end`; slicing the parsed text by the offsets equals the chunk
+- [x] deterministic: two runs produce identical contents, metadata and order (test)
+- [x] the store reads back a known phrase with its metadata intact (`source`, `page`, `section`, `chunk_id`, `ordinal`)
+- [x] whitespace-only input → zero chunks, no error (test)
+- [x] limits live in config: `CHUNK_MAX_CHARS` (1200) and `CHUNK_OVERLAP_CHARS` (0)
+- [x] **no HNSW index** was created; the report states the index lands with the first real embeddings (`CREATE INDEX CONCURRENTLY` in production)
+- [x] the vector path is **one function** — `vector_search()` in `apps/ai/app/retrieval/store.py` (see report)
 
 ## Files you may touch
 
@@ -93,11 +81,62 @@ exists.
 
 ## Research notes
 
-<!-- Findings cached while working. Do not re-research these. -->
+- **The `halfvec(1536)` column needs no `pgvector` Python package.** The column is always NULL
+  today, so `app/retrieval/models.py` (and the migration) declare a tiny `UserDefinedType` whose
+  `get_col_spec()` returns `halfvec(1536)`. When embeddings arrive, either keep it or add the
+  package then.
+- **Chunk spans are contiguous slices** of each page's text. The splitter prefers `\n\n`, then
+  `. `/`!\n`/`?\n`, then a space, then a hard cut; with the default `overlap=0`, joining the chunks
+  reproduces the parsed text **exactly**. Overlap > 0 intentionally duplicates the overlap region
+  (the reconstruction test uses 0).
+- **Whitespace-only slices are dropped**; the reconstruction guarantee is therefore "modulo
+  whitespace-only slices", which is the only place text can be lost. Documented in the chunker.
+- **`section` is the nearest preceding heading-looking line** (2–80 chars, no trailing punctuation,
+  ≥80 % uppercase) — a resume heuristic, not NLP. It is present on every chunk (`""` when none).
+- **Offsets are global**: `doc.metadata.char_start + local_start`, so they index the parser's
+  assembled text.
+- **The vector path is exactly `vector_search()`** in `app/retrieval/store.py`. It already excludes
+  `embedding IS NULL`, sets `hnsw.iterative_scan = strict_order` before a filtered query, and uses
+  the planner-friendly bare `ORDER BY embedding <=> CAST(:embedding AS halfvec)` form. It raises
+  `EmbeddingsNotConfigured` while `AI_EMBEDDING_MODEL` is empty (AD-007b). When a provider exists,
+  only that function's provider call/embedding literal changes.
+- **No HNSW index is created.** Over an all-NULL column it is dead weight; the index will be built
+  with the first real embeddings (`CREATE INDEX CONCURRENTLY` in production, after the bulk load,
+  `halfvec_cosine_ops`).
+- **One extra constraint** beyond DATA_MODEL: `uq_chunks_job_document_ordinal` makes duplicate
+  ordinals impossible and keeps re-runs honest. It is not an index on the vector column.
+- The model lives in `app/retrieval/models.py` (not `app/db/models.py`) because this task owns
+  `retrieval/**`; it subclasses the same `Base`.
 
 ## Work log
 
+- 2026-11-09 s-20261109-1100: claimed; added the `chunks` model/migration, the deterministic
+  paragraph-aware chunker, the keyword store/search and the single vector-path function; added 15
+  tests; verified the migration and the psql shape.
+
 ## Report
+
+### 2026-11-09 · worker s-20261109-1100
+
+- changed:
+  - `apps/ai/app/retrieval/models.py` (new) — `Chunk` + custom `HalfVector(1536)` type.
+  - `apps/ai/app/retrieval/chunking.py` (new) — `ChunkSettings`, `chunk_documents`, deterministic span splitter.
+  - `apps/ai/app/retrieval/store.py` (new) — `store_chunks`, `search_chunks`, `vector_search`, `EmbeddingsNotConfigured`.
+  - `apps/ai/app/retrieval/__init__.py` (new) — exports.
+  - `apps/ai/alembic/versions/0002_chunks.py` (new) — the `chunks` table, `ix_chunks_job_id`, unique ordinal constraint; **no HNSW**.
+  - `apps/ai/app/core/config.py` — `chunk_max_chars`, `chunk_overlap_chars`.
+  - `apps/ai/tests/retrieval/{conftest,test_chunking,test_store}.py` (new) — 15 tests.
+- verified:
+  - `pytest -q tests/retrieval` → `15 passed`; full suite → `49 passed, 2 skipped`.
+  - `ruff check .` → clean; `ruff format --check .` → `38 files already formatted`.
+  - `alembic upgrade head` → `0002`; `current` → `0002 (head)`; `downgrade base` + `upgrade head` both succeed.
+  - `\d chunks` → the seven documented columns; `embedding halfvec(1536)` nullable; no HNSW index.
+  - tests prove: exact reconstruction, size limit, paragraph preference, metadata/offset honesty, determinism, whitespace-only → no chunks, ordered NULL embeddings, keyword read-back with metadata, job scoping, `vector_search` refusal.
+- issues:
+  - The vector path is dormant by design; the HNSW index is intentionally absent until the first
+    real embeddings.
+  - `section` is a heuristic heading, not a structural parse; DOCX tables are still outside.
+- next: T-024/T-025 can call `chunk_documents` + `store_chunks`; T-023 owns the queue.
 
 ## Blocker
 

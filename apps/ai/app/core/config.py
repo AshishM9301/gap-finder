@@ -63,6 +63,10 @@ class Settings(BaseSettings):
     parser_ocr_dpi: int = 200
     parser_ocr_language: str = "eng"
 
+    # retrieval chunking (T-022)
+    chunk_max_chars: int = 1200
+    chunk_overlap_chars: int = 0
+
     dependency_timeout_seconds: float = 2.5
 
     @property
