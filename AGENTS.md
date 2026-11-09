@@ -347,6 +347,10 @@ gap-finder/
   with a **local Tesseract OCR** fallback for image-only PDFs and the quality flags
   (`has_text_layer`, `ocr_used`, `is_empty`, …). The parser refuses a file whose bytes contradict
   the claimed type.
+- **The chunker and the store work** (T-022): deterministic, paragraph-aware chunks whose
+  concatenation reproduces the parsed text exactly, with **global** offsets; the chunks live in
+  `chunks` with a **NULL** `halfvec(1536)` and **no HNSW index** — the vector path is one dormant
+  function that refuses while embeddings are off (`AD-007b`).
 - **The web app is real** (T-005, T-013): App Router + Tailwind v4 + TanStack Query, a typed client
   in `src/lib/api/client.ts` (**the only** file allowed to call `fetch` — the ESLint rule enforces
   it), types generated from the live OpenAPI spec, and a Next rewrite proxy so the browser calls the
@@ -367,7 +371,7 @@ gap-finder/
   a URL, a DSN, a hostname or a port.
 - **Q0 and Q1 are complete** (2026-11-08). The next quest is **Q2 · AI pipeline**
   (`docs/quests/Q2-ai-pipeline.md`) — its task files exist (T-020 … T-029). **T-020** (the provider
-  layer) and **T-021** (the parsers) are done. **T-022** (the chunker), **T-023** (the queue and
+  layer), **T-021** (the parsers) and **T-022** (the chunker) are done. **T-023** (the queue and
   the worker), **T-024/T-025** (the two chains) and **T-027** (the MiniMax spike) are claimable now.
   **Do not start a planned task without a file.**
 - **Q0 and Q1 have task briefs** (`docs/tasks/T-001…`, `T-002…` … `T-018…`). Q2–Q4 are planned in the

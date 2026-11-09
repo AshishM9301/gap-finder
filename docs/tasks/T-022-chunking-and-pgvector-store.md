@@ -1,10 +1,10 @@
 # T-022 · Chunking + the pgvector store (embeddings off until a provider exists)
 
-- status: review
+- status: done
 - quest: Q2
 - depends: T-003, T-021
 - owner: s-20261109-1100
-- updated: 2026-11-09 12:05
+- updated: 2026-11-10 00:20
 - files: apps/ai/app/retrieval/**, apps/ai/alembic/**, apps/ai/tests/retrieval/**, apps/ai/app/core/config.py
 
 ## Goal
@@ -143,3 +143,45 @@ exists.
 ## Manager diagnosis
 
 ## Manager review
+
+### 2026-11-10 · manager s-20261110-0020
+- verdict: **accepted**
+- checked: the worker's suite **plus an independent probe** the manager wrote and ran inside the ai
+  container (**22 checks, 0 failures**).
+  - `pytest -q tests/retrieval` → `15 passed`; the full ai suite → `49 passed, 2 skipped`. `ruff check
+    .` → `All checks passed!`; `ruff format --check .` → `38 files already formatted`.
+  - `alembic current` → `0002 (head)`, in the **`alembic_version_ai`** table (`AD-012`).
+  - `\d chunks` → **exactly the seven documented columns**, `embedding halfvec(1536)` **nullable**, and
+    the indexes are `chunks_pkey`, `ix_chunks_job_id` and the unique
+    `uq_chunks_job_document_ordinal` — **no HNSW index**, exactly as the brief required.
+  - **The reconstruction is exact**: joining the chunk contents reproduces each page's text
+    character for character (73/73 and 41/41) — no text lost, none duplicated.
+  - **The offsets are global and honest**: `parsed_text[char_start:char_end] == page_content` for
+    **every** chunk, and the offsets index the *parser's* assembled text (the manager checked the
+    slice equality against `ParseResult.text`, not against the chunk list).
+  - **Determinism**: the same input gives the same chunks, with the same offsets.
+  - **Every stored embedding is NULL** ✓ and the ordinals are `0..n-1` ✓.
+  - **The keyword search** finds a phrase that is really in the document, the hit carries its
+    metadata (`page`, `ordinal`, `chunk_id`, the offsets…), a phrase that is **not** in the document
+    finds nothing, and **another job's chunks are not visible** (the search is job-scoped).
+  - **`vector_search` refuses** with `EmbeddingsNotConfigured` while the provider is absent — and it
+    already carries the pgvector rules for the day it is not: `SET LOCAL hnsw.iterative_scan =
+    strict_order`, `embedding IS NOT NULL`, and the planner-friendly bare
+    `ORDER BY embedding <=> CAST(:embedding AS halfvec)`.
+- notes:
+  - **The section heuristic is a heuristic, and it behaves.** The manager checked it at three chunk
+    sizes: the first chunk of a page has `section=""` (nothing precedes it) and the next chunk picks
+    up `EXPERIENCE` / `SKILLS` — a resume heuristic, not a structural parse, exactly as documented.
+  - **`halfvec(1536)` needs no `pgvector` Python package** — the column is declared with a tiny
+    `UserDefinedType` that renders `halfvec(1536)`. The column is always NULL today, so the package
+    would be dead weight; the worker left the door open for when a provider exists.
+  - **One trap worth recording (the manager's note):** the dimension is **fixed by the migration**
+    at 1536, and `AI_EMBEDDING_DIM` in `.env.example` also says 1536. They agree today, but a
+    **committed migration is frozen** — changing the env var alone would make the code and the
+    column disagree. Changing the dimension needs a **new** revision. Filed in the backlog.
+  - **The one-row-per-chunk unique constraint** (`uq_chunks_job_document_ordinal`) is beyond
+    `DATA_MODEL.md` — a good addition: duplicate ordinals are impossible and a re-run is honest.
+  - **Noted, not a defect:** whitespace-only slices are dropped, so the reconstruction guarantee is
+    "exactly, modulo whitespace-only slices" — the worker says so in the chunker's docstring.
+- next: **T-024/T-025** (the two chains) can call `chunk_documents()` + `store_chunks()`. **T-023**
+  (the queue and the worker) owns the job loop that will call them.

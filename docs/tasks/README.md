@@ -40,7 +40,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 |---|---|---|---|---|---|
 | T-020 | Provider layer: MiniMax + DeepSeek, usage logging, budgets | [x] | s-20261108-1300 | T-004, T-001 | [T-020](T-020-provider-layer-and-usage-logging.md) |
 | T-021 | Parsers: PDF (PyMuPDF), DOCX, TXT + OCR fallback + quality flags | [x] | s-20261109-0900 | T-004 | [T-021](T-021-parsers-pdf-docx-txt-ocr.md) |
-| T-022 | Chunking + embeddings + the pgvector store (off until a provider exists) | [>] | s-20261109-1100 | T-003, T-021 | [T-022](T-022-chunking-and-pgvector-store.md) |
+| T-022 | Chunking + embeddings + the pgvector store (off until a provider exists) | [x] | s-20261109-1100 | T-003, T-021 | [T-022](T-022-chunking-and-pgvector-store.md) |
 | T-023 | Queue + worker + job_events + Redis pub/sub + SSE | [ ] | - | T-003, T-004 | [T-023](T-023-queue-worker-and-events.md) |
 | T-024 | Chain: extract the candidate profile (structured output) | [ ] | - | T-020, T-021 | [T-024](T-024-extract-the-candidate-profile.md) |
 | T-025 | Chain: extract the JD requirements (structured output) | [ ] | - | T-020, T-021 | [T-025](T-025-extract-the-jd-requirements.md) |
@@ -682,7 +682,34 @@ and a regression test. The probe now raises *"The document is not a PDF."*
 **Also noted:** DOCX **tables** are not included (paragraphs only) — the worker's own note; it only
 matters for table-formatted resumes.
 
-**Now unblocked:** T-022 (the chunker), and T-024/T-025 (the chains).
+**Now unblocked:** T-022 (the chunker), and T-024/T-025 (the two chains).
+
+### 2026-11-10 · manager s-20261110-0020 — T-022 verification (the chunker + the store)
+
+T-022 came back at `review` (worker `s-20261109-1100`). **Verdict: accepted.**
+
+`pytest tests/retrieval` → 15 passed (full ai suite 49 passed, 2 skipped) · ruff clean · `alembic
+current` → `0002 (head)` in the **`alembic_version_ai`** table · `\d chunks` → **exactly the seven
+documented columns**, `embedding halfvec(1536)` **nullable**, and **no HNSW index** — exactly as
+the brief required (an index over an all-NULL column would be dead weight and a false promise).
+
+**The manager wrote an independent probe** (22 checks, 0 failures): joining the chunk contents
+reproduces each page's text **character for character** (73/73, 41/41 — no text lost, none
+duplicated) · **`parsed_text[char_start:char_end] == page_content` for every chunk** (the offsets
+index the *parser's* assembled text, checked against `ParseResult.text` and not against the chunk
+list) · deterministic · **every stored embedding is NULL** · the ordinals are `0..n-1` · the keyword
+search finds a phrase that really is in the document, carries its metadata, finds **nothing** for a
+phrase that is not, and **another job's chunks are invisible** · `vector_search` refuses with
+`EmbeddingsNotConfigured` — while already carrying the pgvector rules for the day it is not
+(`hnsw.iterative_scan = strict_order`, `embedding IS NOT NULL`, the planner-friendly bare
+`ORDER BY embedding <=> CAST(...)`).
+
+**One trap recorded:** the embedding dimension is **frozen at 1536** by the migration, and
+`AI_EMBEDDING_DIM` says 1536 too — they agree today, but changing the env var alone would make the
+code and the column disagree; a new dimension needs a new revision. Filed in the backlog.
+
+**Now unblocked:** T-023 (the queue and the worker), T-024/T-025 (the chains) and T-027 (the
+MiniMax spike).
 **T-023** must build the AI-side purge and usage endpoints that this task calls defensively.
 
 ## Error log

@@ -27,6 +27,10 @@ Raw ideas. **The manager** owns this file. A one-liner here is not a task — a 
 ## AI quality
 
 - [ ] Embeddings — pick a provider (no MiniMax/DeepSeek embeddings available on our APIs)
+- [ ] **The embedding dimension is frozen at 1536** by the `chunks` migration, and
+      `AI_EMBEDDING_DIM` says 1536 too. They agree today, but a **committed migration is frozen** —
+      changing the env var alone would make the code and the column disagree. A new dimension needs
+      a **new revision** (found during T-022, 2026-11-09).
 - [ ] Live course / certification search (needs a search API key) — T-044
 - [ ] A second judge model to cross-check the critic
 - [ ] Prompt A/B testing harness over the golden set
