@@ -56,6 +56,13 @@ class Settings(BaseSettings):
     ai_worker_input_cost_per_mtok: float = 0
     ai_worker_output_cost_per_mtok: float = 0
 
+    # parser bounds (T-021)
+    parser_max_bytes: int = 20 * 1024 * 1024
+    parser_max_pages: int = 100
+    parser_ocr_max_pages: int = 20
+    parser_ocr_dpi: int = 200
+    parser_ocr_language: str = "eng"
+
     dependency_timeout_seconds: float = 2.5
 
     @property

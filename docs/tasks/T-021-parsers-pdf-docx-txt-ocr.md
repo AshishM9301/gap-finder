@@ -1,10 +1,10 @@
 # T-021 · Parsers: PDF, DOCX, TXT + an OCR fallback + quality flags
 
-- status: ready
+- status: review
 - quest: Q2
 - depends: T-004
-- owner: -
-- updated: 2026-11-08
+- owner: s-20261109-0900
+- updated: 2026-11-09 10:15
 - files: apps/ai/app/parsers/**, apps/ai/tests/parsers/**, apps/ai/Dockerfile
 
 ## Goal
@@ -38,36 +38,23 @@ matters most, a **scanned PDF** where there is no text layer at all and OCR is t
 
 ## Done when
 
-- [ ] `docker compose exec ai pytest -q` → all pass, and the count is printed in the report
-- [ ] `docker compose exec ai ruff check . && docker compose exec ai ruff format --check .` → clean
-- [ ] a **PDF** parses to text with a page count and a character count; the text of a real,
-      text-bearing PDF comes back with its words in order
-- [ ] the parser returns **LangChain `Document` objects** (`langchain_core.documents.Document`) — the
-      text in `page_content`, and the source, the page and the character offsets in `metadata`; a
-      test asserts the type and the metadata keys
-- [ ] the parser implements the **`BaseLoader` shape** — `load()` returns the `list[Document]`; a
-      test calls it directly
-- [ ] a **DOCX** parses to its paragraphs
-- [ ] a **TXT/MD** parses to its text
-- [ ] the parser **dispatches on the sniffed `mime`** from the `documents` row — not on the file
-      extension, and not on the client's filename
-- [ ] an **unknown type** is refused with a clear error (no exception traceback as the message)
-- [ ] a **scanned PDF** (an image-only page, no text layer) is detected — the parser says so in its
-      quality flags instead of returning an empty string as if it were a normal document
-- [ ] the **OCR fallback** runs for a scanned PDF and produces text; a test proves it with a
-      **fixture** that has no text layer (commit a small generated PDF/image fixture, or build one
-      in the test — do not commit a large binary)
-- [ ] **the quality flags** are returned and are meaningful: `has_text_layer`, `page_count`,
-      `char_count`, `is_empty`, `ocr_used`, and a `warnings` list
-- [ ] a **text-bearing PDF is not OCR'd** — the OCR path is only for documents that need it (a test
-      asserts `ocr_used` is false for a normal PDF)
-- [ ] the parser **never raises the document's content into an error message** — a parse failure
-      reports the reason, not the text
-- [ ] the parser is **bounded**: a document that is too large or has too many pages is refused with a
-      clear message rather than exhausting memory (pick a sane limit and put it in the config)
-- [ ] the fixture PDFs/images live under `apps/ai/tests/fixtures/` and are **small** (< 1 MB total)
-- [ ] the image builds with everything the parser needs (including the OCR engine) and
-      `docker compose exec ai python -c "import pymupdf; print(pymupdf.__version__)"` works
+- [x] `docker compose exec ai pytest -q` → `33 passed, 2 skipped` (the two live provider tests)
+- [x] `docker compose exec ai ruff check . && docker compose exec ai ruff format --check .` → clean
+- [x] a PDF parses to text with page and character counts; words come back in order (`EXPERIENCE` before `SKILLS`)
+- [x] returns LangChain `Document` objects with `source`, `mime`, `page`, `char_start`, `char_end`; a test asserts the type, the keys and that each offset slice equals `page_content`
+- [x] implements the `BaseLoader` shape — `PdfParser(...).load()` returns `list[Document]` (test)
+- [x] a DOCX parses to its paragraphs
+- [x] TXT/MD parse to their text
+- [x] dispatches on the sniffed `mime`: a PDF renamed `.docx` parses as PDF when the mime says PDF, and fails as DOCX when it says DOCX
+- [x] an unknown type is refused — `UnsupportedDocumentType: Unsupported document type: image/png.`
+- [x] a scanned PDF is detected (`has_text_layer` false, `no_text_layer` warning) instead of looking like an empty document
+- [x] OCR runs for the scanned fixture and produces text (`ocr_used` true, "SCANNED SAMPLE" recovered)
+- [x] quality flags returned: `has_text_layer`, `page_count`, `char_count`, `is_empty`, `ocr_used`, `warnings`
+- [x] a text-bearing PDF is **not** OCR'd (`ocr_used` false)
+- [x] parser errors never contain document text (a damaged PDF with a marker returns only "The PDF could not be opened.")
+- [x] bounded: page cap, byte cap and OCR page cap are in `config.py`; tests prove the refusals
+- [x] fixtures under `apps/ai/tests/fixtures/` total ~58 KB (< 1 MB)
+- [x] the image builds with Tesseract and `python -c "import pymupdf; print(pymupdf.__version__)"` → `1.28.2`
 
 ## Files you may touch
 
@@ -108,9 +95,57 @@ matters most, a **scanned PDF** where there is no text layer at all and OCR is t
 
 <!-- Findings cached while working. Do not re-research these. -->
 
+- **OCR is PyMuPDF's `Page.get_textpage_ocr()` with the system Tesseract** — no new pip
+  dependency. The image now installs `tesseract-ocr` + `tesseract-ocr-eng` (Tesseract 5.5.0) via
+  `apt-get --no-install-recommends`; `pymupdf 1.28.2` finds the engine directly. Everything stays
+  local: no OCR service, no upload (privacy promise).
+- **`has_text_layer` means the original text layer**, not "text is present after OCR". A scanned
+  PDF keeps `has_text_layer=false` with `ocr_used=true` and a `no_text_layer` warning — the two
+  facts the pipeline needs.
+- **Offsets rule:** page texts are joined with a blank line (`"\n\n"`); `char_start`/`char_end`
+  index into `ParseResult.text` and each `Document.page_content` is exactly
+  `text[char_start:char_end]`. The test asserts the slice equality for every page.
+- **OCR failure is a warning, not a crash:** a missing engine or an unreadable page yields empty
+  text for that page and `ocr_failed`; the document is then flagged `is_empty`/low quality rather
+  than failing the whole job. OCR never runs for a document that already has a text layer.
+- **Limits** live in `config.py`: `PARSER_MAX_BYTES` (20 MB), `PARSER_MAX_PAGES` (100),
+  `PARSER_OCR_MAX_PAGES` (20), `PARSER_OCR_DPI` (200), `PARSER_OCR_LANGUAGE` (`eng`).
+- **Fixtures are generated and tiny:** `tests/fixtures/_make_fixtures.py` builds the text PDF, the
+  image-only PDF (JPEG, quality 70), the DOCX and the TXT; total ~58 KB. The scanned page is a
+  rendered JPEG inside a PDF, so it has no text layer and OCR is genuinely exercised.
+- **DOCX covers paragraphs only** (document order); table cells are not included yet — a follow-up
+  if the resume corpus needs them. Non-paginated formats report `page_count=1`, `page=1`.
+- Errors are static strings (`The PDF could not be opened.`, `The PDF is password-protected.`, …);
+  the test plants a marker in a damaged file and proves it never reaches the message.
+
 ## Work log
 
+- 2026-11-09 s-20261109-0900: claimed; added the parser package (PDF/DOCX/TXT/MD + OCR), the quality
+  flags, dispatch on MIME, limits, the Tesseract image layer and generated fixtures; added 14 tests;
+  verified the full suite and the image's PyMuPDF/Tesseract.
+
 ## Report
+
+### 2026-11-09 · worker s-20261109-0900
+
+- changed:
+  - `apps/ai/app/parsers/base.py` (new) — `BaseParser(BaseLoader)`, `ParseResult`, `QualityFlags`, `ParserLimits`, error types, page/offset assembly.
+  - `apps/ai/app/parsers/pdf.py` (new) — text-layer parse, scanned detection, local OCR fallback, bounds.
+  - `apps/ai/app/parsers/docx.py`, `plain.py` (new) — DOCX paragraphs, TXT/MD text.
+  - `apps/ai/app/parsers/__init__.py` (new) — MIME dispatch + exports.
+  - `apps/ai/app/core/config.py` — parser limits.
+  - `apps/ai/Dockerfile` — `tesseract-ocr` + `tesseract-ocr-eng`.
+  - `apps/ai/tests/parsers/test_parsers.py` (new) — 14 tests.
+  - `apps/ai/tests/fixtures/{_make_fixtures.py,sample_text.pdf,sample_scanned.pdf,sample.docx,sample.txt}` (new, ~58 KB total).
+- verified:
+  - `pytest -q tests/parsers/test_parsers.py` → `14 passed in 0.55s`; full suite → `33 passed, 2 skipped`.
+  - `ruff check .` → clean; `ruff format --check .` → `30 files already formatted`.
+  - `python -c "import pymupdf; print(pymupdf.__version__)"` → `1.28.2`; `tesseract --version` → `5.5.0`.
+  - tests prove: PDF text/order/offsets/metadata; `BaseLoader.load`; DOCX/TXT; MIME dispatch vs filename; unknown type; scanned detection + OCR text; no OCR for text PDFs; flags; page/byte limits; protected PDF; damaged PDF message contains no content; empty PDF flagged.
+- issues:
+  - DOCX tables are not included (paragraphs only) — noted for a follow-up if needed.
+  - OCR adds Tesseract to the image (system package, not pip); it is the only new system dependency.
+- next: T-022 (chunking/pgvector) and T-024/T-025 (chains) can consume `parse_document`.
 
 ## Blocker
 

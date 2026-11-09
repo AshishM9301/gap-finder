@@ -6,6 +6,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
+# Local OCR for scanned PDFs. No document ever leaves the machine (T-021).
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng \
+    && rm -rf /var/lib/apt/lists/*
+
 # Dependencies are copied in, not bind-mounted, so the image is reproducible.
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
