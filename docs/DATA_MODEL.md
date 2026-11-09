@@ -86,6 +86,7 @@ PII-free. Never deleted automatically.
 | `session_id` | `uuid` | for the purge — not an FK (the AI service must not depend on the API's tables) |
 | `document_id` | `uuid` | the resume / document |
 | `jd_document_id` | `uuid` null | when the JD was uploaded; null when pasted |
+| `jd_text` | `text` null | the **pasted** JD. Added in `0003`: the worker needs it and the queue payload stays only the job id |
 | `status` | `queued` \| `running` \| `done` \| `failed` \| `cancelled` | |
 | `step` | `text` | current step label, for the progress bar |
 | `progress_pct` | `int` | 0–100 |
@@ -93,6 +94,8 @@ PII-free. Never deleted automatically.
 | `model_manager` | `text` | which model ran the manager |
 | `model_worker` | `text` | which model ran the worker |
 | `prompt_versions` | `jsonb` | `{profile: "p3", requirements: "p2", …}` |
+| `attempt` | `int` | how many times the worker has started it. Added in `0003` |
+| `lease_until` | `timestamptz` null | the crash-safe lease. Added in `0003`: a `running` job whose lease expired is requeued once, then failed |
 | `created_at` / `finished_at` | `timestamptz` | |
 
 Indexes: `session_id`, `status`, `created_at`.

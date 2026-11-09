@@ -1,10 +1,10 @@
 # T-023 · Queue + worker + job_events + Redis pub/sub + SSE
 
-- status: review
+- status: done
 - quest: Q2
 - depends: T-003, T-004
 - owner: s-20261110-0900
-- updated: 2026-11-10 10:05
+- updated: 2026-11-10 00:35
 - files: apps/ai/app/queue/**, apps/ai/app/worker.py, apps/ai/app/api/v1/**, apps/ai/app/events/**, apps/ai/alembic/**, apps/ai/tests/queue/**, apps/ai/pyproject.toml
 
 ## Goal
@@ -162,3 +162,59 @@ the job moving. Long work never runs inside a request.
 ## Manager diagnosis
 
 ## Manager review
+
+### 2026-11-10 · manager s-20261110-0035
+- verdict: **accepted** (with one manager-applied fix — the compose `worker` service)
+- checked: the worker's suite **plus an independent end-to-end probe** the manager wrote and ran
+  inside the ai container against a **real arq worker** (33 checks across two probes, 0 failures).
+  - `pytest -q tests/queue` → `16 passed`; the full ai suite → `65 passed, 2 skipped`, and the same
+    with dead HTTP/HTTPS/ALL proxies → **no test touches the network**. `ruff check .` → clean;
+    `ruff format --check .` → `57 files already formatted`.
+  - `alembic current` → `0003 (head)`, in `alembic_version_ai` (`AD-012`).
+  - `\d jobs` → the DATA_MODEL §2 columns **plus** the three documented extensions (`jd_text`,
+    `attempt`, `lease_until`), the indexes on `session_id`/`status`/`created_at`, and a status CHECK.
+    `\d job_events` → the columns, the `(job_id, seq)` index **and a UNIQUE constraint** on it — the
+    backstop behind the gap-free `seq`.
+  - **The end to end, with a real worker**: `POST /internal/jobs` → **202 `queued`** → the arq worker
+    picked it up → **`done` at 100 %** with a `finished_at` ✓.
+  - **The events**: three of them, `seq` = **1, 2, 3 with no gaps** ✓, the messages are static
+    labels (*"Job started."*, *"The analysis pipeline is not wired yet."*, *"Analysis complete."*) and
+    **the JD text is in no payload** ✓.
+  - **The SSE stream**: every frame carries `id: <seq>`, there is a `progress` frame and a `done`
+    frame, and **the stream closes** after the terminal frame ✓.
+  - **The resume cursor**: `after=<seq>` skips exactly what the client already has (the manager read
+    the frames and confirmed the first one is `id: 2`) and the resumed stream still ends with `done` ✓.
+  - **No user content in the events**: the JD text is in the **job row** (it must be — the worker
+    needs it) and in **no event row and no published message** ✓.
+  - **The lease sweeper**: a `running` job with an **expired** lease is requeued (the status is back
+    to `queued`, the progress is reset, and a *"The job was requeued after an interruption."* event
+    is written carrying `attempt: 2`) ✓; a job with a **NULL** lease is correctly left alone ✓; and
+    the **second** attempt is **failed for good** with the user-safe *"The analysis was interrupted
+    twice."*, a `finished_at` and a `failed` event ✓.
+- notes:
+  - **Manager fix: the compose file had no `worker` service**, so a job could not run without
+    starting arq by hand in the container — the worker flagged it and asked the manager to add it.
+    The manager added it to `docker-compose.yml` (same image, the same env, `command: ["arq",
+    "app.worker.WorkerSettings"]`, `depends_on` postgres + redis) and **verified it**: after
+    `docker compose up -d`, the worker service logged *"Starting worker for 2 functions: run_job,
+    cron:sweep_leases"*, and a job posted to the API was picked up and finished **in 0.22 s**, with
+    the lease cron running on its timer. The stack is now self-contained.
+  - **Three schema extensions beyond `DATA_MODEL.md` §2** — `jd_text`, `attempt` and `lease_until`.
+    All three are deliberate and documented by the worker, and the manager has now added them to
+    `docs/DATA_MODEL.md` §2 so the model and the schema agree.
+  - **`seq` is gap-free by construction**: the writer takes `SELECT … FOR UPDATE` on the job row and
+    then takes `max(seq)+1`, with the unique `(job_id, seq)` constraint behind it. Two concurrent
+    writers get 1 and 2, never a duplicate — that is the SSE cursor, so a gap would break a
+    resuming client.
+  - **The pub/sub is the fast path only**: the row is committed *before* the publish, and the SSE
+    generator subscribes *before* it catches up from the table — so nothing published in between is
+    lost, and a client that missed a message catches up with `?after=<seq>`.
+  - **A failure is final; only a crash is retried.** The worker distinguishes the two: an exception
+    ends the job at once, while a job whose lease expired (the worker died) is requeued once and
+    then failed. Right priority — a crash is transient, an exception usually is not.
+  - **The placeholder handler finishes jobs `done`** with *"The analysis pipeline is not wired yet."*
+    until T-026 wires the real analysis. **No fake analysis result is produced** — the right
+    behaviour for a placeholder.
+- next: **T-024/T-025** (the two chains) and **T-027** (the MiniMax spike) are unblocked.
+  **T-026** (the runtime protocol) replaces the placeholder handler with the real one, and
+  **T-029** (the api's jobs endpoints) proxies the stream to the browser.

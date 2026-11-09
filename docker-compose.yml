@@ -102,6 +102,28 @@ services:
       timeout: 5s
       retries: 5
 
+  worker:
+    # The queue worker is its own process (arq). It needs the database and redis, not the
+    # ai service - and the ai service must not import the worker (AD-002).
+    build:
+      context: ./apps/ai
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://gapfinder:gapfinder@postgres:5432/gapfinder}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      LANGCHAIN_TRACING_V2: "false"
+      LANGSMITH_TRACING: "false"
+    command: ["arq", "app.worker.WorkerSettings"]
+    volumes:
+      - ./data:/app/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
   web:
     build:
       context: ./apps/web

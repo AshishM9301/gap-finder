@@ -351,6 +351,9 @@ gap-finder/
   concatenation reproduces the parsed text exactly, with **global** offsets; the chunks live in
   `chunks` with a **NULL** `halfvec(1536)` and **no HNSW index** — the vector path is one dormant
   function that refuses while embeddings are off (`AD-007b`).
+- **The queue works** (T-023): `POST /internal/jobs` → the **arq worker** (a compose service) →
+  `done`, with a gap-free `job_events` ledger and an SSE stream (`id: <seq>`) that closes on the
+  terminal event. A crashed worker's job is requeued **once** by the lease sweeper, then failed.
 - **The web app is real** (T-005, T-013): App Router + Tailwind v4 + TanStack Query, a typed client
   in `src/lib/api/client.ts` (**the only** file allowed to call `fetch` — the ESLint rule enforces
   it), types generated from the live OpenAPI spec, and a Next rewrite proxy so the browser calls the
@@ -371,8 +374,8 @@ gap-finder/
   a URL, a DSN, a hostname or a port.
 - **Q0 and Q1 are complete** (2026-11-08). The next quest is **Q2 · AI pipeline**
   (`docs/quests/Q2-ai-pipeline.md`) — its task files exist (T-020 … T-029). **T-020** (the provider
-  layer), **T-021** (the parsers) and **T-022** (the chunker) are done. **T-023** (the queue and
-  the worker), **T-024/T-025** (the two chains) and **T-027** (the MiniMax spike) are claimable now.
+  layer), **T-021** (the parsers), **T-022** (the chunker) and **T-023** (the queue and the worker)
+  are done. **T-024/T-025** (the two chains) and **T-027** (the MiniMax spike) are claimable now.
   **Do not start a planned task without a file.**
 - **Q0 and Q1 have task briefs** (`docs/tasks/T-001…`, `T-002…` … `T-018…`). Q2–Q4 are planned in the
   board and their briefs get written by the manager when the quest opens. **Do not start a planned

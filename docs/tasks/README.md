@@ -41,7 +41,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 | T-020 | Provider layer: MiniMax + DeepSeek, usage logging, budgets | [x] | s-20261108-1300 | T-004, T-001 | [T-020](T-020-provider-layer-and-usage-logging.md) |
 | T-021 | Parsers: PDF (PyMuPDF), DOCX, TXT + OCR fallback + quality flags | [x] | s-20261109-0900 | T-004 | [T-021](T-021-parsers-pdf-docx-txt-ocr.md) |
 | T-022 | Chunking + embeddings + the pgvector store (off until a provider exists) | [x] | s-20261109-1100 | T-003, T-021 | [T-022](T-022-chunking-and-pgvector-store.md) |
-| T-023 | Queue + worker + job_events + Redis pub/sub + SSE | [>] | s-20261110-0900 | T-003, T-004 | [T-023](T-023-queue-worker-and-events.md) |
+| T-023 | Queue + worker + job_events + Redis pub/sub + SSE | [x] | s-20261110-0900 | T-003, T-004 | [T-023](T-023-queue-worker-and-events.md) |
 | T-024 | Chain: extract the candidate profile (structured output) | [ ] | - | T-020, T-021 | [T-024](T-024-extract-the-candidate-profile.md) |
 | T-025 | Chain: extract the JD requirements (structured output) | [ ] | - | T-020, T-021 | [T-025](T-025-extract-the-jd-requirements.md) |
 | T-026 | The runtime manager/worker protocol: briefs, reports, verifications, decisions | [ ] | - | T-023, T-024, T-025, T-027 | [T-026](T-026-runtime-manager-worker-protocol.md) |
@@ -711,6 +711,39 @@ code and the column disagree; a new dimension needs a new revision. Filed in the
 **Now unblocked:** T-023 (the queue and the worker), T-024/T-025 (the chains) and T-027 (the
 MiniMax spike).
 **T-023** must build the AI-side purge and usage endpoints that this task calls defensively.
+
+### 2026-11-10 · manager s-20261110-0035 — T-023 verification (queue + worker + events + SSE)
+
+T-023 came back at `review` (worker `s-20261110-0900`). **Verdict: accepted.**
+
+`pytest tests/queue` → 16 passed (full ai suite 65 passed, 2 skipped — the same with dead proxies, so
+no test touches the network) · ruff clean · `alembic current` → `0003 (head)` in
+`alembic_version_ai` · `\d jobs` → the DATA_MODEL columns plus the three documented extensions
+(`jd_text`, `attempt`, `lease_until`) · `\d job_events` → the columns, the `(job_id, seq)` index
+**and a UNIQUE constraint** on it — the backstop behind the gap-free `seq`.
+
+**The manager wrote an independent end-to-end probe** (33 checks, 0 failures) against a **real arq
+worker**: `POST /internal/jobs` → **202 `queued`** → the worker → **`done` at 100 %** with a
+`finished_at` · three events with `seq` **1, 2, 3 and no gaps** · the messages are static labels and
+**the JD text is in no payload** · every SSE frame carries `id: <seq>`, there is a `progress` and a
+`done` frame, and **the stream closes** after the terminal frame · `after=<seq>` skips exactly what
+the client already has (the manager read the frames: the first is `id: 2`) and the resumed stream
+still ends with `done` · the JD text is in the **job row** (it must be — the worker needs it) and in
+**no event** · the **lease sweeper** requeues an expired-lease job once (with `attempt: 2` in the
+event), leaves a **NULL** lease alone, and **fails the second attempt for good** with the
+user-safe *"The analysis was interrupted twice."*.
+
+**Manager fix: the compose file had no `worker` service** — a job could not run without starting
+arq by hand. The worker flagged it and asked the manager to add it. It is now a service (same
+image, same env, `arq app.worker.WorkerSettings`), and the manager **verified it**: the stack logs
+*"Starting worker for 2 functions: run_job, cron:sweep_leases"*, and a job posted to the API is
+picked up and finished **in 0.22 s**. The stack is self-contained.
+
+**The manager also added the three schema extensions to `docs/DATA_MODEL.md` §2** so the model and
+the schema agree.
+
+**Next: T-024/T-025** (the two chains) and **T-027** (the spike); **T-026** replaces the
+placeholder handler, **T-029** proxies the stream to the browser.
 
 ## Error log
 
