@@ -18,6 +18,9 @@ exists.
 
 - The table is `chunks` in [`docs/DATA_MODEL.md`](../DATA_MODEL.md) §2 — `id`, `job_id`,
   `document_id`, `ordinal`, `content`, `meta`, and `embedding halfvec(N) null`.
+- **The chunker works on LangChain `Document`s** — the same type T-021's parsers return
+  (`langchain_core.documents.Document`, already pinned in `langchain-core`). It consumes them and
+  produces them, so the chain (T-024) receives the same shape the parser emitted.
 - **Embeddings are OFF in v1** (`AD-007b`): neither MiniMax nor DeepSeek serves embeddings on the
   APIs we use. `AI_EMBEDDING_*` is empty in `.env.example` and **nothing may be embedded**. You are
   building the machinery and the schema, not the vectors.

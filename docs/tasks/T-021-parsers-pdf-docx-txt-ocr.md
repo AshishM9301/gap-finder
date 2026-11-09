@@ -21,6 +21,17 @@ matters most, a **scanned PDF** where there is no text layer at all and OCR is t
   ([`docs/research/00-versions.md`](../research/00-versions.md)).
 - **Import it as `pymupdf`, not `fitz`** — `fitz` is the deprecated alias and prints a warning on
   1.28.2.
+- **The output type is LangChain's `Document`.** `from langchain_core.documents import Document` —
+  `langchain-core` is **already pinned** (1.7.6), so this costs **no new dependency**. Return a
+  `list[Document]`: the text in `page_content`, and the source, the page and the character offsets
+  in `metadata`. Implement the **`BaseLoader` shape** (`load()` → `list[Document]`, from
+  `langchain_core.document_loaders`) so the parser drops straight into the chains (T-024/T-025) and
+  the chunker (T-022) with no adapter.
+- **We do not add `langchain-community`.** Its loaders are thin wrappers around the same libraries
+  we already pin; it would add 13 packages (numpy, aiohttp, pyyaml, …); and it does not do the two
+  things this task actually needs — the **OCR fallback** and the **quality flags**. We take
+  LangChain's *contract* and write the parsing. (Its sibling `langsmith` — a cloud tracer — is
+  already in the image via `langchain`; the compose file pins its tracing off.)
 - The document arrives as a **file path** (the API stored it under `data/uploads/{session_id}/`), not
   as bytes.
 - The type was already decided by the **bytes** at upload time (`mime` on the `documents` row).
@@ -31,6 +42,11 @@ matters most, a **scanned PDF** where there is no text layer at all and OCR is t
 - [ ] `docker compose exec ai ruff check . && docker compose exec ai ruff format --check .` → clean
 - [ ] a **PDF** parses to text with a page count and a character count; the text of a real,
       text-bearing PDF comes back with its words in order
+- [ ] the parser returns **LangChain `Document` objects** (`langchain_core.documents.Document`) — the
+      text in `page_content`, and the source, the page and the character offsets in `metadata`; a
+      test asserts the type and the metadata keys
+- [ ] the parser implements the **`BaseLoader` shape** — `load()` returns the `list[Document]`; a
+      test calls it directly
 - [ ] a **DOCX** parses to its paragraphs
 - [ ] a **TXT/MD** parses to its text
 - [ ] the parser **dispatches on the sniffed `mime`** from the `documents` row — not on the file
@@ -64,14 +80,19 @@ matters most, a **scanned PDF** where there is no text layer at all and OCR is t
 
 - `apps/api/**` — the API service never parses. The API stores the file; the ai service reads it.
 - `apps/ai/app/llm/**` (T-020), `apps/ai/app/retrieval/**` (T-022).
-- The pinned dependency versions — if the OCR engine needs a new system package, **say so in the
-  report** and justify it; a new **pip** dependency needs a research note.
+- The pinned dependency versions — **do not add `langchain-community`** (see the context section),
+  and if the OCR engine needs a new system package, **say so in the report** and justify it; a new
+  **pip** dependency needs a research note.
 
 ## Notes / gotchas
 
 - **OCR must be local.** An external OCR service would ship the user's document to a third party —
   that breaks the privacy promise (`docs/PLAN.md` §8). Use a local engine (Tesseract via the system
   package manager) and say in the report which one and how it is installed.
+- **The `Document` metadata is the document's map.** `page_content` is the text and `metadata` says
+  where it came from — the source, the page, the character offsets. A claim that points at the
+  document points at *this*. Keep the offsets honest: they are the offsets **in the parsed text**,
+  and the report says how the parsed text is assembled.
 - **A scanned PDF has no text layer.** `pymupdf` returns an empty text for it, which looks exactly
   like an empty document. Detect it (page images present, text empty) and flag it — the pipeline
   needs to know the difference between "empty" and "needs OCR".

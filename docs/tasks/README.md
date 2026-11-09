@@ -624,6 +624,35 @@ not cover them) · person names need an explicit list (T-024 must supply them) �
 call that still cost money is not in the ledger (a deliberate trade-off of the one-row rule).
 
 **Now unblocked:** T-027 (the MiniMax spike) and T-024/T-025 (the two chains).
+
+### 2026-11-09 · manager — T-021 amended: the parsers speak LangChain's contract
+
+The user asked why the parsers were plain Python rather than LangChain. The answer, measured rather
+than guessed:
+
+- **LangChain is already in the LLM layer** — `with_structured_output` (T-024/T-025), the agents
+  and the middleware stack (T-026), and the **PII detectors T-020 already uses**.
+- **`langchain-community` would add 13 genuinely new packages** (numpy, aiohttp, pyyaml, attrs —
+  most of the 42 it resolves are already in the image). The dependency weight is not the deciding
+  factor.
+- **The deciding factor:** its loaders are thin wrappers around the libraries we already pin, and
+  they do not do the two things T-021 actually needs — the **OCR fallback** and the **quality
+  flags**. The chunker's deterministic offsets are ours too.
+- **The part we want is already free:** `langchain-core` (pinned, 1.7.6) ships both `Document` and
+  `BaseLoader` — **zero new dependencies**.
+
+So **T-021 now returns `langchain_core.documents.Document` objects behind a `BaseLoader`-shaped
+`load()`**, with the source, the page and the character offsets in `metadata` — the parser drops
+straight into the chains and the chunker with no adapter. Two new `## Done when` checks assert the
+type and the loader shape (17 checks now). The brief also says plainly **why**
+`langchain-community` is not a dependency, so the next session does not re-open the question.
+
+**T-022** gained one matching line: the chunker consumes and produces the same `Document` type.
+
+**Also found and fixed while re-running the stack:** LangSmith (a cloud tracer, shipped with
+`langchain`) is now **pinned off** in compose and `.env.example`, and Postgres's healthcheck got a
+120 s `start_period` so a slow WAL recovery after a machine restart no longer stops the stack from
+starting.
 **T-023** must build the AI-side purge and usage endpoints that this task calls defensively.
 
 ## Error log
