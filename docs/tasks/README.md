@@ -39,7 +39,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 | ID | Task | Status | Owner | Depends | Brief |
 |---|---|---|---|---|---|
 | T-020 | Provider layer: MiniMax + DeepSeek, usage logging, budgets | [x] | s-20261108-1300 | T-004, T-001 | [T-020](T-020-provider-layer-and-usage-logging.md) |
-| T-021 | Parsers: PDF (PyMuPDF), DOCX, TXT + OCR fallback + quality flags | [>] | s-20261109-0900 | T-004 | [T-021](T-021-parsers-pdf-docx-txt-ocr.md) |
+| T-021 | Parsers: PDF (PyMuPDF), DOCX, TXT + OCR fallback + quality flags | [x] | s-20261109-0900 | T-004 | [T-021](T-021-parsers-pdf-docx-txt-ocr.md) |
 | T-022 | Chunking + embeddings + the pgvector store (off until a provider exists) | [ ] | - | T-003, T-021 | [T-022](T-022-chunking-and-pgvector-store.md) |
 | T-023 | Queue + worker + job_events + Redis pub/sub + SSE | [ ] | - | T-003, T-004 | [T-023](T-023-queue-worker-and-events.md) |
 | T-024 | Chain: extract the candidate profile (structured output) | [ ] | - | T-020, T-021 | [T-024](T-024-extract-the-candidate-profile.md) |
@@ -653,6 +653,36 @@ type and the loader shape (17 checks now). The brief also says plainly **why**
 `langchain`) is now **pinned off** in compose and `.env.example`, and Postgres's healthcheck got a
 120 s `start_period` so a slow WAL recovery after a machine restart no longer stops the stack from
 starting.
+
+### 2026-11-09 · manager s-20261109-2245 — T-021 verification (the parsers)
+
+T-021 came back at `review` (worker `s-20261109-0900`). **Verdict: accepted.**
+
+`pytest tests/parsers` → 14 passed (full ai suite 33 passed, 2 skipped) · ruff clean · the image has
+**`pymupdf 1.28.2`** and **`tesseract 5.5.0`** (a system package, not a pip one).
+
+**The manager wrote an independent probe** (22 checks) and ran it inside the ai container: every
+document is a **LangChain `Document`** with `source`/`mime`/`page`/`char_start`/`char_end` in the
+metadata, the page numbers are 1-based and sequential, and the parser **is** a `BaseLoader` whose
+`load()` returns the list · **`text[char_start:char_end] == page_content` for every page** (the
+offsets are honest) · the pages are joined by a blank line · the **OCR path really runs** (the
+scanned fixture → `has_text_layer=False`, `ocr_used=True`, 42 characters of OCR'd text,
+`is_empty=False`) and a text PDF comes back with `ocr_used=False` · **the dispatch is on the MIME,
+not the filename** (a PDF named `.txt` parses as a PDF) · an unknown mime is refused · **the error
+messages carry no document content** (a marker planted in a damaged file never appears) · the
+fixtures total **57 882 bytes**.
+
+**One real behaviour the manager found and fixed:** the parser trusted the MIME column. That column
+is sniffed at upload, so it cannot be wrong in the normal flow — but a **DOCX claimed as a PDF
+parsed "successfully"**: PyMuPDF opens a ZIP as a comic-book archive and returned the DOCX's own XML
+text (88 characters, no error). *The wrong document in an analysis is worse than a refusal.* The
+manager added a magic-bytes check to the PDF and DOCX parsers (the same rule the upload sniffer uses)
+and a regression test. The probe now raises *"The document is not a PDF."*
+
+**Also noted:** DOCX **tables** are not included (paragraphs only) — the worker's own note; it only
+matters for table-formatted resumes.
+
+**Now unblocked:** T-022 (the chunker), and T-024/T-025 (the chains).
 **T-023** must build the AI-side purge and usage endpoints that this task calls defensively.
 
 ## Error log

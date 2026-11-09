@@ -340,7 +340,13 @@ gap-finder/
   (`sha256(sessions.id)` + counts). Nothing user-derived reaches the logs.
 - **The ai service is real** (T-004): the same shape plus a lazy model registry
   (`model_for('manager'|'worker'|'worker_fast'|'judge')`) and the `llm_calls` ledger table. It owns
-  **only** `llm_calls`.
+  **only** `llm_calls**.
+- **The provider layer works** (T-020): redact → budget → call → **exactly one** `llm_calls` row.
+  The PII is redacted before the provider sees it; a failed call records the error **class** only.
+- **The parsers work** (T-021): PDF/DOCX/TXT → LangChain `Document`s with page + character offsets,
+  with a **local Tesseract OCR** fallback for image-only PDFs and the quality flags
+  (`has_text_layer`, `ocr_used`, `is_empty`, …). The parser refuses a file whose bytes contradict
+  the claimed type.
 - **The web app is real** (T-005, T-013): App Router + Tailwind v4 + TanStack Query, a typed client
   in `src/lib/api/client.ts` (**the only** file allowed to call `fetch` — the ESLint rule enforces
   it), types generated from the live OpenAPI spec, and a Next rewrite proxy so the browser calls the
@@ -360,10 +366,9 @@ gap-finder/
 - **`GET /api/v1/status`** is public and reports `api`/`db`/`redis`/`ai` as **states only** — never
   a URL, a DSN, a hostname or a port.
 - **Q0 and Q1 are complete** (2026-11-08). The next quest is **Q2 · AI pipeline**
-  (`docs/quests/Q2-ai-pipeline.md`) — its task files exist (T-020 … T-029). **T-020 is done**
-  (the provider layer: redact → budget → call → one `llm_calls` row). **T-021** (the parsers) and
-  **T-023** (the queue and the worker) are claimable now, and **T-027** (the MiniMax spike) and
-  **T-024/T-025** (the chains) unblock on T-020.
+  (`docs/quests/Q2-ai-pipeline.md`) — its task files exist (T-020 … T-029). **T-020** (the provider
+  layer) and **T-021** (the parsers) are done. **T-022** (the chunker), **T-023** (the queue and
+  the worker), **T-024/T-025** (the two chains) and **T-027** (the MiniMax spike) are claimable now.
   **Do not start a planned task without a file.**
 - **Q0 and Q1 have task briefs** (`docs/tasks/T-001…`, `T-002…` … `T-018…`). Q2–Q4 are planned in the
   board and their briefs get written by the manager when the quest opens. **Do not start a planned

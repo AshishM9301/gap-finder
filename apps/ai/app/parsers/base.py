@@ -70,6 +70,23 @@ class QualityFlags:
     warnings: tuple[str, ...] = ()
 
 
+def check_magic(path: Path, prefix: bytes, expected: str) -> None:
+    """Refuse a file whose bytes do not match the type it is being parsed as.
+
+    The MIME in the `documents` row was sniffed at upload time, so this cannot fire in the normal
+    flow — but the parser must not *trust* a database column. Without it, a DOCX claimed as a PDF
+    parses "successfully": PyMuPDF opens a ZIP as a comic-book archive and hands back the DOCX's
+    own XML text, silently. The wrong document in an analysis is worse than a refusal.
+    """
+    try:
+        with path.open("rb") as handle:
+            lead = handle.read(max(len(prefix), 5))
+    except OSError:
+        raise DamagedDocument("The document could not be read.") from None
+    if not lead.startswith(prefix):
+        raise DamagedDocument(f"The document is not {expected}.")
+
+
 @dataclass(frozen=True)
 class ParseResult:
     documents: list[Document]

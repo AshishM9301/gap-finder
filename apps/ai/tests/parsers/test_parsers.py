@@ -86,6 +86,21 @@ def test_a_txt_parses_to_its_text() -> None:
     assert result.quality.is_empty is False
 
 
+def test_a_file_whose_bytes_contradict_the_claimed_type_is_refused() -> None:
+    """The parser must not trust the MIME column.
+
+    The row's MIME was sniffed at upload, so this cannot happen in the normal flow — but without
+    the check a DOCX claimed as a PDF parses "successfully": PyMuPDF opens a ZIP as a comic-book
+    archive and hands back the DOCX's own XML text. The wrong document in an analysis is worse
+    than a refusal.
+    """
+    with pytest.raises(DamagedDocument):
+        parse_document(FIXTURES / "sample.docx", PDF_MIME, limits=LIMITS)
+
+    with pytest.raises(DamagedDocument):
+        parse_document(FIXTURES / "sample_text.pdf", DOCX_MIME, limits=LIMITS)
+
+
 def test_dispatch_uses_the_mime_not_the_extension(tmp_path: Path) -> None:
     renamed = tmp_path / "resume.docx"  # a PDF with a misleading name
     shutil.copyfile(FIXTURES / "sample_text.pdf", renamed)

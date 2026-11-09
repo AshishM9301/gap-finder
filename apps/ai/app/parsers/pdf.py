@@ -9,12 +9,14 @@ from app.parsers.base import (
     ParseResult,
     ProtectedDocument,
     QualityFlags,
+    check_magic,
     page_documents,
 )
 
 
 class PdfParser(BaseParser):
     def parse(self) -> ParseResult:
+        check_magic(self.path, b"%PDF", "a PDF")
         try:
             document = pymupdf.open(self.path)
         except Exception:

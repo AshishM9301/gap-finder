@@ -1,10 +1,10 @@
 # T-021 · Parsers: PDF, DOCX, TXT + an OCR fallback + quality flags
 
-- status: review
+- status: done
 - quest: Q2
 - depends: T-004
 - owner: s-20261109-0900
-- updated: 2026-11-09 10:15
+- updated: 2026-11-09 22:45
 - files: apps/ai/app/parsers/**, apps/ai/tests/parsers/**, apps/ai/Dockerfile
 
 ## Goal
@@ -152,3 +152,48 @@ matters most, a **scanned PDF** where there is no text layer at all and OCR is t
 ## Manager diagnosis
 
 ## Manager review
+
+### 2026-11-09 · manager s-20261109-2245
+- verdict: **accepted** (with one manager-applied hardening — see below)
+- checked: the worker's suite **plus an independent probe** the manager wrote and ran inside the ai
+  container (**22 checks, 0 failures** after the hardening).
+  - `pytest -q tests/parsers` → `14 passed` (15 with the manager's regression test); the full ai suite
+    → `33 passed, 2 skipped` (34 now). `ruff check .` → `All checks passed!`; `ruff format --check .`
+    → `30 files already formatted`.
+  - **In the image**: `pymupdf 1.28.2` and **`tesseract 5.5.0`** — the OCR engine is there, and it is
+    a **system** package, not a pip one.
+  - **The LangChain contract** (the amendment the manager made after the user's question): every
+    document is a `langchain_core.documents.Document`, the metadata carries
+    `source`/`mime`/`page`/`char_start`/`char_end`, the page numbers are 1-based and sequential, and
+    the parser **is** a `BaseLoader` whose `load()` returns the list.
+  - **The offsets are honest**: `text[char_start:char_end] == page_content` for **every** page (the
+    manager checked the slice equality directly), and the pages are joined by a blank line.
+  - **The OCR path really runs**: the scanned fixture comes back with `has_text_layer=False`,
+    `ocr_used=True`, the `no_text_layer` warning, **42 characters of OCR'd text**, `is_empty=False`.
+    A text-bearing PDF comes back with `ocr_used=False` — OCR stays off the happy path.
+  - **The dispatch is on the MIME, not the filename**: a PDF named `.txt` parsed with the pdf mime
+    comes back with the PDF's text; an unknown mime is refused.
+  - **The errors carry no document content**: a damaged file with a marker in it is refused with
+    *"The PDF could not be opened."* — the marker never appears.
+  - The DOCX and the TXT parse; the **fixtures total 57 882 bytes** (the brief's limit was 1 MB).
+- notes:
+  - **Manager-applied hardening (one real behaviour the manager found).** The parser trusted the
+    MIME column. That column is sniffed at upload, so it cannot be wrong in the normal flow — but
+    the manager's probe found that **a DOCX claimed as a PDF parses "successfully"**: PyMuPDF opens a
+    ZIP as a comic-book archive and hands back the DOCX's own XML text (88 characters, no error,
+    `has_text_layer=True`). *The wrong document in an analysis is worse than a refusal.* The manager
+    added a magic-bytes check (`check_magic()` in `parsers/base.py`) to the PDF and DOCX parsers —
+    the same rule the upload sniffer uses — and a **regression test**
+    (`test_a_file_whose_bytes_contradict_the_claimed_type_is_refused`). The suite is green with it
+    and the probe's DOCX-as-PDF case now raises *"The document is not a PDF."*
+  - **`has_text_layer` means the ORIGINAL text layer**, not "there is text after OCR" — the two facts
+    are kept apart, which is exactly what the pipeline needs to tell "empty" from "needs OCR".
+  - **OCR failure is a warning, not a crash**: a missing engine or an unreadable page yields empty
+    text for that page and `ocr_failed`; the document is flagged low-quality instead of failing the
+    job. Right call — one unreadable page should not kill an analysis.
+  - **The OCR is local** (Tesseract via apt in the image) — nothing is uploaded anywhere, which is
+    what the privacy promise requires.
+  - **Noted, not a defect:** DOCX **tables** are not included (paragraphs only, in document order).
+    The worker flagged it; it matters only if the resume corpus has table-formatted content.
+- next: **T-022** (the chunker) now unblocks — it consumes the `Document`s this task produces.
+  **T-024/T-025** (the chains) are unblocked too, and they were waiting on T-020.

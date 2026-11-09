@@ -3,11 +3,12 @@
 import docx
 from langchain_core.documents import Document
 
-from app.parsers.base import BaseParser, DamagedDocument, ParseResult, QualityFlags
+from app.parsers.base import BaseParser, DamagedDocument, ParseResult, QualityFlags, check_magic
 
 
 class DocxParser(BaseParser):
     def parse(self) -> ParseResult:
+        check_magic(self.path, b"PK\x03\x04", "a DOCX")
         try:
             document = docx.Document(str(self.path))
         except Exception:
