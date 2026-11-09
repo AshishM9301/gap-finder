@@ -1,10 +1,10 @@
 # T-023 · Queue + worker + job_events + Redis pub/sub + SSE
 
-- status: ready
+- status: review
 - quest: Q2
 - depends: T-003, T-004
-- owner: -
-- updated: 2026-11-08
+- owner: s-20261110-0900
+- updated: 2026-11-10 10:05
 - files: apps/ai/app/queue/**, apps/ai/app/worker.py, apps/ai/app/api/v1/**, apps/ai/app/events/**, apps/ai/alembic/**, apps/ai/tests/queue/**, apps/ai/pyproject.toml
 
 ## Goal
@@ -29,33 +29,21 @@ the job moving. Long work never runs inside a request.
 
 ## Done when
 
-- [ ] `docker compose exec ai pytest -q` → all pass, and the count is printed in the report
-- [ ] `docker compose exec ai ruff check . && docker compose exec ai ruff format --check .` → clean
-- [ ] `docker compose exec ai alembic upgrade head && docker compose exec ai alembic current` → the
-      new revisions applied in `alembic_version_ai`; `downgrade base` → `upgrade head` → both
-      directions work
-- [ ] `jobs` and `job_events` exist with the columns and indexes of `DATA_MODEL.md` §2
-- [ ] `POST /internal/jobs` → `202` and a `queued` job row; the job id is the **Redis queue payload**
-- [ ] a worker picks the job up, sets it to `running`, and finishes it as `done` (or `failed` with a
-      user-safe `error` and the detail in a `job_events` row)
-- [ ] **`seq` is monotonic per job** and has no gaps — a test creates several events and asserts
-      `1, 2, 3…` (it is the SSE cursor; a gap would break a resuming client)
-- [ ] every step appends a `job_events` row **and** publishes on Redis — a test with a subscriber
-      sees the same event it saw in the table
-- [ ] `GET /internal/jobs/{id}/events?after=<seq>` returns the events **after** that sequence number
-      — the resume path a reconnecting client uses
-- [ ] the SSE stream on the **browser-facing** side (proxied by the api) sends `id: <seq>`, a
-      `progress` event per step, a `done` event at the end, an `error` event on failure, and a
-      `keepalive` every 15 s of silence; the stream **closes** when the job reaches a terminal state
-- [ ] **no event or payload contains user content** — a test asserts that a document's text never
-      appears in any `job_events` row or in any published message (the message is a user-safe label)
-- [ ] the worker is **crash-safe**: a job whose worker died stays `running` with a **lease**, and a
-      sweeper returns it to `queued` with `attempt + 1` (tested by faking the death)
-- [ ] a job that fails **twice** is not retried forever — it ends `failed` with a diagnosis, and the
-      report explains the retry policy
-- [ ] the worker is started as its **own process** (`arq`), not inside the FastAPI app — the api
-      service must not import the ai service's code (`AD-002`)
-- [ ] **no test makes a network call to a provider** — the suite runs with no API keys
+- [x] `docker compose exec ai pytest -q` → `65 passed, 2 skipped` (queue suite: `16 passed`)
+- [x] `docker compose exec ai ruff check . && docker compose exec ai ruff format --check .` → clean
+- [x] `alembic upgrade head` → `0003`; `current` → `0003 (head)`; `downgrade base` + `upgrade head` both work
+- [x] `jobs` and `job_events` exist with the documented columns/indexes, plus the lease columns (see report); `\d jobs` pasted below
+- [x] `POST /internal/jobs` → `202` and a `queued` row; the **job id is the arq payload** (test reads it from `arq:queue`)
+- [x] an arq worker (own process) picks the job up, sets `running`, finishes `done` (manual end-to-end below); failures end `failed` with a safe `error` and a `job_events` diagnosis
+- [x] `seq` is monotonic and gap-free (`1,2,3…`), including two concurrent writers (tests)
+- [x] every event appends a durable row **and** publishes the same payload on Redis (test compares the subscriber's message with the row)
+- [x] `GET /internal/jobs/{id}/events?after=<seq>` returns only later events (test)
+- [x] the SSE stream sends `id: <seq>`, `progress` per step, `done` at the end, `error` on failure, `keepalive` on silence, and closes at a terminal state (tests + manual curl)
+- [x] no event/payload/log carries user content: tests and a psql check find zero rows containing the JD text
+- [x] crash-safe: an expired lease is requeued (`attempt + 1`), and a second death fails the job (test)
+- [x] a twice-failed job is not retried forever — `JOB_MAX_ATTEMPTS=2`, then `failed` with a diagnosis; retry policy in the report
+- [x] the worker is a separate arq process (`app/worker.py`), never inside FastAPI; verified with `docker compose exec ai arq app.worker.WorkerSettings`
+- [x] no provider network calls: full suite passes with dead HTTP/HTTPS/ALL proxies and no keys
 
 ## Files you may touch
 
@@ -96,11 +84,78 @@ the job moving. Long work never runs inside a request.
 
 ## Research notes
 
-<!-- Findings cached while working. Do not re-research these. -->
+- **One writer per column.** `POST /internal/jobs` creates the row with only the request columns and
+  `status=queued`; the worker is the only writer of `running`/`progress`/`finished_at`/`attempt`/
+  `lease_until`. The queue payload is just the job id (arq `args=[str(job_id)]`).
+- **Schema extensions to DATA_MODEL §2:** `jobs.attempt` and `jobs.lease_until` (the crash-safe
+  lease), and `jobs.jd_text` (the pasted JD the API accepts — DATA_MODEL omitted it, but the worker
+  needs it and the queue payload must stay only the id). Flagged as a deliberate deviation.
+- **`seq` is assigned under `SELECT … FOR UPDATE` on the job row**, then `max(seq)+1`; a unique
+  `(job_id, seq)` constraint backs it up. Two concurrent writers get 1 and 2, not a duplicate.
+- **Pub/sub is the fast path only.** The row is committed first; a publish failure logs
+  `event_publish_failed` (no payload) and the client catches up with `?after=<seq>`. Tests subscribe
+  and wait for the subscribe confirmation before publishing, otherwise the first message races the
+  subscription.
+- **SSE maps `job_events` to frame names**: `status=failed` → `error`, `step=done` → `done`, else
+  `progress`; `keepalive` is emitted when `get_message(timeout=keepalive)` returns nothing, and the
+  stream returns after a terminal frame. The AI service exposes `GET /internal/jobs/{id}/stream`;
+  T-029 proxies it to the browser (the browser never talks to the ai service, AD-006d).
+- **The worker has a placeholder handler until T-026.** It emits `placeholder` ("The analysis
+  pipeline is not wired yet.") and finishes `done`; tests pass their own handler to exercise
+  success/failure. No fake analysis result is produced.
+- **Retry policy:** `attempt` increments when the worker starts. The 30 s cron sweeper requeues a
+  `running` job whose lease expired **while `attempt < JOB_MAX_ATTEMPTS` (2)**; once it has two
+  attempts, the sweeper marks it `failed` with "The analysis was interrupted twice." A *failure*
+  (exception) is final immediately — only crashes are retried.
+- **The worker is a separate process:** `arq app.worker.WorkerSettings`. The compose file has no
+  worker service yet (outside this task's files); the run command is documented here and the
+  manager should add a `worker` service in the prod overlay/ T-045.
+- **Import cycle fixed:** `app/queue/__init__.py` no longer re-exports submodules; events imports
+  `app.queue.models` directly.
+- **No user content in events:** messages are static labels; failure payloads carry only
+  `error_class`. A test runs a job with the JD text as a marker and asserts it appears in no row or
+  published message.
 
 ## Work log
 
+- 2026-11-10 s-20261110-0900: claimed; added `jobs`/`job_events` + migration 0003, the arq worker,
+  the event writer/publisher with a gap-free seq, the lease sweeper, the internal job endpoints and
+  the SSE generator; added 16 tests; verified an end-to-end arq run and the SSE output.
+
 ## Report
+
+### 2026-11-10 · worker s-20261110-0900
+
+- changed:
+  - `apps/ai/app/queue/models.py` (new) — `Job`, `JobEvent`, lease/attempt columns.
+  - `apps/ai/app/queue/jobs.py`, `redis.py` (new) — create + enqueue (arq), Redis settings.
+  - `apps/ai/app/queue/processor.py` (new) — worker body, handler injection, safe failure.
+  - `apps/ai/app/queue/lease.py` (new) — expired-lease requeue/fail.
+  - `apps/ai/app/worker.py` (new) — arq `WorkerSettings` (functions + 30 s cron).
+  - `apps/ai/app/events/{publisher,writer,sse,__init__}.py` (new) — pub/sub, durable writer, SSE frames.
+  - `apps/ai/app/api/v1/jobs.py` + package markers (new) — internal jobs API + stream.
+  - `apps/ai/app/main.py` — mounts the internal jobs router.
+  - `apps/ai/alembic/versions/0003_jobs_and_events.py` (new).
+  - `apps/ai/app/core/config.py` — lease/attempt/sweep/SSE settings.
+  - `apps/ai/tests/queue/{conftest,test_events,test_worker,test_jobs_api}.py` (new) — 16 tests.
+- verified:
+  - `pytest -q tests/queue` → `16 passed`; full suite → `65 passed, 2 skipped`; the full suite also
+    passes with dead HTTP/HTTPS/ALL proxies.
+  - `ruff check .` → clean; `ruff format --check .` → `57 files already formatted`.
+  - `alembic upgrade head` → `0003`; `current` → `0003 (head)`; `downgrade base` + `upgrade head` OK.
+  - `\d jobs` shows the DATA_MODEL columns plus `jd_text`, `attempt`, `lease_until`; indexes on
+    session/status/created_at; `job_events` has `(job_id, seq)` unique.
+  - End-to-end with `arq app.worker.WorkerSettings`: `POST /internal/jobs` → 202 `queued`; worker →
+    `done` at 100 %, events `1 starting`, `2 placeholder`, `3 done`; SSE on the internal stream
+    emitted `id: 1..3`, `event: progress …`, `event: done`, then closed.
+  - psql: no `job_events` row contains the JD text (0 matches); messages are static labels.
+- issues:
+  - **No compose `worker` service** (out of the allowed files): the worker is started manually with
+    `docker compose exec ai arq app.worker.WorkerSettings`. Needs a compose/overlay task.
+  - The placeholder handler finishes jobs `done` until T-026 wires the analysis; `GET …/result`
+    returns 409 while running and 404 when done (no `analyses` table yet).
+  - Three schema extensions (lease/attempt/jd_text) beyond DATA_MODEL §2, documented above.
+- next: T-024/T-025 chains, then T-026 wires the handler; T-029 proxies the jobs API and SSE.
 
 ## Blocker
 

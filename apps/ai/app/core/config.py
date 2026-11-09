@@ -67,6 +67,12 @@ class Settings(BaseSettings):
     chunk_max_chars: int = 1200
     chunk_overlap_chars: int = 0
 
+    # jobs / worker (T-023)
+    job_lease_seconds: int = 60
+    job_max_attempts: int = 2
+    job_sweep_seconds: int = 30
+    sse_keepalive_seconds: float = 15.0
+
     dependency_timeout_seconds: float = 2.5
 
     @property
