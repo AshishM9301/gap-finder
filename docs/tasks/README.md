@@ -42,7 +42,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 | T-021 | Parsers: PDF (PyMuPDF), DOCX, TXT + OCR fallback + quality flags | [x] | s-20261109-0900 | T-004 | [T-021](T-021-parsers-pdf-docx-txt-ocr.md) |
 | T-022 | Chunking + embeddings + the pgvector store (off until a provider exists) | [x] | s-20261109-1100 | T-003, T-021 | [T-022](T-022-chunking-and-pgvector-store.md) |
 | T-023 | Queue + worker + job_events + Redis pub/sub + SSE | [x] | s-20261110-0900 | T-003, T-004 | [T-023](T-023-queue-worker-and-events.md) |
-| T-024 | Chain: extract the candidate profile (structured output) | [ ] | - | T-020, T-021 | [T-024](T-024-extract-the-candidate-profile.md) |
+| T-024 | Chain: extract the candidate profile (structured output) | [>] | s-20261110-1200 | T-020, T-021 | [T-024](T-024-extract-the-candidate-profile.md) |
 | T-025 | Chain: extract the JD requirements (structured output) | [ ] | - | T-020, T-021 | [T-025](T-025-extract-the-jd-requirements.md) |
 | T-026 | The runtime manager/worker protocol: briefs, reports, verifications, decisions | [ ] | - | T-023, T-024, T-025, T-027 | [T-026](T-026-runtime-manager-worker-protocol.md) |
 | T-027 | Provider spike: MiniMax tool-calling + the `reasoning_content` round-trip | [ ] | - | T-020 | [T-027](T-027-minimax-tool-calling-spike.md) |

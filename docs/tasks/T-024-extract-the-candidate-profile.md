@@ -1,10 +1,10 @@
 # T-024 · Chain: extract the candidate profile (structured output, every claim cited)
 
-- status: ready
+- status: review
 - quest: Q2
 - depends: T-020, T-021
-- owner: -
-- updated: 2026-11-08
+- owner: s-20261110-1200
+- updated: 2026-11-10 13:00
 - files: apps/ai/app/chains/**, apps/ai/app/prompts/**, apps/ai/app/schemas/**, apps/ai/tests/chains/**, apps/ai/app/observability/**
 
 ## Goal
@@ -29,32 +29,19 @@ from**. The output is a validated object, not prose, so the matcher and the gate
 
 ## Done when
 
-- [ ] `docker compose exec ai pytest -q` → all pass, and the count is printed in the report
-- [ ] `docker compose exec ai ruff check . && docker compose exec ai ruff format --check .` → clean
-- [ ] the chain turns a **parsed document** into a **validated** profile object — the Pydantic model
-      is the output type, and an invalid response is a **hard error**, not prose that happens to
-      look right
-- [ ] the profile carries: the skills, the roles, the years of experience, the education and the
-      certifications — each with its **evidence** (the artifact name and the character range or the
-      line it came from)
-- [ ] **every skill cites a span** that actually contains it — a test takes a document with a known
-      skill, extracts it, and asserts the cited span contains that text
-- [ ] a field with **no evidence is rejected** by the chain's own validation (not by a later task) —
-      a test asserts it
-- [ ] the chain is **deterministic in its shape**: the same document produces the same profile
-      fields (the model may phrase a summary differently, but the skills, the roles and the years
-      must not drift between runs — the test runs it twice with a stubbed model)
-- [ ] the model call is **recorded** in `llm_calls` — model, tokens, cost, latency, ok (T-020's
-      writer)
-- [ ] the **prompt version** is recorded with the result (`{profile: "p1"}`) so a later change can be
-      diffed against it
-- [ ] the chain **never logs the document's text** and never puts it in an error message; the error
-      says what failed, not what the document said
-- [ ] a **long document** is handled: the text is chunked or truncated to the model's window with a
-      recorded warning (never silently) — the report says how
-- [ ] the chain works **without a network** in the test suite: the tests stub the model
-- [ ] **only with a key**: one live extraction of a small document succeeds and produces a profile
-      with evidence. **If the env has no key, say so and do not fake it**
+- [x] `docker compose exec ai pytest -q` → `74 passed, 3 skipped` (the profile chain: `9 passed, 1 skipped`)
+- [x] `docker compose exec ai ruff check . && docker compose exec ai ruff format --check .` → clean
+- [x] the chain turns parsed documents into a **validated `CandidateProfile`**; a malformed or half-filled response is a hard `ProfileExtractionError`, never prose
+- [x] the profile carries skills, roles, years, education and certifications, each with `Evidence` (artifact, span, char offsets, page)
+- [x] every skill cites a span that actually contains it (test slices the document by the offsets)
+- [x] a field with no evidence is rejected by the chain's own validation (test)
+- [x] deterministic shape: two runs with the same stub produce identical profiles (test)
+- [x] the model call is recorded in `llm_calls` — model, tokens, cost, latency, ok (test)
+- [x] the prompt version is recorded with the result: `profile.prompt_versions == {"profile": "p1"}`
+- [x] no document text in logs or error messages; citations/quotes are never echoed in errors (tests)
+- [x] long documents are truncated to `PROFILE_MAX_CHARS` with a `document_truncated:<removed>` warning (test)
+- [x] the suite runs with stubbed models and no network (dead-proxy run also green)
+- [x] live extraction: **no key in the environment** — the live test is skipped, not faked
 
 ## Files you may touch
 
@@ -92,11 +79,63 @@ from**. The output is a validated object, not prose, so the matcher and the gate
 
 ## Research notes
 
-<!-- Findings cached while working. Do not re-research these. -->
+- **The model produces quotes, the chain computes the offsets.** `LLMProfile` asks for a verbatim
+  `quote` per item; the chain finds it in the document (exact first, then case-insensitive), maps it
+  to the page via the parser's `page`/`source` metadata, and returns
+  `Evidence(artifact, span="chars a-b", char_start, char_end, page)`. Trusting model-generated
+  offsets would be guesswork; this is verifiable.
+- **Claim-in-span validation:** skill name, role title, institution and certification name must
+  appear (case-insensitive) inside their quote; a years quote must contain a digit. These are hard
+  errors before the profile leaves the chain.
+- **A missing/empty `quote` fails Pydantic validation** (`min_length=1`), so "no evidence" is
+  rejected by the chain, not deferred to the gate.
+- **Structured output:** `model.with_structured_output(LLMProfile, include_raw=True)`; `include_raw`
+  preserves the `AIMessage` so tokens come from `usage_metadata`. A parsing error or `parsed=None`
+  is a hard `ProfileExtractionError`.
+- **Recording uses T-020's writer** (`record_llm_call`), not the caller: the chain records one row
+  per extraction with model, tokens, cost (env price table, 0 here), latency, ok. On a provider
+  exception it records the exception **class** and raises a static message. The chain imports
+  `provider_for`/`row_role` from the provider layer rather than duplicating the mapping.
+- **PII:** the model input passes through `redact_text` (the same detectors as T-020). A quote that
+  contains a redacted email/URL will not resolve; this is a documented corner, not a silent change.
+- **Long documents are truncated, not chunked:** cut at the last paragraph/sentence/space within
+  `PROFILE_MAX_CHARS` (12 000), and the result carries `document_truncated:<removed chars>`.
+  Truncation is visible, never silent.
+- **Prompt version** lives in `app/prompts/profile.py` as `PROFILE_PROMPT_VERSION = "p1"` and is
+  returned in `CandidateProfile.prompt_versions`; T-026 writes it to `jobs.prompt_versions`.
+- **Live test is `skipif` on the DeepSeek key**; this environment has none, so it is skipped.
 
 ## Work log
 
+- 2026-11-10 s-20261110-1200: claimed; added the profile schemas (LLM + resolved), the versioned
+  prompt, the chain with quote→span resolution and claim validation, truncation, PII redaction and
+  `llm_calls` recording; added 10 tests (1 live, skipped).
+
 ## Report
+
+### 2026-11-10 · worker s-20261110-1200
+
+- changed:
+  - `apps/ai/app/schemas/profile.py` (new) — LLM contract + resolved `CandidateProfile`/`Evidence`.
+  - `apps/ai/app/prompts/profile.py`, `__init__.py` (new) — `PROFILE_PROMPT_VERSION = "p1"` + messages.
+  - `apps/ai/app/chains/profile.py`, `__init__.py` (new) — `extract_profile`, quote→span resolution, claim checks, truncation, recording.
+  - `apps/ai/app/schemas/__init__.py` (new).
+  - `apps/ai/app/core/config.py` — `profile_max_chars`.
+  - `apps/ai/tests/chains/test_profile.py` (new) — 10 tests.
+- verified:
+  - `pytest -q tests/chains` → `9 passed, 1 skipped`; full suite → `74 passed, 3 skipped`; the suite
+    also passes with dead HTTP/HTTPS/ALL proxies.
+  - `ruff check .` → clean; `ruff format --check .` → `64 files already formatted`.
+  - tests prove: validated output; every skill span contains the skill; empty evidence rejected;
+    out-of-document quote rejected (error echoes no quote); claim-not-in-span rejected; deterministic
+    shape; one `llm_calls` row with tokens/cost; provider failure row with the class only;
+    `prompt_versions == {"profile":"p1"}`; truncation warning.
+- issues:
+  - The live extraction is skipped (no key), not faked.
+  - PII-redacted quotes cannot resolve (documented).
+  - The profile is not yet persisted by a job; T-026 wires `extract_profile` into the worker and
+    writes `prompt_versions` to the job row.
+- next: T-025 (requirements chain) and T-026 (wire both chains into the worker + persisted artefacts).
 
 ## Blocker
 

@@ -73,6 +73,9 @@ class Settings(BaseSettings):
     job_sweep_seconds: int = 30
     sse_keepalive_seconds: float = 15.0
 
+    # chains (T-024)
+    profile_max_chars: int = 12000
+
     dependency_timeout_seconds: float = 2.5
 
     @property
