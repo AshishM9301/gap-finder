@@ -7,6 +7,7 @@ own tasks.
 import uuid
 from datetime import datetime
 from decimal import Decimal
+from typing import Any
 
 from sqlalchemy import (
     BigInteger,
@@ -18,10 +19,12 @@ from sqlalchemy import (
     Numeric,
     String,
     Text,
+    UniqueConstraint,
     Uuid,
     func,
     true,
 )
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -53,4 +56,104 @@ class LLMCall(Base):
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now(), index=True
+    )
+
+
+class Task(Base):
+    """The runtime's task row: the manager's brief, persisted (AGENT_PROTOCOL §4)."""
+
+    __tablename__ = "tasks"
+    __table_args__ = (
+        CheckConstraint(
+            "status in ('ready', 'in-progress', 'review', 'done', 'blocked', 'escalated')",
+            name="ck_tasks_status",
+        ),
+        CheckConstraint("role in ('manager', 'worker')", name="ck_tasks_role"),
+        UniqueConstraint("job_id", "seq", name="uq_tasks_job_seq"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    job_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False, index=True)
+    seq: Mapped[int] = mapped_column(Integer, nullable=False)
+    title: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(16), nullable=False, server_default="ready", index=True
+    )
+    role: Mapped[str] = mapped_column(String(16), nullable=False, server_default="worker")
+    objective: Mapped[str] = mapped_column(Text, nullable=False)
+    brief: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    acceptance: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    allowed_tools: Mapped[list[str]] = mapped_column(
+        ARRAY(Text), nullable=False, server_default="{}"
+    )
+    max_tool_calls: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    max_model_calls: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    attempt: Mapped[int] = mapped_column(Integer, nullable=False, server_default="1")
+    parent_task_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class TaskReport(Base):
+    __tablename__ = "task_reports"
+    __table_args__ = (
+        CheckConstraint("status in ('done', 'failed')", name="ck_task_reports_status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    task_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False, index=True)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    summary: Mapped[str] = mapped_column(Text, nullable=False)
+    findings: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    claims: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False, default=list)
+    artifacts: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False, default=list)
+    self_check: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False, default=list)
+    error: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    diagnosis: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class TaskVerification(Base):
+    __tablename__ = "task_verifications"
+    __table_args__ = (
+        CheckConstraint(
+            "decision in ('accept', 'revise', 'reassign', 'retry', 'split', 'escalate', 'skip')",
+            name="ck_task_verifications_decision",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    task_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False, index=True)
+    decision: Mapped[str] = mapped_column(String(16), nullable=False)
+    checks: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    rationale: Mapped[str] = mapped_column(Text, nullable=False)
+    confidence: Mapped[float] = mapped_column(nullable=False, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class Decision(Base):
+    __tablename__ = "decisions"
+    __table_args__ = (
+        CheckConstraint(
+            "decision in ('accept', 'revise', 'reassign', 'retry', 'split', 'escalate', 'skip')",
+            name="ck_decisions_decision",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    job_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False, index=True)
+    task_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
+    decision: Mapped[str] = mapped_column(String(16), nullable=False)
+    rationale: Mapped[str] = mapped_column(Text, nullable=False)
+    next_task: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
     )

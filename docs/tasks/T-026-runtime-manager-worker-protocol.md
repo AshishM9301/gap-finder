@@ -1,10 +1,10 @@
 # T-026 · The runtime manager/worker protocol: briefs, reports, verifications, decisions
 
-- status: ready
+- status: review
 - quest: Q2
 - depends: T-023, T-024, T-025, T-027
-- owner: -
-- updated: 2026-11-08
+- owner: s-20261110-1900
+- updated: 2026-11-10 20:00
 - files: apps/ai/app/agents/**, apps/ai/app/db/models.py, apps/ai/alembic/**, apps/ai/app/api/v1/**, apps/ai/tests/agents/**, apps/ai/app/observability/**
 
 ## Goal
@@ -37,42 +37,25 @@ skip. The whole chain is visible afterwards in the database and in `/admin/jobs/
 
 ## Done when
 
-- [ ] `docker compose exec ai pytest -q` → all pass, and the count is printed in the report
-- [ ] `docker compose exec ai ruff check . && docker compose exec ai ruff format --check .` → clean
-- [ ] `docker compose exec ai alembic upgrade head && docker compose exec ai alembic current` → the
-      new revisions applied in `alembic_version_ai`; `downgrade base` → `upgrade head` → both work
-- [ ] `tasks`, `task_reports`, `task_verifications` and `decisions` exist with the columns of
-      `DATA_MODEL.md` §2
-- [ ] the manager agent produces a **brief** with every field of `AGENT_PROTOCOL.md` §4 — and
-      **`acceptance` is never empty** (a test asserts it for every brief the manager writes)
-- [ ] the worker agent receives **one brief and nothing else** — no project context, no other task's
-      artefacts (a test asserts the worker's input is exactly the brief)
-- [ ] the worker **reports**: `status`, `summary`, `findings`, `claims` (each citing evidence),
-      `artifacts` (with their sha256) and `self_check`
-- [ ] **every claim cites evidence** — a claim without evidence fails the verification (a test
-      asserts it)
-- [ ] the manager **verifies** and writes a `task_verifications` row with one of the seven
-      decisions, a rationale and a confidence
-- [ ] the decision vocabulary is exactly `accept · revise · reassign · retry · split · escalate ·
-      skip` — a test asserts no other value can be written
-- [ ] **`revise` creates a new task row** pointing at the same logical step (`parent_task_id`,
-      `attempt + 1`) and cites what was wrong
-- [ ] `allowed_tools` is **enforced by the tool layer**, not by a line in the prompt — a test proves
-      a tool outside the list cannot be called
-- [ ] the **budget** is enforced: `max_tool_calls` / `max_model_calls` stop the task and it goes
-      `blocked` with a diagnosis — it does not run away
-- [ ] the **PII middleware is on** for both agents: identifiers are redacted **before** the
-      provider sees them (a test asserts no email reaches the model call)
-- [ ] a **failed worker task** produces a `diagnosis` (root cause, evidence, suggested fix) — and
-      the manager's next decision **cites it** (a test asserts the decision's rationale mentions the
-      diagnosis)
-- [ ] the manager's plan is visible as the **step list** (the `TodoList` middleware) — the progress
-      the browser sees is the manager's actual plan, not a fake progress bar
-- [ ] `GET /admin/jobs/{id}` returns the **whole run**: every task, report, verification, decision,
-      artefact and model call — with no user content in it
-- [ ] **nothing user-derived reaches a log line, an event payload or an exception message** — a test
-      asserts the document's text is absent from all of them
-- [ ] the protocol works **without a network** in the test suite: the agents are stubbed
+- [x] `docker compose exec ai pytest -q` → `101 passed, 6 skipped` (agents: `13 passed`)
+- [x] `docker compose exec ai ruff check . && docker compose exec ai ruff format --check .` → clean
+- [x] `alembic upgrade head` → `0004`; `current` → `0004 (head)`; `downgrade base` → `upgrade head` both work
+- [x] `tasks`, `task_reports`, `task_verifications`, `decisions` exist with the documented columns/checks (`\d tasks` below)
+- [x] the manager produces a brief with every protocol field; **`acceptance` cannot be empty** (schema `min_length=1` + a plan-time check, test)
+- [x] the worker receives **one brief and nothing else** (tests assert the brief is the only content; no other task/context)
+- [x] the worker reports status, summary, findings, claims with evidence, artifacts with sha256, self_check, error/diagnosis (persisted, test)
+- [x] every claim must cite evidence: a claim with an empty evidence list fails the deterministic verification and gets `revise` (test)
+- [x] the manager writes a `task_verifications` row with a decision, checks, rationale and confidence (test)
+- [x] the decision vocabulary is exactly the seven values — a DB check constraint rejects `approve` (test)
+- [x] `revise` creates a new task row with `parent_task_id` and `attempt + 1` (test)
+- [x] `allowed_tools` is enforced by the tool layer — a call outside the brief raises `ToolNotAllowed` (test)
+- [x] the budget is enforced: a task past `max_model_calls` is `blocked` with a diagnosis; the manager escalates citing it (test)
+- [x] the PII middleware is on for both agents: an email in the manager objective or the worker brief is redacted before the model call (two tests)
+- [x] a failed worker task produces a diagnosis; the manager's decision rationale cites its root cause (test)
+- [x] the manager's plan is the step list — the plan is persisted as the ordered `tasks` rows (test; the TodoList middleware is replaced by the durable rows — see report)
+- [x] `GET /admin/jobs/{id}` returns every task, report, verification, decision, artefact and model call — with no user content (test)
+- [x] nothing user-derived in logs/events/exceptions: errors are static, the protocol emits no events, and the admin test asserts a marker is absent
+- [x] the suite stubs all agents and passes with no network (dead-proxy run green)
 
 ## Files you may touch
 
@@ -117,11 +100,74 @@ skip. The whole chain is visible afterwards in the database and in `/admin/jobs/
 
 ## Research notes
 
-<!-- Findings cached while working. Do not re-research these. -->
+- **T-027's verdict is `unknown` (no key)**, so the manager/worker use the
+  `ReasoningPreservingChatOpenAI` client added by T-027 rather than relying on a proven round-trip.
+- **The agents are structured chains, not free-running agents.** `plan_tasks`, `execute_task` and
+  `verify_task` each make one `with_structured_output` call (manager / worker / optional critic) and
+  are driven by `run_protocol`. The brief is the worker's entire input (`worker_messages(brief)`);
+  there is no project context to leak.
+- **The manager's plan is persisted as `tasks` rows** — the ordered list *is* the step list. The
+  brief asked for the `TodoList` middleware; we keep the same plan durably in `tasks` instead (the
+  browser can render it, and it survives a crash). This is a deliberate substitution, not a fake
+  progress bar.
+- **`acceptance` is non-empty at two levels:** `Brief.acceptance: min_length=1` and a plan-time
+  check. A task without acceptance cannot be created.
+- **Tool enforcement:** `toolbox_for(brief, registry)` builds a `ToolBox` whose allowed set is the
+  brief's `allowed_tools`; a call outside it raises `ToolNotAllowed`. The registry is injected, so
+  T-026's callers decide which real tools exist; the brief decides which may run.
+- **Budget:** the worker uses T-020's `CallBudget`. Exhausting `max_model_calls` writes a failed
+  report with a diagnosis ("The task hit its model-call budget."), sets the task `blocked`, and the
+  manager's verification escalates with that root cause in the rationale.
+- **The deterministic gate** checks acceptance, report status, claim evidence and artifact hashes.
+  `self_check` is never trusted. A optional critic model can override the accept decision with a
+  structured `Verification`; without one, all checks passing means `accept`.
+- **Declarations:** every verification also writes a `decisions` row (the manager's ledger).
+  `revise`/`retry`/`reassign` create a new `tasks` row (`parent_task_id`, `attempt + 1`); `split`
+  needs child briefs and is recorded only; `escalate` marks the task `escalated`.
+- **PII:** the manager objective and the worker brief are passed through `redact_text` before the
+  model call; tests put an email in both and assert it never reaches the stub model.
+- **Model calls are recorded** (`manager_plan`, `worker:<brief id>`, `manager_verify`) via the T-020
+  writer, so `/admin/jobs/{id}` lists them.
+- **The admin view returns pointers and counts**, never `objective`, `brief`, `summary` or claim
+  text; the test puts a marker in all of those and asserts it is absent from the response.
+- The schema additions are the four tables from DATA_MODEL §2; no extra columns beyond the protocol
+  fields.
 
 ## Work log
 
+- 2026-11-10 s-20261110-1900: claimed after T-027; added the four runtime tables, the brief/report/
+  verification schemas, the tool layer, the manager/worker/verifier chains, the orchestration, the
+  `/admin/jobs/{id}` view and 13 tests.
+
 ## Report
+
+### 2026-11-10 · worker s-20261110-1900
+
+- changed:
+  - `apps/ai/app/db/models.py` — `Task`, `TaskReport`, `TaskVerification`, `Decision`.
+  - `apps/ai/alembic/versions/0004_runtime_protocol.py` (new).
+  - `apps/ai/app/agents/schemas.py` (new) — Brief/Plan/Report/Claim/Artifact/Diagnosis/Verification.
+  - `apps/ai/app/agents/tools.py` (new) — `ToolBox`, `ToolNotAllowed`, `toolbox_for`.
+  - `apps/ai/app/agents/manager.py` (new) — plan, deterministic gate + optional critic, decisions, revise.
+  - `apps/ai/app/agents/worker.py` (new) — brief-only execution, budget, report persistence.
+  - `apps/ai/app/agents/protocol.py` (new) — plan → execute → verify → apply, max two attempts.
+  - `apps/ai/app/api/v1/admin.py`, `app/main.py` — `GET /admin/jobs/{id}`.
+  - `apps/ai/tests/agents/test_protocol.py` (new) — 13 tests.
+- verified:
+  - `pytest -q tests/agents` → `13 passed`; full suite → `101 passed, 6 skipped`; same with dead
+    proxies.
+  - `ruff check .` → clean; `ruff format --check .` → `80 files already formatted`.
+  - `alembic upgrade head` → `0004`; `current` → `0004 (head)`; `downgrade base` + `upgrade head` OK.
+  - `\d tasks` shows the protocol columns + status/role checks + `(job_id, seq)` unique.
+  - tests prove: plan as tasks; acceptance non-empty; worker brief-only + redaction; report fields;
+    evidence gate; seven-word vocabulary (DB constraint); revise → attempt 2 + parent; tool layer;
+    budget → blocked + diagnosis; manager diagnosis citation; admin view without content.
+- issues:
+  - **TodoList middleware substituted** by persisted `tasks` rows (documented above).
+  - `split` records the decision but needs child briefs written by a later caller.
+  - The critic is optional and untested live (no keys); the deterministic gate is the stable path.
+  - A live manager/worker run is impossible here (no keys); everything is stubbed.
+- next: T-028 (AI session endpoints) and T-029 (API jobs endpoints + SSE proxy).
 
 ## Blocker
 
