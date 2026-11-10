@@ -1,10 +1,10 @@
 # T-024 · Chain: extract the candidate profile (structured output, every claim cited)
 
-- status: review
+- status: done
 - quest: Q2
 - depends: T-020, T-021
 - owner: s-20261110-1200
-- updated: 2026-11-10 13:00
+- updated: 2026-11-10 15:35
 - files: apps/ai/app/chains/**, apps/ai/app/prompts/**, apps/ai/app/schemas/**, apps/ai/tests/chains/**, apps/ai/app/observability/**
 
 ## Goal
@@ -142,3 +142,49 @@ from**. The output is a validated object, not prose, so the matcher and the gate
 ## Manager diagnosis
 
 ## Manager review
+
+### 2026-11-10 · manager s-20261110-1535
+- verdict: **accepted**
+- checked: the worker's suite **plus an independent probe** the manager wrote and ran inside the ai
+  container (**24 checks, 0 failures**).
+  - `pytest -q tests/chains` → `9 passed, 1 skipped` (the live extraction — no key, skipped, not
+    faked); the full ai suite → `74 passed, 3 skipped`, and the same with dead proxies → **no test
+    touches the network**. `ruff check .` → clean; `ruff format --check .` → `64 files already
+    formatted`.
+  - **The happy path**: the skill is extracted, and its evidence points at **exactly the quote** in
+    the document — the manager read `text[char_start:char_end]` and it *is* the quoted text
+    (`'PostgreSQL and Redis.'`); the span label matches the offsets (`chars 69-90`), the page is
+    resolved to **1**, the years are extracted (**8.0**), and `prompt_versions == {"profile": "p1"}`.
+  - **The ledger**: **exactly one** `llm_calls` row for the extraction, carrying the tokens
+    (321/123), `ok=true` and the step `extract_profile`.
+  - **A quote that is not in the document** → refused with *"The model cited evidence that is not in
+    the document."* — and **the quote is never echoed** (the manager planted a marker in the quote
+    and it did not appear in the error).
+  - **A claim that is not in its quote** → refused (*"The cited evidence does not support the
+    claim."*).
+  - **An empty quote** → rejected by the schema (*"The model did not return a valid profile."*).
+  - **A provider failure** → refused with a static message that carries **no provider detail**, and
+    the row is `ok=false` with the error **class only** (`'RuntimeError'`) and **no key**.
+  - The model input is the **redacted** document ✓.
+- notes:
+  - **The central design decision is the right one, and the manager checked it closely: the model
+    produces a verbatim quote and the chain computes the offsets.** Model-generated offsets would
+    be guesswork; here the chain searches the document (exact, then case-insensitive), maps the
+    match to a page, and returns `Evidence(artifact, span, char_start, char_end, page)`. The
+    manager verified the span against the document text directly.
+  - **The chain's page assembly uses the same `"\n\n"` join as the parser**, so the offsets index
+    the *parser's* assembled text and a claim can be pointed back at the document the user uploaded.
+  - **A failure never carries the document.** The quote-not-found error is a fixed sentence, the
+    provider error is re-raised as a static message with `from None` (no chained exception text),
+    and the ledger stores the exception **class**. The manager checked all three.
+  - **One documented corner, accepted:** a quote containing a redacted email or URL will not
+    resolve — the model sees the redacted text and the chain searches the original. The chain
+    **refuses** rather than citing a span that does not exist, which is the right failure. The
+    worker documented it instead of hiding it.
+  - **Long documents are truncated, not chunked** — cut at the last paragraph/sentence/space within
+    `PROFILE_MAX_CHARS` (12 000) and the removal is reported as
+    `document_truncated:<n chars>`. Truncation is visible, never silent ✓.
+  - **Not yet done (by design):** the profile is not persisted by a job — T-026 wires the chain
+    into the worker and writes `prompt_versions` to the job row.
+- next: **T-025** (the JD chain) is the sibling task and can start now; **T-026** (the runtime
+  protocol) wires this chain into the worker.

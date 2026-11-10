@@ -42,7 +42,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 | T-021 | Parsers: PDF (PyMuPDF), DOCX, TXT + OCR fallback + quality flags | [x] | s-20261109-0900 | T-004 | [T-021](T-021-parsers-pdf-docx-txt-ocr.md) |
 | T-022 | Chunking + embeddings + the pgvector store (off until a provider exists) | [x] | s-20261109-1100 | T-003, T-021 | [T-022](T-022-chunking-and-pgvector-store.md) |
 | T-023 | Queue + worker + job_events + Redis pub/sub + SSE | [x] | s-20261110-0900 | T-003, T-004 | [T-023](T-023-queue-worker-and-events.md) |
-| T-024 | Chain: extract the candidate profile (structured output) | [>] | s-20261110-1200 | T-020, T-021 | [T-024](T-024-extract-the-candidate-profile.md) |
+| T-024 | Chain: extract the candidate profile (structured output) | [x] | s-20261110-1200 | T-020, T-021 | [T-024](T-024-extract-the-candidate-profile.md) |
 | T-025 | Chain: extract the JD requirements (structured output) | [ ] | - | T-020, T-021 | [T-025](T-025-extract-the-jd-requirements.md) |
 | T-026 | The runtime manager/worker protocol: briefs, reports, verifications, decisions | [ ] | - | T-023, T-024, T-025, T-027 | [T-026](T-026-runtime-manager-worker-protocol.md) |
 | T-027 | Provider spike: MiniMax tool-calling + the `reasoning_content` round-trip | [ ] | - | T-020 | [T-027](T-027-minimax-tool-calling-spike.md) |
@@ -744,6 +744,35 @@ the schema agree.
 
 **Next: T-024/T-025** (the two chains) and **T-027** (the spike); **T-026** replaces the
 placeholder handler, **T-029** proxies the stream to the browser.
+
+### 2026-11-10 · manager s-20261110-1535 — T-024 verification (the profile chain)
+
+T-024 came back at `review` (worker `s-20261110-1200`). **Verdict: accepted.**
+
+`pytest tests/chains` → 9 passed, 1 skipped (the live extraction — no key, skipped, **not faked**);
+the full ai suite → 74 passed, 3 skipped, the same with dead proxies · ruff clean.
+
+**The manager wrote an independent probe** (24 checks, 0 failures): the skill is extracted and its
+evidence points at **exactly the quote** in the document (the manager read `text[char_start:char_end]`
+and it *is* the quoted text) · the span label matches the offsets (`chars 69-90`) · the page is
+resolved to 1 · the years are extracted (8.0) · `prompt_versions == {"profile": "p1"}` · **exactly one
+`llm_calls` row** with the tokens and `ok=true` · a quote that is not in the document is refused and
+**the quote is never echoed** (the manager planted a marker in it) · a claim that is not in its quote
+is refused · an empty quote is rejected by the schema · a provider failure is refused with a static
+message and the row carries the error **class only** (`'RuntimeError'`), no key.
+
+**The central design decision is the right one:** the **model produces a verbatim quote and the chain
+computes the offsets** — model-generated offsets would be guesswork. The chain searches the
+document (exact, then case-insensitive), maps the match to a page, and the offsets index the
+*parser's* assembled text (the same `"\n\n"` join), so a claim can be pointed back at the document
+the user uploaded.
+
+**One documented corner, accepted:** a quote containing a redacted email or URL will not resolve
+(the model sees the redacted text, the chain searches the original) — and the chain **refuses**
+rather than citing a span that does not exist.
+
+**Next: T-025** (the JD chain, the sibling task) and **T-027** (the spike); **T-026** wires this
+chain into the worker.
 
 **One more manager fix, found while restarting the stack:** `scripts/dev.ps1` — the documented way
 to start everything — **died on a normal build**. `docker compose` writes its progress to *stderr*,
