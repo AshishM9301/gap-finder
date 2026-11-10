@@ -99,9 +99,25 @@ def require_in_quote(claim: str, quote: str) -> None:
         raise EvidenceError("The cited evidence does not support the claim.")
 
 
-def require_number(quote: str) -> None:
+def require_number(quote: str, value: float | None = None) -> None:
+    """The quote must carry the number.
+
+    Two levels:
+    * with no `value`: the quote must contain **a** digit — the evidence for a *total* years of
+      experience, which is an inference (dates, a stated range) and has no single source line.
+    * with a `value`: the quote must contain **that** number. A JD's minimum is a literal the JD
+      states, so "3+ years of Python" cannot be the evidence for a claim of 10 years — the number
+      has to be in the quote, or the claim is not supported by its own evidence.
+    """
     if not any(char.isdigit() for char in quote):
         raise EvidenceError("The numeric requirement has no numeric source.")
+    if value is None:
+        return
+    candidates = {str(value)}
+    if float(value).is_integer():
+        candidates.add(str(int(value)))
+    if not any(candidate in quote for candidate in candidates):
+        raise EvidenceError("The cited evidence does not state the claimed number.")
 
 
 async def record_model_call(

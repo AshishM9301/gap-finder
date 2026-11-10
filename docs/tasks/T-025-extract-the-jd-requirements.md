@@ -1,10 +1,10 @@
 # T-025 · Chain: extract the JD requirements (structured output, every claim cited)
 
-- status: review
+- status: done
 - quest: Q2
 - depends: T-020, T-021
 - owner: s-20261110-1500
-- updated: 2026-11-10 16:00
+- updated: 2026-11-10 15:50
 - files: apps/ai/app/chains/**, apps/ai/app/prompts/**, apps/ai/app/schemas/**, apps/ai/tests/chains/**, apps/ai/app/observability/**
 
 ## Goal
@@ -135,3 +135,52 @@ every requirement citing the span of the JD that demands it.
 ## Manager diagnosis
 
 ## Manager review
+
+### 2026-11-10 · manager s-20261110-1550
+- verdict: **accepted** (with one manager-applied defect fix — see below)
+- checked: the worker's suite **plus an independent probe** the manager wrote and ran inside the ai
+  container (**31 checks, 0 failures**), **plus a regression re-run of the T-024 probe** after the
+  refactor.
+  - `pytest -q tests/chains` → `19 passed, 2 skipped` (21 with the manager's two regression tests);
+    the full ai suite → `84 passed, 4 skipped` (86 now), and the same with dead proxies → **no test
+    touches the network**. `ruff check .` → clean; `ruff format --check .` → `69 files already
+    formatted`.
+  - **The required / nice-to-have flags**: the manager's JD says *"Required: 3+ years of Python"*,
+    *"Experience with PostgreSQL is a plus"* and *"Nice to have: Kafka and Docker"* — and the chain
+    returned `Python required=True`, `PostgreSQL required=False`, `Kafka required=False` ✓.
+  - The per-skill `min_years` is kept (**3.0**) and a skill with no minimum has `None` ✓; the
+    overall minimum is extracted (3.0) with its own evidence ✓; the certification came back
+    `required=True` ✓.
+  - **The span points at the quote** (`JD[char_start:char_end]` *is* *"3+ years of Python
+    experience."*) ✓ and `prompt_versions == {"requirements": "p1"}` ✓.
+  - **The ledger**: exactly **one** `llm_calls` row, step `extract_requirements`, with the tokens
+    (222/111) and `ok=true` ✓.
+  - **The prompt states the wording rules** — the manager checked that it names *required / must have
+    / essential / minimum* **and** *nice to have / preferred / a plus / bonus* ✓.
+  - A quote that is not in the JD → refused and **never echoed** ✓; a claim that is not in its quote →
+    refused ✓; years with no numeric source → refused ✓; a provider failure → a static message with
+    the row carrying the error **class only** ✓.
+  - **The T-024 regression re-run**: the manager re-ran the whole T-024 probe against the refactored
+    code — **24/24, identical results** (the same spans, the same prompt version, the same error
+    messages). The shared-support refactor changed **no** behaviour.
+- notes:
+  - **The shared `app/chains/support.py` is the right call.** The two sibling chains now share the
+    page/offset assembly, the truncation, the quote→span resolution, the claim checks and the ledger
+    record, so the citation rules **cannot drift** between them — and the manager proved it by
+    re-running T-024's probe after the refactor.
+  - **Manager fix — a real defect the worker's tests missed.** `require_number()` only checked that
+    the quote contained **a** digit, not that it contained **the number the model claimed**. So a
+    model could claim `min_years: 10` citing *"3+ years of Python"* and the chain would accept it
+    as verified evidence — and that number is what the score uses. The manager changed the rule: when
+    a value is known, the quote must contain **that** number (the per-skill `min_years` and the
+    overall one), with two regression tests. The **profile** chain deliberately keeps the digit-only
+    rule, because a *total* years of experience is an inference from dates and has no single source
+    line — the two cases are genuinely different and now they are treated differently.
+  - **The `required` flag is preserved from the model**, and the wording rules live in the prompt. The
+    chain faithfully carries the model's classification and does not second-guess it — so the
+    accuracy of `required` depends on the model reading the prompt. That is the honest characterisation
+    of where the risk sits.
+  - **Not yet done (by design):** the requirements are not persisted by a job — T-026 wires both
+    chains into the worker.
+- next: **T-027** (the MiniMax spike) and then **T-026** (the runtime protocol), which wires both
+  chains into the worker and persists the artefacts.

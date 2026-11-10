@@ -43,7 +43,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 | T-022 | Chunking + embeddings + the pgvector store (off until a provider exists) | [x] | s-20261109-1100 | T-003, T-021 | [T-022](T-022-chunking-and-pgvector-store.md) |
 | T-023 | Queue + worker + job_events + Redis pub/sub + SSE | [x] | s-20261110-0900 | T-003, T-004 | [T-023](T-023-queue-worker-and-events.md) |
 | T-024 | Chain: extract the candidate profile (structured output) | [x] | s-20261110-1200 | T-020, T-021 | [T-024](T-024-extract-the-candidate-profile.md) |
-| T-025 | Chain: extract the JD requirements (structured output) | [>] | s-20261110-1500 | T-020, T-021 | [T-025](T-025-extract-the-jd-requirements.md) |
+| T-025 | Chain: extract the JD requirements (structured output) | [x] | s-20261110-1500 | T-020, T-021 | [T-025](T-025-extract-the-jd-requirements.md) |
 | T-026 | The runtime manager/worker protocol: briefs, reports, verifications, decisions | [ ] | - | T-023, T-024, T-025, T-027 | [T-026](T-026-runtime-manager-worker-protocol.md) |
 | T-027 | Provider spike: MiniMax tool-calling + the `reasoning_content` round-trip | [ ] | - | T-020 | [T-027](T-027-minimax-tool-calling-spike.md) |
 | T-028 | AI: the session endpoints the API calls (purge, running, the session's jobs) | [ ] | - | T-023 | [T-028](T-028-ai-session-endpoints.md) |
@@ -773,6 +773,40 @@ rather than citing a span that does not exist.
 
 **Next: T-025** (the JD chain, the sibling task) and **T-027** (the spike); **T-026** wires this
 chain into the worker.
+
+### 2026-11-10 · manager s-20261110-1550 — T-025 verification (the JD requirements chain)
+
+T-025 came back at `review` (worker `s-20261110-1500`). **Verdict: accepted.**
+
+`pytest tests/chains` → 19 passed, 2 skipped (the full ai suite 84 passed, 4 skipped, the same with
+dead proxies) · ruff clean.
+
+**The manager wrote an independent probe** (31 checks, 0 failures): the **required / nice-to-have
+flags** are right — *"Required: 3+ years of Python"* → `required=True`, *"Experience with
+PostgreSQL is a plus"* and *"Nice to have: Kafka"* → `required=False` · the per-skill `min_years`
+is kept (3.0) and a skill with no minimum has `None` · the overall minimum is extracted with its
+own evidence · the certification is `required=True` · **the span points at the quote** ·
+`prompt_versions == {"requirements": "p1"}` · **one** `llm_calls` row with the tokens · **the prompt
+names all seven wording cues** (required / must have / essential / minimum **and** nice to have /
+preferred / a plus / bonus) · a quote not in the JD is refused and never echoed · a claim not in its
+quote is refused · years with no numeric source are refused · a provider failure is refused with a
+static message and the row carries the error **class only**.
+
+**The regression re-run that mattered:** the worker refactored the profile chain onto a new shared
+`app/chains/support.py`. The manager **re-ran the whole T-024 probe** against the refactored code —
+**24/24, identical results** (the same spans, the same prompt version, the same error messages).
+The refactor changed no behaviour, and the two sibling chains can no longer drift.
+
+**Manager fix — a real defect the worker's tests missed.** `require_number()` only checked that the
+quote contained **a** digit, not that it contained **the number the model claimed** — so a model
+could claim `min_years: 10` citing *"3+ years of Python"* and the chain would accept it as
+verified evidence, and that number is what the score uses. The rule now requires the quote to carry
+**that** number (per-skill and overall), with two regression tests. The **profile** chain keeps the
+digit-only rule on purpose: a *total* years of experience is an inference from dates with no single
+source line — the two cases are genuinely different and are now treated differently.
+
+**Next: T-027** (the MiniMax spike), then **T-026** (the runtime protocol), which wires both
+chains into the worker.
 
 **One more manager fix, found while restarting the stack:** `scripts/dev.ps1` — the documented way
 to start everything — **died on a normal build**. `docker compose` writes its progress to *stderr*,

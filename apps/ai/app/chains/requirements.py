@@ -147,7 +147,10 @@ async def extract_requirements(
                 MinimumYears(
                     value=llm_requirements.min_years.value,
                     evidence=_resolved_years(
-                        llm_requirements.min_years.evidence.quote, pages, full_text
+                        llm_requirements.min_years.evidence.quote,
+                        llm_requirements.min_years.value,
+                        pages,
+                        full_text,
                     ),
                 )
                 if llm_requirements.min_years is not None
@@ -176,10 +179,10 @@ async def extract_requirements(
 
 def _resolved_skill(item, pages: list[Page], full_text: str):
     if item.min_years is not None:
-        require_number(item.evidence.quote)
+        require_number(item.evidence.quote, item.min_years)
     return _resolve_claim(item.name, item.evidence.quote, pages, full_text)
 
 
-def _resolved_years(quote: str, pages: list[Page], full_text: str):
-    require_number(quote)
+def _resolved_years(quote: str, value: float, pages: list[Page], full_text: str):
+    require_number(quote, value)
     return resolve_evidence(quote, pages, full_text)

@@ -240,6 +240,44 @@ async def test_a_years_requirement_needs_a_numeric_source(
         )
 
 
+async def test_a_years_requirement_must_state_the_number_it_claims(
+    db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
+) -> None:
+    """The quote has a number in it — but not the number the model claimed.
+
+    "3+ years of Python" is not evidence for "10 years of Python". The number is what the score
+    uses, so the evidence has to carry it.
+    """
+    requirements = _valid_requirements()
+    requirements.skills[0] = LLMSkillRequirement(
+        name="Python",
+        required=True,
+        min_years=10,
+        evidence=LLMEvidence(quote="3+ years of Python experience."),
+    )
+
+    with pytest.raises(RequirementsExtractionError) as caught:
+        await extract_requirements(
+            db, job_id=job_id, documents=[_document()], model=FakeModel(requirements)
+        )
+
+    assert "10" not in str(caught.value)
+
+
+async def test_an_overall_years_requirement_must_state_the_number_it_claims(
+    db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
+) -> None:
+    requirements = _valid_requirements()
+    requirements.min_years = LLMMinimumYears(
+        value=10, evidence=LLMEvidence(quote="Minimum of 3 years of professional experience.")
+    )
+
+    with pytest.raises(RequirementsExtractionError):
+        await extract_requirements(
+            db, job_id=job_id, documents=[_document()], model=FakeModel(requirements)
+        )
+
+
 async def test_the_call_is_recorded(
     db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
 ) -> None:
