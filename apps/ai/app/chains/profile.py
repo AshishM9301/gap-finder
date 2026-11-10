@@ -7,7 +7,6 @@ text never enters an exception or a log line.
 """
 
 import uuid
-from dataclasses import dataclass
 from time import perf_counter
 from typing import Any, Protocol
 
@@ -16,12 +15,20 @@ from langchain_core.messages import AIMessage
 from pydantic import BaseModel, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.chains.support import (
+    EvidenceError,
+    Page,
+    pages_from_documents,
+    record_model_call,
+    require_in_quote,
+    require_number,
+    resolve_evidence,
+    tokens_from_message,
+    truncate_to,
+)
 from app.core.config import get_settings
-from app.core.cost import estimate_cost
-from app.llm.caller import provider_for, row_role
 from app.llm.pii import redact_text
 from app.llm.registry import Role, model_for
-from app.observability.usage import record_llm_call
 from app.prompts.profile import PROFILE_PROMPT_VERSION, profile_messages
 from app.schemas.profile import (
     CandidateProfile,
@@ -49,112 +56,14 @@ class StructuredModel(Protocol):
     ) -> Any: ...
 
 
-@dataclass(frozen=True)
-class _Page:
-    text: str
-    start: int
-    end: int
-    source: str
-    number: int | None
+def _resolve_claim(claim: str, quote: str, pages: list[Page], full_text: str) -> Evidence:
+    require_in_quote(claim, quote)
+    return resolve_evidence(quote, pages, full_text)
 
 
-def _pages(documents: list[Document]) -> tuple[list[_Page], str]:
-    pages: list[_Page] = []
-    cursor = 0
-
-    for index, document in enumerate(documents):
-        text = document.page_content
-        if not text:
-            continue
-        if pages:
-            cursor += 2  # the "\n\n" join
-        start = cursor
-        cursor += len(text)
-        pages.append(
-            _Page(
-                text=text,
-                start=start,
-                end=cursor,
-                source=str(document.metadata.get("source") or "document"),
-                number=int(document.metadata.get("page") or index + 1),
-            )
-        )
-
-    return pages, "\n\n".join(page.text for page in pages)
-
-
-def _truncate(text: str, limit: int) -> int:
-    window = text[:limit]
-    cut = window.rfind("\n\n")
-    if cut < limit // 2:
-        cut = window.rfind(". ")
-    if cut < limit // 2:
-        cut = window.rfind(" ")
-    return cut if cut > 0 else limit
-
-
-def _tokens(message: AIMessage | None) -> tuple[int, int]:
-    if message is None:
-        return 0, 0
-    usage = getattr(message, "usage_metadata", None) or {}
-    return int(usage.get("input_tokens") or 0), int(usage.get("output_tokens") or 0)
-
-
-def _resolve_evidence(quote: str, pages: list[_Page], full_text: str) -> Evidence:
-    index = full_text.find(quote)
-    if index == -1:
-        index = full_text.lower().find(quote.lower())
-    if index == -1:
-        # The quote is document content: never echo it.
-        raise ProfileExtractionError("The model cited evidence that is not in the document.")
-
-    end = index + len(quote)
-    page = next(
-        (candidate for candidate in pages if candidate.start <= index < candidate.end), None
-    )
-    return Evidence(
-        artifact=page.source if page else pages[0].source,
-        span=f"chars {index}-{end}",
-        char_start=index,
-        char_end=end,
-        page=page.number if page else None,
-    )
-
-
-def _require(claim: str, quote: str) -> None:
-    if claim.strip().lower() not in quote.lower():
-        raise ProfileExtractionError("The cited evidence does not support the claim.")
-
-
-async def _record(
-    db: AsyncSession,
-    *,
-    job_id: uuid.UUID,
-    task_id: uuid.UUID | None,
-    step: str,
-    role: Role,
-    model_name: str,
-    input_tokens: int,
-    output_tokens: int,
-    latency_ms: int,
-    ok: bool,
-    error: str | None,
-) -> None:
-    await record_llm_call(
-        db,
-        job_id=job_id,
-        task_id=task_id,
-        step=step,
-        role=row_role(role),
-        provider=provider_for(role),
-        model=model_name,
-        input_tokens=input_tokens,
-        output_tokens=output_tokens,
-        cost_usd=estimate_cost(role, input_tokens, output_tokens),
-        latency_ms=latency_ms,
-        ok=ok,
-        error=error,
-    )
+def _resolve_years(quote: str, pages: list[Page], full_text: str) -> Evidence:
+    require_number(quote)
+    return resolve_evidence(quote, pages, full_text)
 
 
 async def extract_profile(
@@ -167,7 +76,7 @@ async def extract_profile(
     model: StructuredModel | None = None,
     max_chars: int | None = None,
 ) -> CandidateProfile:
-    pages, full_text = _pages(documents)
+    pages, full_text = pages_from_documents(documents)
     if not pages or not full_text.strip():
         raise ProfileExtractionError("The document has no text to profile.")
 
@@ -175,11 +84,10 @@ async def extract_profile(
     warnings: list[str] = []
     model_text = full_text
     if len(model_text) > limit:
-        cut = _truncate(model_text, limit)
+        cut = truncate_to(model_text, limit)
         warnings.append(f"document_truncated:{len(model_text) - cut}")
         model_text = model_text[:cut]
 
-    # PII is redacted before the provider sees the text (the same detectors as T-020).
     prompt_text = redact_text(model_text)
     chat_model = model or model_for(role)
     structured = chat_model.with_structured_output(LLMProfile, include_raw=True)
@@ -188,7 +96,7 @@ async def extract_profile(
     try:
         result = await structured.ainvoke(profile_messages(prompt_text))
     except Exception as error:
-        await _record(
+        await record_model_call(
             db,
             job_id=job_id,
             task_id=task_id,
@@ -197,7 +105,7 @@ async def extract_profile(
             model_name=str(getattr(chat_model, "model_name", "unknown")),
             input_tokens=0,
             output_tokens=0,
-            latency_ms=int((perf_counter() - started) * 1000),
+            started=started,
             ok=False,
             error=type(error).__name__,
         )
@@ -212,8 +120,9 @@ async def extract_profile(
         parsed = result
         parsing_error = None
 
-    input_tokens, output_tokens = _tokens(raw if isinstance(raw, AIMessage) else None)
-    await _record(
+    input_tokens, output_tokens = tokens_from_message(raw if isinstance(raw, AIMessage) else None)
+    call_ok = parsing_error is None and parsed is not None
+    await record_model_call(
         db,
         job_id=job_id,
         task_id=task_id,
@@ -222,12 +131,12 @@ async def extract_profile(
         model_name=str(getattr(chat_model, "model_name", "unknown")),
         input_tokens=input_tokens,
         output_tokens=output_tokens,
-        latency_ms=int((perf_counter() - started) * 1000),
-        ok=parsing_error is None and parsed is not None,
-        error=None if parsing_error is None and parsed is not None else "StructuredOutputError",
+        started=started,
+        ok=call_ok,
+        error=None if call_ok else "StructuredOutputError",
     )
 
-    if parsing_error is not None or parsed is None:
+    if not call_ok:
         raise ProfileExtractionError("The model did not return a valid profile.")
 
     try:
@@ -277,20 +186,11 @@ async def extract_profile(
             prompt_versions={"profile": PROFILE_PROMPT_VERSION},
             warnings=warnings,
         )
+    except EvidenceError as error:
+        raise ProfileExtractionError(str(error)) from None
     except ProfileExtractionError:
         raise
     except Exception:
         raise ProfileExtractionError("The profile could not be validated.") from None
 
     return profile
-
-
-def _resolve_claim(claim: str, quote: str, pages: list[_Page], full_text: str) -> Evidence:
-    _require(claim, quote)
-    return _resolve_evidence(quote, pages, full_text)
-
-
-def _resolve_years(quote: str, pages: list[_Page], full_text: str) -> Evidence:
-    if not any(char.isdigit() for char in quote):
-        raise ProfileExtractionError("The years of experience have no numeric source.")
-    return _resolve_evidence(quote, pages, full_text)

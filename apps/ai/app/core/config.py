@@ -76,6 +76,9 @@ class Settings(BaseSettings):
     # chains (T-024)
     profile_max_chars: int = 12000
 
+    # chains (T-025)
+    requirements_max_chars: int = 12000
+
     dependency_timeout_seconds: float = 2.5
 
     @property

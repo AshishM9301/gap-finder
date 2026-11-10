@@ -1,10 +1,10 @@
 # T-025 · Chain: extract the JD requirements (structured output, every claim cited)
 
-- status: ready
+- status: review
 - quest: Q2
 - depends: T-020, T-021
-- owner: -
-- updated: 2026-11-08
+- owner: s-20261110-1500
+- updated: 2026-11-10 16:00
 - files: apps/ai/app/chains/**, apps/ai/app/prompts/**, apps/ai/app/schemas/**, apps/ai/tests/chains/**, apps/ai/app/observability/**
 
 ## Goal
@@ -31,27 +31,19 @@ every requirement citing the span of the JD that demands it.
 
 ## Done when
 
-- [ ] `docker compose exec ai pytest -q` → all pass, and the count is printed in the report
-- [ ] `docker compose exec ai ruff check . && docker compose exec ai ruff format --check .` → clean
-- [ ] the chain turns a **parsed JD** into a **validated** requirements object — an invalid response
-      is a **hard error**, not prose that happens to look right
-- [ ] the requirements carry: the skills, the minimum years, the **required vs nice-to-have** flag,
-      and the certifications — each with its **evidence** (the span of the JD that demands it)
-- [ ] **every requirement cites a span that actually contains it** — a test uses a JD with a known
-      requirement ("3+ years of Python") and asserts the cited span contains that text
-- [ ] **required vs preferred is read from the JD's own words** — "required", "must have",
-      "nice to have", "preferred" — and a test asserts a requirement worded as *nice to have* comes
-      back as **not required**
-- [ ] a requirement with **no evidence is rejected** by the chain's own validation (a test asserts
-      it)
-- [ ] the model call is **recorded** in `llm_calls` — model, tokens, cost, latency, ok
-- [ ] the **prompt version** is recorded with the result (`{requirements: "p1"}`)
-- [ ] the chain **never logs the JD text** and never puts it in an error message
-- [ ] a **long JD** is handled: the text is chunked or truncated to the model's window with a
-      recorded warning (never silently) — the report says how
-- [ ] the chain works **without a network** in the test suite: the tests stub the model
-- [ ] **only with a key**: one live extraction of a small JD succeeds and produces requirements with
-      evidence. **If the env has no key, say so and do not fake it**
+- [x] `docker compose exec ai pytest -q` → `84 passed, 4 skipped` (chains: `19 passed, 2 skipped`)
+- [x] `docker compose exec ai ruff check . && docker compose exec ai ruff format --check .` → clean
+- [x] the chain turns a parsed JD into a validated `Requirements`; an invalid response is a hard `RequirementsExtractionError`
+- [x] requirements carry skills, per-skill/overall minimum years, the required/nice-to-have flag, and certifications — each with `Evidence`
+- [x] "3+ years of Python" resolves to a span that contains that text (test slices the JD)
+- [x] required vs preferred comes from the JD's wording: "Kafka experience is a plus" / "Docker … preferred" come back `required=false` (test)
+- [x] a requirement with no evidence is rejected by the chain's validation (test)
+- [x] the model call is recorded in `llm_calls` (model, tokens, cost, latency, ok)
+- [x] the prompt version is recorded: `prompt_versions == {"requirements": "p1"}`
+- [x] no JD text in logs or error messages (tests)
+- [x] long JD → truncated at `REQUIREMENTS_MAX_CHARS` with a `document_truncated:<removed>` warning
+- [x] the suite stubs the model and passes with no network (dead-proxy run green)
+- [x] live extraction: **no key in the environment** — skipped, not faked
 
 ## Files you may touch
 
@@ -86,11 +78,57 @@ every requirement citing the span of the JD that demands it.
 
 ## Research notes
 
-<!-- Findings cached while working. Do not re-research these. -->
+- **The two chains now share `app/chains/support.py`** (pages/offsets, truncation, quote→span
+  resolution, the claim checks, the `llm_calls` record). `extract_profile` was refactored onto it;
+  its tests stay green, so the citation rules cannot drift between the sibling chains.
+- **The model returns quotes; the chain computes offsets.** Exact match first, then case-insensitive;
+  each is mapped to the page and the artifact via the parser metadata. A quote that is not in the JD
+  is a hard error and is never echoed.
+- **`required` is preserved from the model, and the prompt states the wording rules** ("required /
+  must have / essential / minimum" vs "nice to have / preferred / a plus / bonus"). The test asserts
+  the two nice-to-have lines come back `required=false`.
+- **Years:** per-skill `min_years` and an optional overall `min_years` object; both needs evidence
+  whose quote contains a digit (numbers only, no "three years" without a numeral).
+- **The schema keeps data honest:** `min_years` is optional as a whole (no evidence needed when the
+  JD states no minimum); when present, evidence is required.
+- **Recording, truncation and PII follow T-024 exactly**: one `llm_calls` row per call
+  (`step="extract_requirements"`), `REQUIREMENTS_MAX_CHARS` truncation with a warning, and
+  `redact_text` before the provider.
+- **Prompt version** `REQUIREMENTS_PROMPT_VERSION = "p1"` in `app/prompts/requirements.py`, returned
+  as `prompt_versions={"requirements": "p1"}`; T-026 writes it into the job's `prompt_versions`.
+- **Live test is `skipif` on the DeepSeek key**; no key here, so it is skipped.
 
 ## Work log
 
+- 2026-11-10 s-20261110-1500: claimed; extracted shared chain support from T-024, added the
+  requirements schema, prompt and chain, and 11 tests (1 live, skipped); verified both chains and
+  the full suite.
+
 ## Report
+
+### 2026-11-10 · worker s-20261110-1500
+
+- changed:
+  - `apps/ai/app/chains/support.py` (new) — shared pages/offsets, truncation, quote resolution, claim checks, ledger record.
+  - `apps/ai/app/chains/profile.py` — refactored onto the shared support (behaviour unchanged).
+  - `apps/ai/app/chains/requirements.py` (new) — `extract_requirements`, required flags, years, certs, evidence.
+  - `apps/ai/app/schemas/requirements.py` (new) — LLM + resolved requirement models.
+  - `apps/ai/app/prompts/requirements.py` (new) — `"p1"` prompt with explicit wording rules.
+  - `apps/ai/app/core/config.py` — `requirements_max_chars`.
+  - `apps/ai/app/chains/__init__.py`, `app/prompts/__init__.py` — exports.
+  - `apps/ai/tests/chains/test_requirements.py` (new) — 11 tests (1 live, skipped).
+- verified:
+  - `pytest -q tests/chains` → `19 passed, 2 skipped`; full suite → `84 passed, 4 skipped`; same with
+    dead HTTP/HTTPS/ALL proxies.
+  - `ruff check .` → clean; `ruff format --check .` → `69 files already formatted`.
+  - tests prove: validated Requirements; spans contain their claims; "3+ years of Python" resolves;
+    Kafka/Docker nice-to-haves stay `required=false`; empty evidence rejected; out-of-JD quote
+    rejected; claim-not-in-quote rejected; years need a numeric source; deterministic; one
+    `llm_calls` row; prompt version; truncation warning; provider failure is safe.
+- issues:
+  - The live extraction is skipped (no key), not faked.
+  - The requirements are not persisted by a job yet; T-026 wires both chains into the worker.
+- next: T-026 (wire the chains into the worker and persist artefacts) and T-027 (provider spike).
 
 ## Blocker
 
