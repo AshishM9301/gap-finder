@@ -1,10 +1,10 @@
 # T-026 · The runtime manager/worker protocol: briefs, reports, verifications, decisions
 
-- status: review
+- status: done
 - quest: Q2
 - depends: T-023, T-024, T-025, T-027
 - owner: s-20261110-1900
-- updated: 2026-11-10 20:00
+- updated: 2026-11-10 17:40
 - files: apps/ai/app/agents/**, apps/ai/app/db/models.py, apps/ai/alembic/**, apps/ai/app/api/v1/**, apps/ai/tests/agents/**, apps/ai/app/observability/**
 
 ## Goal
@@ -174,3 +174,50 @@ skip. The whole chain is visible afterwards in the database and in `/admin/jobs/
 ## Manager diagnosis
 
 ## Manager review
+
+### 2026-11-10 · manager s-20261110-1740
+- verdict: **accepted**
+- checked: the worker's suite **plus an independent probe** the manager wrote and ran inside the ai
+  container (**27 checks, 0 failures**), and the live admin endpoint.
+  - `pytest -q tests/agents` → `13 passed`; the full ai suite → `101 passed, 6 skipped` (the same with
+    dead proxies); `ruff check .` → clean; `ruff format --check .` → `80 files already formatted`.
+  - `alembic current` → `0004 (head)`. `\d tasks` → the protocol columns of `DATA_MODEL.md` §2 plus
+    the status/role CHECKs and the `(job_id, seq)` unique constraint.
+  - **The seven-word vocabulary is a database constraint**, not just a Python enum — the manager read
+    it: `ck_decisions_decision` and `ck_task_verifications_decision` both allow exactly
+    `accept · revise · reassign · retry · split · escalate · skip`. A bug cannot write an eighth word.
+  - **The plan is the step list**: the manager's plan became `tasks` rows, each with a **non-empty
+    acceptance**, and the brief is stored with the task.
+  - **The worker receives only the brief.** The messages the manager read begin *"You are the worker.
+    Execute exactly the brief below… You receive no project context; the brief is the whole contract."*
+    and carry **no job id** ✓.
+  - **The tool layer enforces `allowed_tools` in code**: an allowed tool ran, a tool outside the
+    brief raised `ToolNotAllowed` (*"Tool 'write_artifact' is not allowed for this task."*) and
+    **never ran** (the call log held only the allowed call) ✓.
+  - **The evidence gate**: a claim without evidence is **not accepted** — the decision is `revise`,
+    the stored checks record `evidence: False`, and the rationale names the failed check
+    (*"The report failed the checks: evidence."*) ✓. A `decisions` row was written alongside ✓.
+  - **A blocked task escalates and cites the diagnosis** — the rationale was *"The task was blocked:
+    the model-call budget ran out"* ✓ (the worker's diagnosis, not a generic message).
+  - **A revise creates a new task row**: attempt **2**, `parent_task_id` pointing at the original, and
+    status `ready` for the next pass ✓.
+  - **The admin view returns pointers and counts only** — the manager created a job with a marker in
+    the JD, called `GET /admin/jobs/{id}` and the marker was **absent** from the response ✓.
+- notes:
+  - **The `TodoList` middleware was substituted, and the substitution is an improvement.** The brief
+    asked for the manager's plan to be visible as the TodoList plan; the worker persists it as
+    **`tasks` rows** instead — durable, renderable by the browser, and it survives a crash. The plan
+    the user sees is still the manager's real plan, not a fake progress bar. Accepted, with the
+    deviation recorded.
+  - **The critic is optional and untested live** (no keys); the **deterministic gate is the stable
+    path** and it is what the manager verified. A critic can only *override* an accept, and only when
+    a critic model is supplied.
+  - **`split` records the decision but has no child briefs yet** — it needs a caller that writes them
+    (T-026's `apply_decision` is the seam). Noted, not a defect.
+  - **The agents are structured chains, not free-running agents** — one `with_structured_output` call
+    per step, driven by `run_protocol`. That is the right call for a product that must be
+    reproducible and bounded: there is no free-running loop to run away.
+  - **A live manager/worker run is impossible here** (no keys) — everything was stubbed, and the
+    worker said so rather than implying a live run.
+- next: **T-028** (the AI's session endpoints — the api already calls them defensively) and
+  **T-029** (the api's jobs endpoints + the SSE proxy to the browser).

@@ -44,8 +44,8 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 | T-023 | Queue + worker + job_events + Redis pub/sub + SSE | [x] | s-20261110-0900 | T-003, T-004 | [T-023](T-023-queue-worker-and-events.md) |
 | T-024 | Chain: extract the candidate profile (structured output) | [x] | s-20261110-1200 | T-020, T-021 | [T-024](T-024-extract-the-candidate-profile.md) |
 | T-025 | Chain: extract the JD requirements (structured output) | [x] | s-20261110-1500 | T-020, T-021 | [T-025](T-025-extract-the-jd-requirements.md) |
-| T-026 | The runtime manager/worker protocol: briefs, reports, verifications, decisions | [>] | s-20261110-1900 | T-023, T-024, T-025, T-027 | [T-026](T-026-runtime-manager-worker-protocol.md) |
-| T-027 | Provider spike: MiniMax tool-calling + the `reasoning_content` round-trip | [>] | s-20261110-1900 | T-020 | [T-027](T-027-minimax-tool-calling-spike.md) |
+| T-026 | The runtime manager/worker protocol: briefs, reports, verifications, decisions | [x] | s-20261110-1900 | T-023, T-024, T-025, T-027 | [T-026](T-026-runtime-manager-worker-protocol.md) |
+| T-027 | Provider spike: MiniMax tool-calling + the `reasoning_content` round-trip | [x] | s-20261110-1900 | T-020 | [T-027](T-027-minimax-tool-calling-spike.md) |
 | T-028 | AI: the session endpoints the API calls (purge, running, the session's jobs) | [ ] | - | T-023 | [T-028](T-028-ai-session-endpoints.md) |
 | T-029 | API: the jobs endpoints (create, status, result, events, cancel, download) | [ ] | - | T-003, T-023 | [T-029](T-029-api-jobs-endpoints.md) |
 
@@ -807,6 +807,40 @@ source line — the two cases are genuinely different and are now treated differ
 
 **Next: T-027** (the MiniMax spike), then **T-026** (the runtime protocol), which wires both
 chains into the worker.
+
+### 2026-11-11 · manager s-20261110-1740 — T-027 and T-026 verified
+
+Two tasks from one worker session, both **accepted**.
+
+**T-027 — the MiniMax tool-calling spike.** `pytest tests/spike` → 2 passed, 2 skipped (the full ai
+suite 101 passed, 6 skipped) · ruff clean. The manager's own probe (14 checks, 0 failures): **the
+stock converter really does drop the reasoning** — the manager reproduced it and read the actual
+output (`{'content': None, 'role': 'assistant', 'tool_calls': [...]}` with no `reasoning_content`) ·
+the **adapter re-attaches it** (and the tool call survives) · **every registry role** —
+`manager`, `worker`, `worker_fast`, `judge` — returns the preserving client and sends the reasoning
+back · the verdict is **`unknown`**, not a guess · the live test **skips loudly** with the exact
+no-key reason · the research note has **0** matches for `sk-…` and is indexed.
+
+**The spike earned its keep:** the risk was real and was found **without a key** — even if MiniMax
+returns reasoning, the stock client threw it away between turns. The mitigation
+(`ReasoningPreservingChatOpenAI`) is in the code now and T-026 was built on it.
+
+**T-026 — the runtime manager/worker protocol.** `pytest tests/agents` → 13 passed (full suite 101
+passed, 6 skipped) · ruff clean · `alembic current` → `0004 (head)`. The manager's probe (27
+checks, 0 failures): the plan becomes the **`tasks` rows** with a non-empty acceptance · **the
+worker receives only the brief** (*"You receive no project context"*, and no job id in the messages) ·
+**the tool layer enforces `allowed_tools` in code** — an outside tool raised `ToolNotAllowed` and
+**never ran** · **the evidence gate** refuses a claim without evidence (`revise`, with the failed
+check named) · **a blocked task escalates citing the diagnosis** (*"The task was blocked: the
+model-call budget ran out"*) · **a revise creates a new task row** (attempt 2, parent, `ready`) ·
+**the seven-word vocabulary is a database CHECK**, not just a Python enum · the **admin view returns
+pointers and counts only** (the manager planted a marker in the JD — absent from the response).
+
+**One deliberate substitution, accepted:** the brief asked for the `TodoList` middleware; the worker
+persists the plan as `tasks` rows instead — durable, renderable, and it survives a crash. The plan
+the user sees is still the manager's real plan.
+
+**Next: T-028** (the AI's session endpoints) and **T-029** (the api's jobs endpoints + the SSE proxy).
 
 **One more manager fix, found while restarting the stack:** `scripts/dev.ps1` — the documented way
 to start everything — **died on a normal build**. `docker compose` writes its progress to *stderr*,

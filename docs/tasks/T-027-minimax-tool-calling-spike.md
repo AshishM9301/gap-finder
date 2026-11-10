@@ -1,10 +1,10 @@
 # T-027 · Provider spike: MiniMax tool-calling + the `reasoning_content` round-trip
 
-- status: review
+- status: done
 - quest: Q2
 - depends: T-020
 - owner: s-20261110-1900
-- updated: 2026-11-10 20:00
+- updated: 2026-11-10 17:40
 - files: apps/ai/tests/spike/**, apps/ai/app/llm/**, docs/research/05-minimax-reasoning-round-trip.md
 
 ## Goal
@@ -128,3 +128,39 @@ This is a **spike, not a feature**. Its output is a decision, not a shipped capa
 ## Manager diagnosis
 
 ## Manager review
+
+### 2026-11-10 · manager s-20261110-1740
+- verdict: **accepted**
+- checked: the worker's suite **plus an independent probe** the manager wrote and ran inside the ai
+  container (**14 checks, 0 failures**).
+  - `pytest -q tests/spike` → `2 passed, 2 skipped`; the full ai suite → `101 passed, 6 skipped`;
+    `ruff check .` → clean; `ruff format --check .` → `80 files already formatted`.
+  - **The live test skips loudly with the exact reason** — *"AI_MANAGER_API_KEY is not set: the
+    MiniMax reasoning round-trip cannot be measured"* ✓. Nothing was faked.
+  - **The stock converter really does drop the reasoning** — the manager reproduced it and read the
+    actual output: `{'content': None, 'role': 'assistant', 'tool_calls': [...]}` with **no**
+    `reasoning_content` key ✓.
+  - **The adapter re-attaches it** — the outgoing payload's assistant message carries
+    `reasoning_content: "THINKING-TEXT"` **and** the tool call survives ✓.
+  - **Every registry role preserves it** — `manager`, `worker`, `worker_fast` and `judge` all return
+    the preserving client and all send the reasoning back ✓ (the manager checked all four).
+  - The verdict constant is a declared literal and, with no key, it is **`unknown`** — not a guess ✓.
+  - The research note contains **0** matches for `sk-…` and `docs/research/README.md` lists the new
+    file ✓.
+- notes:
+  - **The spike earned its keep.** The integration risk was real, and it was found **without a key**:
+    LangChain's OpenAI converter drops `additional_kwargs["reasoning_content"]`, so even if MiniMax
+    returns reasoning, the **stock client** would have thrown it away between turns. The mitigation
+    (`ReasoningPreservingChatOpenAI`, wired into the registry for every role) is in the code now, and
+    T-026 builds on it rather than assuming the round-trip.
+  - **The honest part matters most:** the live verdict is `unknown`, the note says so in the first
+    paragraph, and the note carries the exact commands to finish the measurement with a key — plus
+    the instruction that until then the round-trip is **unproven**. A spike that guessed would have
+    been worth nothing; this one states what it does and does not know.
+  - **A small reporting note:** both this report and T-026's quote the same full-suite number
+    (`101 passed, 6 skipped`) because both were written after both tasks' tests existed. Not a
+    defect — the number is right for the tree as it stands.
+- next: **T-026** (the runtime protocol) is unblocked and was built on this verdict. The live
+  measurement still needs `AI_MANAGER_API_KEY` — when a key exists, run
+  `docker compose exec ai pytest -q tests/spike -k reasoning -s` and record the printed verdict in
+  `docs/research/05-minimax-reasoning-round-trip.md`.
