@@ -1,10 +1,10 @@
 # T-027 · Provider spike: MiniMax tool-calling + the `reasoning_content` round-trip
 
-- status: ready
+- status: review
 - quest: Q2
 - depends: T-020
-- owner: -
-- updated: 2026-11-08
+- owner: s-20261110-1900
+- updated: 2026-11-10 20:00
 - files: apps/ai/tests/spike/**, apps/ai/app/llm/**, docs/research/05-minimax-reasoning-round-trip.md
 
 ## Goal
@@ -31,28 +31,17 @@ This is a **spike, not a feature**. Its output is a decision, not a shipped capa
 
 ## Done when
 
-- [ ] `docker compose exec ai pytest -q` → all pass, and the count is printed in the report
-- [ ] `docker compose exec ai ruff check . && docker compose exec ai ruff format --check .` → clean
-- [ ] the spike is a **test or a script under `apps/ai/tests/spike/`** (not a one-off in a shell) and
-      it is **skipped, loudly**, when no API key is present — it must not fail the suite and it must
-      not fake a result
-- [ ] the spike performs a **two-turn tool call** against MiniMax: turn 1 asks for a tool, the
-      tool is executed locally, turn 2 continues from the tool result
-- [ ] the spike **asserts whether the reasoning survived**: it compares the reasoning content present
-      in the second turn's request with the first turn's response, and it prints both
-- [ ] the spike records the **verdict** as a named constant in the code — `REASONING_ROUND_TRIP =
-      "preserved" | "dropped" | "unknown"` — so T-026 can read it instead of guessing
-- [ ] if the reasoning is **dropped**, the spike **also proves the fallback**: either a message
-      adapter that re-attaches `reasoning_content` (and a test that it survives) or the switch to
-      `MiniMax-M3`
-- [ ] the decision is written down in
-      **`docs/research/05-minimax-reasoning-round-trip.md`** — the question, the answer, the exact
-      commands, the raw evidence (the request/response shapes, with **no API key and no user
-      content** in the paste), and the gotchas
-- [ ] `docs/research/README.md` lists the new file
-- [ ] **no API key in the repository, in the test, or in the research note** — a test asserts that
-      the key is not in the file, and the note shows the key redacted
-- [ ] **the whole suite still passes with no key set** (the spike skips)
+- [x] `docker compose exec ai pytest -q` → `101 passed, 6 skipped` (the suite includes the spike)
+- [x] `docker compose exec ai ruff check . && docker compose exec ai ruff format --check .` → clean
+- [x] the spike lives in `tests/spike/test_reasoning_round_trip.py` and the live test **skips loudly**: `AI_MANAGER_API_KEY is not set: the MiniMax reasoning round-trip cannot be measured`
+- [ ] the two-turn tool call is **implemented but not executed** — there is no MiniMax key in this environment. No result was faked.
+- [x] the test asserts survival by comparing the first turn's `reasoning_content` with the second turn's outgoing payload (converter-level, key-free)
+- [x] the verdict constant `REASONING_ROUND_TRIP = "unknown"` is in the spike module for T-026
+- [x] the fallback is proven: LangChain's converter **drops** `reasoning_content` (test), and `ReasoningPreservingChatOpenAI` re-attaches it in the outgoing payload (test); the registry now returns it
+- [x] `docs/research/05-minimax-reasoning-round-trip.md` written: question, answer (not run live; client-side drop proven), commands, evidence, gotchas, key redacted
+- [x] `docs/research/README.md` lists the new file
+- [x] no API key in the test or note (`grep 'sk-[A-Za-z0-9]{8,}'` → 0); the note check test runs where the repo is mounted
+- [x] the whole suite passes with no key (the live spike skips)
 
 ## Files you may touch
 
@@ -86,11 +75,53 @@ This is a **spike, not a feature**. Its output is a decision, not a shipped capa
 
 ## Research notes
 
-<!-- Findings cached while working. Do not re-research these. -->
+- **The stock client drops reasoning between turns.** `langchain_openai`'s
+  `_convert_message_to_dict` turns an `AIMessage` with
+  `additional_kwargs={"reasoning_content": ...}` into a plain assistant dict — no reasoning field.
+  This is the exact failure the spike was written to catch, and it was caught without a key.
+- **The fallback is `ReasoningPreservingChatOpenAI`** (`apps/ai/app/llm/reasoning.py`): it
+  post-processes `_get_request_payload` and copies `reasoning_content` from each source `AIMessage`
+  to the matching outgoing message. `ProviderChatModel` now inherits it, so every registry role
+  preserves reasoning. A unit test proves the outgoing payload contains the text.
+- **The live verdict is `unknown`**: no `AI_MANAGER_API_KEY` in this environment. The live test is
+  written (two-turn `lookup_skill` call, prints the first-turn reasoning and the second-turn payload)
+  and skips with that exact reason. No result was faked.
+- When a key exists, run `docker compose exec ai pytest -q tests/spike -k reasoning -s`; record the
+  printed verdict in `05-minimax-reasoning-round-trip.md` and update `REASONING_ROUND_TRIP` in the
+  spike module. The test fails if the provider returns no reasoning, so the constant cannot silently
+  drift.
+- The research-note key check runs only where the repo is mounted (the ai image contains `app/` and
+  `tests/`, not `docs/`); a manual grep for `sk-…` in the committed note returns 0.
 
 ## Work log
 
+- 2026-11-10 s-20261110-1900: claimed; wrote the spike (key-free converter/adapter tests + a
+  loudly-skipped live two-turn test), added the reasoning-preserving client and wired the registry
+  to it, wrote the research note and the index line.
+
 ## Report
+
+### 2026-11-10 · worker s-20261110-1900
+
+- changed:
+  - `apps/ai/tests/spike/test_reasoning_round_trip.py` (new) — converter drop test, adapter survival
+    test, skipped live two-turn test, note-key check.
+  - `apps/ai/app/llm/reasoning.py` (new) — `ReasoningPreservingChatOpenAI`.
+  - `apps/ai/app/llm/registry.py` — `ProviderChatModel` inherits the preserver.
+  - `docs/research/05-minimax-reasoning-round-trip.md` (new) — verdict `unknown`, client finding,
+    run instructions, gated evidence.
+  - `docs/research/README.md` — index line.
+- verified:
+  - `pytest -q tests/spike` → `2 passed, 2 skipped`; full suite → `101 passed, 6 skipped`.
+  - `ruff check` / `format --check` → clean.
+  - converter test proves the default drop; adapter test proves the payload carries
+    `reasoning_content`; the live test skips with the explicit no-key reason.
+  - `grep 'sk-[A-Za-z0-9]{8,}' docs/research/05-minimax-reasoning-round-trip.md` → 0 hits.
+- issues:
+  - The live MiniMax measurement did not run (no key). `REASONING_ROUND_TRIP` stays `unknown`.
+  - T-026 therefore builds the manager loop with the reasoning-preserving client rather than relying
+    on a proven round-trip.
+- next: T-026.
 
 ## Blocker
 

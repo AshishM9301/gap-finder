@@ -44,8 +44,8 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 | T-023 | Queue + worker + job_events + Redis pub/sub + SSE | [x] | s-20261110-0900 | T-003, T-004 | [T-023](T-023-queue-worker-and-events.md) |
 | T-024 | Chain: extract the candidate profile (structured output) | [x] | s-20261110-1200 | T-020, T-021 | [T-024](T-024-extract-the-candidate-profile.md) |
 | T-025 | Chain: extract the JD requirements (structured output) | [x] | s-20261110-1500 | T-020, T-021 | [T-025](T-025-extract-the-jd-requirements.md) |
-| T-026 | The runtime manager/worker protocol: briefs, reports, verifications, decisions | [ ] | - | T-023, T-024, T-025, T-027 | [T-026](T-026-runtime-manager-worker-protocol.md) |
-| T-027 | Provider spike: MiniMax tool-calling + the `reasoning_content` round-trip | [ ] | - | T-020 | [T-027](T-027-minimax-tool-calling-spike.md) |
+| T-026 | The runtime manager/worker protocol: briefs, reports, verifications, decisions | [>] | s-20261110-1900 | T-023, T-024, T-025, T-027 | [T-026](T-026-runtime-manager-worker-protocol.md) |
+| T-027 | Provider spike: MiniMax tool-calling + the `reasoning_content` round-trip | [>] | s-20261110-1900 | T-020 | [T-027](T-027-minimax-tool-calling-spike.md) |
 | T-028 | AI: the session endpoints the API calls (purge, running, the session's jobs) | [ ] | - | T-023 | [T-028](T-028-ai-session-endpoints.md) |
 | T-029 | API: the jobs endpoints (create, status, result, events, cancel, download) | [ ] | - | T-003, T-023 | [T-029](T-029-api-jobs-endpoints.md) |
 

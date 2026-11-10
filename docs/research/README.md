@@ -11,6 +11,7 @@ same lookup.
 | [`02-deepseek-api.md`](02-deepseek-api.md) | The worker's provider: base URL, models, thinking parameters, the Anthropic-compatible endpoint |
 | [`03-langchain-v1.md`](03-langchain-v1.md) | `create_agent`, the middleware catalogue, structured output, checkpointers, LangGraph |
 | [`04-pgvector.md`](04-pgvector.md) | `halfvec`, HNSW, cosine ops, iterative scans, hybrid search, the zero-vector trap |
+| [`05-minimax-reasoning-round-trip.md`](05-minimax-reasoning-round-trip.md) | Does `reasoning_content` survive a tool-call turn? The stock client drops it; the adapter preserves it; the live verdict is pending a key |
 
 ## How to add one
 

@@ -10,9 +10,8 @@ Facts: docs/research/01-minimax-api.md, 02-deepseek-api.md, 03-langchain-v1.md.
 import logging
 from typing import Literal
 
-from langchain_openai import ChatOpenAI
-
 from app.core.config import Settings, get_settings
+from app.llm.reasoning import ReasoningPreservingChatOpenAI
 
 logger = logging.getLogger(__name__)
 
@@ -25,7 +24,7 @@ _ROLES: tuple[Role, ...] = ("manager", "worker", "worker_fast", "judge")
 PLACEHOLDER_API_KEY = "not-configured"
 
 
-class ProviderChatModel(ChatOpenAI):
+class ProviderChatModel(ReasoningPreservingChatOpenAI):
     """ChatOpenAI with a `base_url` alias (the SDK field is `openai_api_base`)."""
 
     @property
