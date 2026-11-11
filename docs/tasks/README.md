@@ -46,7 +46,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 | T-025 | Chain: extract the JD requirements (structured output) | [x] | s-20261110-1500 | T-020, T-021 | [T-025](T-025-extract-the-jd-requirements.md) |
 | T-026 | The runtime manager/worker protocol: briefs, reports, verifications, decisions | [x] | s-20261110-1900 | T-023, T-024, T-025, T-027 | [T-026](T-026-runtime-manager-worker-protocol.md) |
 | T-027 | Provider spike: MiniMax tool-calling + the `reasoning_content` round-trip | [x] | s-20261110-1900 | T-020 | [T-027](T-027-minimax-tool-calling-spike.md) |
-| T-028 | AI: the session endpoints the API calls (purge, running, the session's jobs) | [>] | s-20261111-0900 | T-023 | [T-028](T-028-ai-session-endpoints.md) |
+| T-028 | AI: the session endpoints the API calls (purge, running, the session's jobs) | [x] | s-20261111-0900 | T-023 | [T-028](T-028-ai-session-endpoints.md) |
 | T-029 | API: the jobs endpoints (create, status, result, events, cancel, download) | [ ] | - | T-003, T-023 | [T-029](T-029-api-jobs-endpoints.md) |
 
 ## Q3 · Matching & score — *goal: the score is computed in code; gaps become courses and certs*
@@ -841,6 +841,33 @@ persists the plan as `tasks` rows instead — durable, renderable, and it surviv
 the user sees is still the manager's real plan.
 
 **Next: T-028** (the AI's session endpoints) and **T-029** (the api's jobs endpoints + the SSE proxy).
+
+### 2026-11-11 · manager s-20261111-0845 — T-028 verification (the AI's session endpoints)
+
+T-028 came back at `review` (worker `s-20261111-0900`). **Verdict: accepted.**
+
+`pytest tests/session_endpoints` → 11 passed (full ai suite 112 passed, 6 skipped) · ruff clean.
+
+**The manager wrote two end-to-end probes** against the running stack (45 checks, 0 failures):
+
+**The endpoints answer** — `/usage` → the three totals · `/running` → `{"running": false}` for a
+finished job · `/jobs` → the session's job with **exactly** the five fields and **no**
+objective/brief/summary · an unknown session → **zeros** ✓.
+
+**The api now purges BOTH sides** — the manager created two sessions (a document and a job each),
+deleted one through `DELETE /api/v1/session`, and found the api's session row, the api's document
+row, the **ai's** job row, the ai's events and the **file** all gone — while the second session's
+job, document, folder and session all survived ✓. A second purge returns zeros ✓.
+
+**The audit row carries the real totals now** — `document_count 1`, **`job_count 1`**. Before this
+task the api's usage call 404'd and the job count was always zero.
+
+**The deferral works, live (`AD-015`)** — a session past its deadline with a job still `queued`: the
+ai answered `{"running": true}` and the api's janitor **deferred** — the session, its document and its
+file all survived the sweep. Once the job landed, the next sweep took everything, with the audit row
+recording `1|1`.
+
+**Next: T-029** (the api's jobs endpoints + the SSE proxy) — the last task in Q2.
 
 **One more manager fix, found while restarting the stack:** `scripts/dev.ps1` — the documented way
 to start everything — **died on a normal build**. `docker compose` writes its progress to *stderr*,

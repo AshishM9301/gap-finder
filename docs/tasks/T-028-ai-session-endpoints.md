@@ -1,10 +1,10 @@
 # T-028 · AI: the session endpoints the API calls (purge, running, the session's jobs)
 
-- status: review
+- status: done
 - quest: Q2
 - depends: T-023
 - owner: s-20261111-0900
-- updated: 2026-11-11 10:00
+- updated: 2026-11-11 08:45
 - files: apps/ai/app/api/v1/**, apps/ai/app/services/**, apps/ai/tests/**, docs/API.md
 
 ## Goal
@@ -136,3 +136,45 @@ jobs. This is the contract between the two services — the API cannot read the 
 ## Manager diagnosis
 
 ## Manager review
+
+### 2026-11-11 · manager s-20261111-0845
+- verdict: **accepted**
+- checked: the worker's suite **plus two independent end-to-end probes** the manager wrote and ran
+  against the **running stack** (45 checks, 0 failures).
+  - `pytest -q tests/session_endpoints` → `11 passed`; the full ai suite → `112 passed, 6 skipped`
+    (the same with dead proxies); `ruff check .` → clean; `ruff format --check .` → `83 files already
+    formatted`.
+  - **The endpoints answer**: `/usage` → the three totals and `job_count` counts the session's job ✓;
+    `/running` → `{"running": false}` for a finished job ✓; `/jobs` → the session's job with
+    **exactly** the five fields (`id`, `status`, `step`, `progress_pct`, `created_at`) and **no**
+    objective/brief/summary ✓; an unknown session → **zeros** for both `/usage` and `/purge` ✓.
+  - **The api now purges BOTH sides.** The manager created two sessions (each with a document and a
+    job), deleted one through `DELETE /api/v1/session` and checked: the api's session row **gone**,
+    the api's document row **gone**, the **ai's** job row **gone**, the ai's events **gone**, and the
+    **file gone from disk** — while the second session's job, document, folder and session all
+    **survived** ✓. A second purge returns zeros ✓ (idempotent).
+  - **The audit row carries the real totals now**: `document_count 1`, **`job_count 1`** — before this
+    task the api's usage call 404'd and the job count was always zero.
+  - **The deferral works, live (`AD-015`).** The manager put a session past its idle deadline with a
+    job still `queued`: the ai answered `{"running": true}`, and the api's janitor **deferred** — the
+    session, its document and its file **all survived** the sweep. After the job was marked done, the
+    next sweep took everything: the session, the document, the file and the ai's job row, with the
+    audit row recording `1|1`.
+- notes:
+  - **The deletion order is right**: children first (`task_reports`, `task_verifications` by
+    `task_id`; `tasks`, `decisions`, `job_events`, `chunks`, `llm_calls`, `jobs` by `job_id`), then
+    the commit, then the artefact folders — so a crash cannot leave a half-purged session, and the
+    row counts come from each `DELETE`'s own `rowcount`.
+  - **`llm_calls` is purged too**, beyond the task's own list — right, because `DATA_MODEL.md` §4
+    makes the ledger user-scoped and the audit row keeps the totals (T-012). The worker flagged the
+    deviation.
+  - **`analyses` does not exist yet** (Q4/T-040), so the purge checks `to_regclass` and deletes from
+    it only when it is there — the endpoint is ready without inventing a table.
+  - **These endpoints are internal and unauthenticated by design** — the session id in the path is
+    the credential. The worker said so plainly: *keep the ai port private*. That is now written into
+    `docs/API.md` §2, and it is the same rule the compose file already follows (the ai service is
+    never published to the host).
+  - **The deferral's safety depends on this endpoint being fast** — the api's timeout is 2.5 s and it
+    **fails closed** (a failure means "delete"). The manager measured the round trip well inside
+    that.
+- next: **T-029** (the api's jobs endpoints + the SSE proxy) closes Q2.

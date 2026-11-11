@@ -370,6 +370,10 @@ gap-finder/
   `reasoning_content` between turns, so `ReasoningPreservingChatOpenAI` re-attaches it for every
   role. The live verdict is still **`unknown`** (no API key) — the spike skips loudly and the
   research note says exactly what is and is not known.
+- **The two services can talk** (T-028): the ai service answers the api's
+  `POST /internal/sessions/{id}/purge`, `GET …/usage`, `POST …/running` and `GET …/jobs`, so a
+  session delete now clears **both** sides and the audit row carries the real job count — and the
+  api's janitor **defers** a session whose job is still running (`AD-015`).
 - **The web app is real** (T-005, T-013): App Router + Tailwind v4 + TanStack Query, a typed client
   in `src/lib/api/client.ts` (**the only** file allowed to call `fetch` — the ESLint rule enforces
   it), types generated from the live OpenAPI spec, and a Next rewrite proxy so the browser calls the
@@ -389,10 +393,8 @@ gap-finder/
 - **`GET /api/v1/status`** is public and reports `api`/`db`/`redis`/`ai` as **states only** — never
   a URL, a DSN, a hostname or a port.
 - **Q0 and Q1 are complete** (2026-11-08). The next quest is **Q2 · AI pipeline**
-  (`docs/quests/Q2-ai-pipeline.md`) — its task files exist (T-020 … T-029). **T-020 … T-027** are
-  done (the provider layer, the parsers, the chunker, the queue and the worker, the two chains, the
-  spike and the runtime protocol). **T-028** (the AI's session endpoints) and **T-029** (the api's
-  jobs endpoints + the SSE proxy) are claimable now.
+  (`docs/quests/Q2-ai-pipeline.md`) — its task files exist (T-020 … T-029). **T-020 … T-028** are
+  done. **T-029** (the api's jobs endpoints + the SSE proxy) is the last task in Q2.
   **Do not start a planned task without a file.**
 - **Q0 and Q1 have task briefs** (`docs/tasks/T-001…`, `T-002…` … `T-018…`). Q2–Q4 are planned in the
   board and their briefs get written by the manager when the quest opens. **Do not start a planned
