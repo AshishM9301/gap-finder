@@ -32,25 +32,51 @@ class JobDispatch:
 
 
 class HttpJobDispatch(JobDispatch):
-    def __init__(self, base_url: str | None = None, timeout: float | None = None) -> None:
+    def __init__(
+        self,
+        base_url: str | None = None,
+        timeout: float | None = None,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
         settings = get_settings()
         self._base = (base_url or settings.ai_service_url).rstrip("/")
         self._timeout = timeout or settings.dependency_timeout_seconds
+        self._transport = transport
 
     async def _request(self, method: str, path: str, **kwargs: Any) -> Any:
         try:
-            async with httpx.AsyncClient(timeout=self._timeout) as client:
+            async with httpx.AsyncClient(
+                timeout=self._timeout, transport=self._transport
+            ) as client:
                 response = await client.request(method, f"{self._base}{path}", **kwargs)
         except Exception as error:
             raise AiUnavailable("The ai service is unavailable.") from error
 
         if response.status_code == 404:
-            raise AiNotFound("The job does not exist.")
+            raise AiNotFound(self._detail(response, "The job does not exist."))
         if response.status_code == 409:
-            raise AiConflict("The job is not ready.")
+            raise AiConflict(self._detail(response, "The job is not ready."))
         if response.status_code >= 400:
             raise AiUnavailable("The ai service returned an error.")
         return response.json()
+
+    @staticmethod
+    def _detail(response: httpx.Response, fallback: str) -> str:
+        """Keep the ai service's own message when it is a short, safe sentence.
+
+        The ai service answers a missing report with *"No result is available yet."* — saying
+        "The job does not exist." instead would be a lie the user sees. The message is only
+        forwarded when it is a plain, short string, so an upstream error page or an internal
+        message can never leak through.
+        """
+        try:
+            payload = response.json()
+        except ValueError:
+            return fallback
+        detail = payload.get("detail") if isinstance(payload, dict) else None
+        if isinstance(detail, str) and 0 < len(detail) <= 120 and "\n" not in detail:
+            return detail
+        return fallback
 
     async def create(self, payload: dict[str, Any]) -> dict[str, Any]:
         return await self._request("POST", "/internal/jobs", json=payload)

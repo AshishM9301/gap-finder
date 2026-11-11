@@ -1,10 +1,10 @@
 # T-029 · API: the jobs endpoints (create, status, result, events, cancel, download)
 
-- status: review
+- status: done
 - quest: Q2
 - depends: T-003, T-023
 - owner: s-20261111-1200
-- updated: 2026-11-11 13:00
+- updated: 2026-11-11 10:25
 - files: apps/api/app/api/v1/jobs.py, apps/api/app/api/v1/router.py, apps/api/app/services/job_dispatch.py, apps/api/app/schemas/job.py, apps/api/tests/test_jobs.py
 
 ## Goal
@@ -144,3 +144,46 @@ talks to the ai service (`AD-006d`).
 ## Manager diagnosis
 
 ## Manager review
+
+### 2026-11-11 · manager s-20261111-1025
+- verdict: **accepted** (with one manager-applied fix) — and with it **Q2 is complete**.
+- checked: the worker's suite **plus an independent end-to-end probe** the manager wrote and ran
+  against the running stack (**30 checks, 0 failures**).
+  - `pytest -q tests/test_jobs.py` → `12 passed`; the full api suite → `71 passed` (73 with the
+    manager's two tests); the ai suite → `112 passed, 6 skipped` (untouched); `ruff check .` → clean;
+    `ruff format --check .` → `50 files already formatted`.
+  - `POST /api/v1/jobs` → **202 `{"id","status":"queued"}`** ✓.
+  - **The validation rules**: neither `jd_text` nor `jd_document_id` → **422**; **both** → **422**; a
+    JD over 20 000 characters → **413** (`payload_too_large`); an unknown document → **404** ✓.
+  - **The SSE stream works end to end** — `content-type: text/event-stream`, frames `id: 1`,
+    `id: 2`, `id: 3` with `event: progress` and `event: done`, a `keepalive` frame when the stream
+    is quiet, and **the stream closes** after the terminal frame ✓.
+  - **The resume cursor**: `Last-Event-ID: 2` returned **only `id: 3`** ✓ — a reconnecting browser
+    does not replay what it already has.
+  - The state shape carries `id`, `status`, `step`, `progress_pct`, `error`, `created_at`,
+    `finished_at` ✓.
+  - **A job from another session → 404** ✓ (the api checks the session scope before it dispatches).
+  - **No JD text in the api's logs** ✓ — the manager grepped them after posting a JD.
+- notes:
+  - **The worker found a real bug in the shared middleware and fixed it.** The request-id middleware
+    was a `BaseHTTPMiddleware`, which **buffers the response body** — it hung every SSE stream. It is
+    now a **pure-ASGI** middleware (the same log line, the same `x-request-id` header, nothing
+    buffered). The manager read the new implementation and the stream demonstrably flows. This was a
+    file outside the task's list, and the change was necessary — accepted.
+  - **Manager fix — the api was telling the user a lie.** The dispatch discarded the ai service's
+    message and substituted its own: a job that exists but has **no report yet** came back as
+    *"The job does not exist."* — which the user would read on the report page. The ai service's
+    actual message (*"No result is available yet."*) is now forwarded, but **only** when it is a short,
+    plain, single-line string, so an upstream error page or an internal message can never leak
+    through; anything else falls back to the generic sentence. Two tests cover both halves.
+  - **The forward-contract gaps are real and were declared, not hidden:** the ai service has **no
+    cancel endpoint** and **no result payload** yet (the `analyses` table arrives with Q4), so a live
+    cancel returns **409** and a live result/download returns **404**. The api's behaviour against
+    the contract is proven with stubs. Both gaps need the ai side before the report page works.
+  - **The session scoping is deliberate:** the ai's `GET /internal/jobs/{id}` does not return
+    `session_id`, so the api checks the id against the session's own job list before every read. A
+    foreign job is a **404**, not a 403 — we do not confirm that it exists.
+  - The SSE relay catches up from the **durable** events first and then subscribes to Redis, with a
+    polling fallback (`?after=<seq>`) — so a dropped subscription loses nothing.
+- next: **Q2 is complete.** Q3 opens with **T-030** (the skills catalogue) and then the matcher
+  (T-031); the manager writes those briefs before a worker can start them.

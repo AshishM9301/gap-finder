@@ -13,6 +13,7 @@ from app.main import app
 from app.services.job_dispatch import (
     AiConflict,
     AiNotFound,
+    HttpJobDispatch,
     JobDispatch,
     get_dispatch,
 )
@@ -382,3 +383,45 @@ async def test_the_logs_do_not_contain_the_jd(
     )
 
     assert JD_MARKER not in caplog.text
+
+
+async def test_the_dispatch_keeps_the_ai_services_message() -> None:
+    """The ai service says "No result is available yet." — the api must not say the job is gone.
+
+    Telling the user their job does not exist, when it does and simply has no report yet, is a
+    lie they would see on the report page.
+    """
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(404, json={"detail": "No result is available yet."})
+
+    dispatch = HttpJobDispatch(
+        base_url="http://ai.test", transport=httpx.MockTransport(handler)
+    )
+    with pytest.raises(AiNotFound) as caught:
+        await dispatch.result(uuid.uuid4())
+
+    assert "No result is available yet." in str(caught.value)
+
+
+async def test_the_dispatch_falls_back_when_the_upstream_message_is_unsafe() -> None:
+    """Only a short, plain message is forwarded — never a page, a stack or a long text."""
+
+    cases = [
+        httpx.Response(404, text="<html>500 from the proxy</html>"),
+        httpx.Response(404, json={"detail": "line one\nline two"}),
+        httpx.Response(404, json={"detail": "x" * 200}),
+        httpx.Response(404, json={"detail": {"nested": "object"}}),
+    ]
+
+    for response in cases:
+        def handler(request: httpx.Request, response=response) -> httpx.Response:
+            return response
+
+        dispatch = HttpJobDispatch(
+            base_url="http://ai.test", transport=httpx.MockTransport(handler)
+        )
+        with pytest.raises(AiNotFound) as caught:
+            await dispatch.result(uuid.uuid4())
+
+        assert "does not exist" in str(caught.value), str(caught.value)

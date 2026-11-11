@@ -47,7 +47,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 | T-026 | The runtime manager/worker protocol: briefs, reports, verifications, decisions | [x] | s-20261110-1900 | T-023, T-024, T-025, T-027 | [T-026](T-026-runtime-manager-worker-protocol.md) |
 | T-027 | Provider spike: MiniMax tool-calling + the `reasoning_content` round-trip | [x] | s-20261110-1900 | T-020 | [T-027](T-027-minimax-tool-calling-spike.md) |
 | T-028 | AI: the session endpoints the API calls (purge, running, the session's jobs) | [x] | s-20261111-0900 | T-023 | [T-028](T-028-ai-session-endpoints.md) |
-| T-029 | API: the jobs endpoints (create, status, result, events, cancel, download) | [>] | s-20261111-1200 | T-003, T-023 | [T-029](T-029-api-jobs-endpoints.md) |
+| T-029 | API: the jobs endpoints (create, status, result, events, cancel, download) | [x] | s-20261111-1200 | T-003, T-023 | [T-029](T-029-api-jobs-endpoints.md) |
 
 ## Q3 · Matching & score — *goal: the score is computed in code; gaps become courses and certs*
 
@@ -868,6 +868,38 @@ file all survived the sweep. Once the job landed, the next sweep took everything
 recording `1|1`.
 
 **Next: T-029** (the api's jobs endpoints + the SSE proxy) — the last task in Q2.
+
+### 2026-11-11 · manager s-20261111-1025 — T-029 verification (the api's jobs relay) — **Q2 closed**
+
+T-029 came back at `review` (worker `s-20261111-1200`). **Verdict: accepted.**
+
+`pytest tests/test_jobs.py` → 12 passed (full api suite 71 passed, 73 with the manager's two tests; the
+ai suite 112 passed, 6 skipped — untouched) · ruff clean.
+
+**The manager wrote an end-to-end probe** against the running stack (30 checks, 0 failures):
+`POST /api/v1/jobs` → **202 `queued`** · the validation rules (**422** for neither/both JD, **413**
+over 20 000 characters, **404** for an unknown document) · **the SSE stream works end to end** —
+`text/event-stream`, frames `id: 1..3` with `progress` and `done`, a `keepalive` frame when the
+stream is quiet, and **the stream closes** after the terminal frame · **`Last-Event-ID: 2` returned
+only `id: 3`** (a reconnecting browser does not replay what it has) · a job from **another session →
+404** · **no JD text in the api's logs**.
+
+**The worker found a real bug in the shared middleware and fixed it:** the request-id middleware was a
+`BaseHTTPMiddleware`, which **buffers the response body** — it hung every SSE stream. It is now
+**pure ASGI** (same log line, same `x-request-id`, nothing buffered). Accepted, and necessary.
+
+**Manager fix — the api was telling the user a lie.** The dispatch discarded the ai service's
+message and substituted its own: a job that exists but has **no report yet** came back as *"The job
+does not exist."* The ai's real message (*"No result is available yet."*) is now forwarded — but
+**only** when it is a short, plain, single-line string, so an upstream error page can never leak
+through. Two tests cover both halves.
+
+**Two forward-contract gaps remain, declared not hidden:** the ai service has **no cancel endpoint**
+and **no result payload** (the `analyses` table arrives with Q4), so a live cancel returns **409**
+and a live result/download **404**.
+
+**Q2 is complete.** Q3 opens with **T-030** (the skills catalogue) and the matcher (T-031) — the
+manager writes those briefs before a worker can start.
 
 **One more manager fix, found while restarting the stack:** `scripts/dev.ps1` — the documented way
 to start everything — **died on a normal build**. `docker compose` writes its progress to *stderr*,

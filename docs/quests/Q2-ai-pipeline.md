@@ -1,6 +1,6 @@
 # Q2 · AI pipeline
 
-- **status:** open
+- **status:** done
 - **goal:** the AI service analyses an uploaded document end to end through the manager/worker
   protocol, and every model call is visible.
 
@@ -31,6 +31,16 @@
 
 ## Notes
 
+- **The quest is complete** (2026-11-11). T-020 … T-029 are all `done` and every acceptance line
+  was re-run by the manager against the running stack. Three things came out of it that the next
+  quest inherits:
+  - **the pipeline is real but not yet wired to the model** — the worker still runs the
+    `placeholder` handler; T-026 built the protocol and the chains, and the worker assembles them
+    (the `analyses` table, the result payload and the ai's cancel endpoint are the remaining gaps).
+  - **every model call is visible** — one `llm_calls` row per call, with the model, the tokens, the
+    cost, the latency and the error *class* only.
+  - **the browser can watch a job** — the api's SSE relay streams the durable events with a
+    resumable cursor (`Last-Event-ID`).
 - **T-027 is a spike, not a feature.** It exists to de-risk the single most likely integration
   failure. It should be done before T-024/T-025 depend on multi-turn tool use.
 - Embeddings stay **off** until a provider is chosen (AD-007b). T-022 builds the machinery and the
