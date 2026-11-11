@@ -9,6 +9,7 @@ from redis.asyncio import Redis
 
 from app.api.v1.admin import router as admin_router
 from app.api.v1.jobs import router as jobs_router
+from app.api.v1.sessions_internal import router as sessions_router
 from app.core.config import get_settings
 from app.core.logging import configure_logging
 from app.db.session import engine, ping_db
@@ -62,6 +63,7 @@ def create_app() -> FastAPI:
     application = FastAPI(title=settings.app_name, version=settings.app_version, lifespan=lifespan)
     application.include_router(jobs_router)
     application.include_router(admin_router)
+    application.include_router(sessions_router)
 
     @application.get("/health")
     async def health() -> dict[str, str]:

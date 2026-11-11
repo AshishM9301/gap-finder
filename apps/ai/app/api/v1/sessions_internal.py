@@ -1,0 +1,85 @@
+"""Internal session endpoints the api calls (purge, usage, running, the job list)."""
+
+from datetime import datetime
+from decimal import Decimal
+from pathlib import Path
+from uuid import UUID
+
+from fastapi import APIRouter, Depends
+from pydantic import BaseModel
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import get_settings
+from app.db.session import get_session
+from app.services.session_endpoints import (
+    purge_session_data,
+    session_is_running,
+    session_jobs,
+    session_usage,
+)
+
+router = APIRouter(prefix="/internal/sessions", tags=["internal"])
+
+
+def artifacts_root() -> Path:
+    """Overridable in tests; in the image this is `/app/data/artifacts`."""
+    return Path(get_settings().data_dir) / "artifacts"
+
+
+class PurgeResponse(BaseModel):
+    rows_deleted: int
+    files_deleted: int
+
+
+class UsageResponse(BaseModel):
+    job_count: int
+    tokens_used: int
+    cost_usd: Decimal
+
+
+class RunningResponse(BaseModel):
+    running: bool
+
+
+class SessionJob(BaseModel):
+    id: UUID
+    status: str
+    step: str
+    progress_pct: int
+    created_at: datetime
+
+
+@router.post("/{session_id}/purge", response_model=PurgeResponse)
+async def purge(
+    session_id: UUID,
+    db: AsyncSession = Depends(get_session),
+    root: Path = Depends(artifacts_root),
+) -> PurgeResponse:
+    rows_deleted, files_deleted = await purge_session_data(db, session_id, artifacts_root=root)
+    return PurgeResponse(rows_deleted=rows_deleted, files_deleted=files_deleted)
+
+
+@router.get("/{session_id}/usage", response_model=UsageResponse)
+async def usage(session_id: UUID, db: AsyncSession = Depends(get_session)) -> UsageResponse:
+    job_count, tokens_used, cost_usd = await session_usage(db, session_id)
+    return UsageResponse(job_count=job_count, tokens_used=tokens_used, cost_usd=cost_usd)
+
+
+@router.post("/{session_id}/running", response_model=RunningResponse)
+async def running(session_id: UUID, db: AsyncSession = Depends(get_session)) -> RunningResponse:
+    return RunningResponse(running=await session_is_running(db, session_id))
+
+
+@router.get("/{session_id}/jobs", response_model=list[SessionJob])
+async def jobs(session_id: UUID, db: AsyncSession = Depends(get_session)) -> list[SessionJob]:
+    rows = await session_jobs(db, session_id)
+    return [
+        SessionJob(
+            id=row.id,
+            status=row.status,
+            step=row.step,
+            progress_pct=row.progress_pct,
+            created_at=row.created_at,
+        )
+        for row in rows
+    ]

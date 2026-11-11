@@ -1,10 +1,10 @@
 # T-028 · AI: the session endpoints the API calls (purge, running, the session's jobs)
 
-- status: ready
+- status: review
 - quest: Q2
 - depends: T-023
-- owner: -
-- updated: 2026-11-08
+- owner: s-20261111-0900
+- updated: 2026-11-11 10:00
 - files: apps/ai/app/api/v1/**, apps/ai/app/services/**, apps/ai/tests/**, docs/API.md
 
 ## Goal
@@ -34,30 +34,18 @@ jobs. This is the contract between the two services — the API cannot read the 
 
 ## Done when
 
-- [ ] `docker compose exec ai pytest -q` → all pass, and the count is printed in the report
-- [ ] `docker compose exec ai ruff check . && docker compose exec ai ruff format --check .` → clean
-- [ ] `POST /internal/sessions/{id}/purge` → `200` and `{rows_deleted, files_deleted}`; after it,
-      **zero rows** for that session remain in every ai-owned table (`jobs`, `job_events`, `tasks`,
-      `task_reports`, `task_verifications`, `decisions`, `chunks`, `analyses`) — a test asserts it
-- [ ] the purge also removes the session's **artefact files** under `data/artifacts/{job_id}/` and
-      reports the count
-- [ ] `GET /internal/sessions/{id}/usage` → `{job_count, tokens_used, cost_usd}` computed from the
-      `llm_calls` rows of that session; **zero** for a session with no calls
-- [ ] `POST /internal/sessions/{id}/running` → `{"running": true}` while a job of that session is
-      `queued` or `running`, and `{"running": false}` when it is `done`, `failed` or `cancelled` —
-      all four states tested
-- [ ] the session's **job list** is available (the data behind the browser-facing `GET /api/v1/jobs`):
-      the jobs of that session, newest first, with `{id, status, step, progress_pct, created_at}`
-- [ ] the purge is **idempotent** — a second call returns `{rows_deleted: 0, files_deleted: 0}`,
-      never an error
-- [ ] purging a **session that does not exist** returns `200` with zeros, not a 404 (the api calls
-      it blindly)
-- [ ] **no endpoint leaks user content**: the usage totals are counts and money, never a document
-      text, a filename or a prompt
-- [ ] the purge **does not touch another session's rows** — two sessions, purge one, the other's rows
-      and files survive (a test asserts it)
-- [ ] `docs/API.md` §2 lists the three endpoints with their exact shapes (it is the contract both
-      sides code against)
+- [x] `docker compose exec ai pytest -q` → `112 passed, 6 skipped` (session endpoints: `11 passed`)
+- [x] `docker compose exec ai ruff check . && docker compose exec ai ruff format --check .` → clean
+- [x] `POST /internal/sessions/{id}/purge` → `200 {rows_deleted: 8, files_deleted: 2}`; the test asserts zero rows in `jobs`, `job_events`, `tasks`, `task_reports`, `task_verifications`, `decisions`, `chunks`, `llm_calls` (and `analyses` when that table exists — it is skipped today)
+- [x] the purge removes `data/artifacts/{job_id}/` folders and reports the file count (test with an overridden root)
+- [x] `GET /internal/sessions/{id}/usage` → `{job_count: 1, tokens_used: 15, cost_usd: 0.25}` from `llm_calls`; zeros for an empty session
+- [x] `POST /internal/sessions/{id}/running` → true for `queued`/`running`, false for `done`/`failed`/`cancelled`, and false with no job (five tests)
+- [x] the session's job list is available: `GET /internal/sessions/{id}/jobs`, newest first, with `{id, status, step, progress_pct, created_at}`
+- [x] the purge is idempotent: the second call is `{rows_deleted: 0, files_deleted: 0}`
+- [x] purging an unknown session returns `200` with zeros
+- [x] no endpoint leaks user content (marker scan across usage/running/jobs/purge responses)
+- [x] purging one session leaves the other's rows and files intact (test)
+- [x] `docs/API.md` §2 lists the endpoints and their exact shapes
 
 ## Files you may touch
 
@@ -93,11 +81,55 @@ jobs. This is the contract between the two services — the API cannot read the 
 
 ## Research notes
 
-<!-- Findings cached while working. Do not re-research these. -->
+- **The `analyses` table does not exist yet** (Q4/T-040). The purge checks
+  `to_regclass('public.analyses')` and deletes from it only when present, so the endpoint is ready
+  without inventing the table in this task.
+- **`llm_calls` is purged too** with the session's jobs. The Done-when list omits it, but DATA_MODEL
+  §4 retention says the ledger is user-scoped — the audit row keeps the totals (T-012).
+- **Deletion order** is children first (`task_reports`, `task_verifications` by `task_id`;
+  `tasks`, `decisions`, `job_events`, `chunks`, `llm_calls`, `jobs` by `job_id`), then the commit,
+  then the artefact folders. Row counts come from each `DELETE`'s `rowcount`.
+- **Artifacts root is a FastAPI dependency** (`artifacts_root()`), so tests override it with
+  `tmp_path`; in the image it is `{DATA_DIR}/artifacts`. Files are counted before
+  `shutil.rmtree` runs in a thread.
+- **Usage math** is `SUM(input_tokens + output_tokens)` and `SUM(cost_usd)` over the session's
+  `llm_calls`; `job_count` counts `jobs`. `cost_usd` is a `Decimal` (FastAPI serializes it as a
+  number/string); the api's client parses it with `Decimal(str(...))`.
+- **Running** is job state, not task state: `queued`/`running` → true; `done`/`failed`/`cancelled`
+  → false; no job → false. The query is a count on `jobs.session_id` + `status`, so it is fast.
+- **The job list** lives at `GET /internal/sessions/{id}/jobs`; T-029 proxies it to the browser as
+  `GET /api/v1/jobs`. It returns no objective/brief/summary.
+- The routes are mounted in `app/main.py` (outside the listed files, but the only place the ai app
+  mounts routers); no auth, internal port only.
 
 ## Work log
 
+- 2026-11-11 s-20261111-0900: claimed; added the session service (purge/usage/running/jobs), the
+  internal router, the API contract update and 11 tests; verified the full suite and the offline run.
+
 ## Report
+
+### 2026-11-11 · worker s-20261111-0900
+
+- changed:
+  - `apps/ai/app/services/session_endpoints.py` (new) — purge (rows + artefact folders), usage totals, running, job list.
+  - `apps/ai/app/api/v1/sessions_internal.py` (new) — the four internal endpoints.
+  - `apps/ai/app/main.py` — mounts the session router.
+  - `apps/ai/tests/session_endpoints/test_session_endpoints.py` (new) — 11 tests.
+  - `docs/API.md` §2 — the endpoints, shapes and semantics.
+- verified:
+  - `pytest -q tests/session_endpoints` → `11 passed`; full suite → `112 passed, 6 skipped`; the same
+    with dead HTTP/HTTPS/ALL proxies.
+  - `ruff check .` → clean; `ruff format --check .` → `83 files already formatted`.
+  - tests prove: purge deletes every row for the session (8 rows) and both artefact files, leaves the
+    other session intact, is idempotent, and returns zeros for an unknown session; usage sums only
+    the session's `llm_calls`; running covers all five states plus no-job; the job list is newest
+    first with the five fields; no response contains the marker.
+- issues:
+  - `analyses` is absent today; the purge skips it (conditional on `to_regclass`).
+  - `llm_calls` is included in the purge beyond the Done-when list (retention rule).
+  - These endpoints are internal-only and unauthenticated by design; keep the ai port private.
+- next: T-029 (api jobs endpoints + SSE proxy) closes Q2.
 
 ## Blocker
 

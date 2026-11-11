@@ -145,11 +145,34 @@ Base URL (dev): `http://localhost:8001`. **Never exposed to the browser.**
 | GET | `/internal/jobs/{id}` | job status |
 | GET | `/internal/jobs/{id}/result` | the report payload |
 | GET | `/internal/jobs/{id}/events?after=<seq>` | the events after a sequence number (the API polls this if pub/sub is down) |
-| POST | `/internal/sessions/{id}/purge` | **delete every row and artefact of a session** → `{rows_deleted: n, files_deleted: n}` |
+| POST | `/internal/sessions/{id}/purge` | **delete every row and artefact of a session** → `{rows_deleted: n, files_deleted: n}`; idempotent, unknown session → zeros |
+| GET | `/internal/sessions/{id}/usage` | the audit totals for a session → `{job_count, tokens_used, cost_usd}` |
+| POST | `/internal/sessions/{id}/running` | is any job of the session `queued` or `running`? → `{running: bool}` |
+| GET | `/internal/sessions/{id}/jobs` | the session's jobs, newest first → `[{id, status, step, progress_pct, created_at}]` |
+| GET | `/internal/jobs/{id}/stream` | the SSE frames the api proxies to the browser (T-029) |
 | GET | `/admin/usage?days=7` | spend, tokens, latency and failures per model/role/step |
 | GET | `/admin/jobs/{id}` | the full run: every task, report, verification, decision, artefact, model call |
 | POST | `/admin/jobs/{id}/replay` | re-run the same input with a different model or prompt version → a second job; the two reports can be diffed |
 | GET | `/admin/health` | provider reachability, rate-limit status, queue depth |
+
+### The internal session endpoints (T-028)
+
+The api calls these **without a session cookie** — the id in the path is the credential, and the
+service is never exposed to the browser. They return counts/totals only, never document text.
+
+```jsonc
+// POST /internal/sessions/{id}/purge
+{ "rows_deleted": 8, "files_deleted": 2 }   // idempotent; unknown session -> both 0
+
+// GET /internal/sessions/{id}/usage
+{ "job_count": 1, "tokens_used": 15, "cost_usd": "0.250000" }
+
+// POST /internal/sessions/{id}/running
+{ "running": true }                          // queued or running; done/failed/cancelled -> false
+
+// GET /internal/sessions/{id}/jobs
+[ { "id": "…", "status": "done", "step": "done", "progress_pct": 100, "created_at": "…" } ]
+```
 
 ---
 
