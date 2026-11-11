@@ -1,0 +1,384 @@
+import logging
+import uuid
+from collections.abc import AsyncIterator
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+
+from app.api.v1.jobs import get_redis_factory
+from app.main import app
+from app.services.job_dispatch import (
+    AiConflict,
+    AiNotFound,
+    JobDispatch,
+    get_dispatch,
+)
+from app.storage import get_storage
+from app.storage.local import LocalStorage
+
+JD_MARKER = "JD-CONTENT-MARKER"
+
+
+class FakeDispatch(JobDispatch):
+    def __init__(self) -> None:
+        self.created: dict[str, Any] | None = None
+        self.jobs: dict[str, dict[str, Any]] = {}
+        self.event_log: dict[str, list[dict[str, Any]]] = {}
+        self.event_batches: dict[str, list[list[dict[str, Any]]]] = {}
+        self.results: dict[str, dict[str, Any]] = {}
+        self.sessions: dict[str, uuid.UUID] = {}
+        self.event_calls: list[tuple[str, int]] = []
+
+    def add_job(
+        self,
+        *,
+        session_id: uuid.UUID,
+        status: str = "running",
+        events: list[dict[str, Any]] | None = None,
+        result: dict[str, Any] | None = None,
+    ) -> uuid.UUID:
+        job_id = uuid.uuid4()
+        self.jobs[str(job_id)] = {
+            "id": str(job_id),
+            "status": status,
+            "step": "extract_profile",
+            "progress_pct": 50,
+            "error": None,
+            "created_at": datetime.now(UTC),
+            "finished_at": None,
+        }
+        self.sessions[str(job_id)] = session_id
+        if events is not None:
+            self.event_log[str(job_id)] = events
+        if result is not None:
+            self.results[str(job_id)] = result
+        return job_id
+
+    async def create(self, payload: dict[str, Any]) -> dict[str, Any]:
+        self.created = payload
+        job_id = uuid.uuid4()
+        self.jobs[str(job_id)] = {
+            "id": str(job_id),
+            "status": "queued",
+            "step": "queued",
+            "progress_pct": 0,
+            "error": None,
+            "created_at": datetime.now(UTC),
+            "finished_at": None,
+        }
+        self.sessions[str(job_id)] = uuid.UUID(payload["session_id"])
+        return {"id": str(job_id), "status": "queued"}
+
+    async def status(self, job_id: uuid.UUID) -> dict[str, Any]:
+        return self.jobs[str(job_id)]
+
+    async def result(self, job_id: uuid.UUID) -> dict[str, Any]:
+        job = self.jobs.get(str(job_id))
+        if job is None:
+            raise AiNotFound
+        if job["status"] != "done":
+            raise AiConflict
+        return self.results.get(str(job_id), {})
+
+    async def events(self, job_id: uuid.UUID, *, after: int) -> list[dict[str, Any]]:
+        self.event_calls.append((str(job_id), after))
+        batches = self.event_batches.get(str(job_id))
+        if batches:
+            return batches.pop(0)
+        return [event for event in self.event_log.get(str(job_id), []) if event["seq"] > after]
+
+    async def cancel(self, job_id: uuid.UUID) -> dict[str, Any]:
+        job = self.jobs.get(str(job_id))
+        if job is None:
+            raise AiNotFound
+        if job["status"] in {"done", "failed", "cancelled"}:
+            raise AiConflict
+        job["status"] = "cancelled"
+        return {"id": str(job_id), "status": "cancelled"}
+
+    async def session_jobs(self, session_id: uuid.UUID) -> list[dict[str, Any]]:
+        return [
+            {
+                "id": job["id"],
+                "status": job["status"],
+                "step": job["step"],
+                "progress_pct": job["progress_pct"],
+                "created_at": job["created_at"],
+            }
+            for job_id, job in self.jobs.items()
+            if self.sessions.get(job_id) == session_id
+        ]
+
+
+@pytest.fixture
+def dispatch() -> FakeDispatch:
+    return FakeDispatch()
+
+
+@pytest.fixture
+async def client(dispatch: FakeDispatch, tmp_path: Path) -> AsyncIterator[httpx.AsyncClient]:
+    def _no_redis():
+        raise RuntimeError("redis pub/sub is unavailable")
+
+    app.dependency_overrides[get_dispatch] = lambda: dispatch
+    app.dependency_overrides[get_redis_factory] = lambda: _no_redis
+    app.dependency_overrides[get_storage] = lambda: LocalStorage(tmp_path)
+    transport = httpx.ASGITransport(app=app)
+    try:
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as test_client:
+            yield test_client
+    finally:
+        app.dependency_overrides.pop(get_dispatch, None)
+        app.dependency_overrides.pop(get_redis_factory, None)
+        app.dependency_overrides.pop(get_storage, None)
+
+
+async def _session_with_document(client: httpx.AsyncClient) -> tuple[uuid.UUID, uuid.UUID]:
+    session = (await client.post("/api/v1/session")).json()
+    uploaded = await client.post(
+        "/api/v1/documents",
+        files={"file": ("cv.txt", b"Python and PostgreSQL", "text/plain")},
+        data={"kind": "resume"},
+    )
+    return uuid.UUID(session["id"]), uuid.UUID(uploaded.json()["id"])
+
+
+async def test_create_job_queues_it(client: httpx.AsyncClient, dispatch: FakeDispatch) -> None:
+    session_id, document_id = await _session_with_document(client)
+
+    response = await client.post(
+        "/api/v1/jobs",
+        json={"document_id": str(document_id), "jd_text": f"We need Python. {JD_MARKER}"},
+    )
+
+    assert response.status_code == 202
+    assert response.json()["status"] == "queued"
+    assert dispatch.created is not None
+    assert dispatch.created["session_id"] == str(session_id)
+    assert dispatch.created["document_id"] == str(document_id)
+    assert dispatch.created["jd_text"] == f"We need Python. {JD_MARKER}"
+
+
+async def test_exactly_one_jd_source(client: httpx.AsyncClient) -> None:
+    _, document_id = await _session_with_document(client)
+
+    neither = await client.post("/api/v1/jobs", json={"document_id": str(document_id)})
+    both = await client.post(
+        "/api/v1/jobs",
+        json={
+            "document_id": str(document_id),
+            "jd_text": "x",
+            "jd_document_id": str(uuid.uuid4()),
+        },
+    )
+
+    assert neither.status_code == 422
+    assert both.status_code == 422
+    assert neither.json()["error"]["code"] == "validation_error"
+
+
+async def test_a_too_long_jd_is_413(client: httpx.AsyncClient) -> None:
+    _, document_id = await _session_with_document(client)
+
+    response = await client.post(
+        "/api/v1/jobs",
+        json={"document_id": str(document_id), "jd_text": "x" * 20_001},
+    )
+
+    assert response.status_code == 413
+    assert response.json()["error"]["code"] == "payload_too_large"
+
+
+async def test_a_document_from_another_session_is_404(
+    client: httpx.AsyncClient,
+) -> None:
+    await _session_with_document(client)
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as other:
+        await other.post("/api/v1/session")
+        other_document = await other.post(
+            "/api/v1/documents",
+            files={"file": ("other.txt", b"other", "text/plain")},
+        )
+
+    response = await client.post(
+        "/api/v1/jobs",
+        json={
+            "document_id": other_document.json()["id"],
+            "jd_text": "We need Python.",
+        },
+    )
+
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "not_found"
+
+
+async def test_an_unknown_document_is_404(client: httpx.AsyncClient) -> None:
+    await _session_with_document(client)
+
+    response = await client.post(
+        "/api/v1/jobs",
+        json={"document_id": str(uuid.uuid4()), "jd_text": "We need Python."},
+    )
+
+    assert response.status_code == 404
+
+
+async def test_job_status_is_scoped_to_the_session(
+    client: httpx.AsyncClient, dispatch: FakeDispatch
+) -> None:
+    session_id, _ = await _session_with_document(client)
+    job_id = dispatch.add_job(session_id=session_id, status="running")
+
+    response = await client.get(f"/api/v1/jobs/{job_id}")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert set(body) >= {
+        "id",
+        "status",
+        "step",
+        "progress_pct",
+        "created_at",
+        "finished_at",
+    }
+    assert body["status"] == "running"
+
+    foreign = dispatch.add_job(session_id=uuid.uuid4(), status="running")
+    hidden = await client.get(f"/api/v1/jobs/{foreign}")
+    assert hidden.status_code == 404
+
+
+async def test_result_is_409_until_done(client: httpx.AsyncClient, dispatch: FakeDispatch) -> None:
+    session_id, _ = await _session_with_document(client)
+    running = dispatch.add_job(session_id=session_id, status="running")
+    done = dispatch.add_job(
+        session_id=session_id,
+        status="done",
+        result={"score": 87, "band": "strong", "missing": ["Kafka"]},
+    )
+
+    assert (await client.get(f"/api/v1/jobs/{running}/result")).status_code == 409
+    response = await client.get(f"/api/v1/jobs/{done}/result")
+    assert response.status_code == 200
+    assert response.json()["score"] == 87
+
+
+async def test_the_sse_stream_resumes_and_closes(
+    client: httpx.AsyncClient, dispatch: FakeDispatch
+) -> None:
+    session_id, _ = await _session_with_document(client)
+    job_id = dispatch.add_job(
+        session_id=session_id,
+        status="done",
+        events=[
+            {"seq": 1, "step": "extract_profile", "status": "ok", "message": "Profile extracted."},
+            {"seq": 2, "step": "done", "status": "ok", "message": "Analysis complete."},
+        ],
+    )
+
+    async with client.stream(
+        "GET", f"/api/v1/jobs/{job_id}/events", headers={"Last-Event-ID": "1"}
+    ) as response:
+        assert response.status_code == 200
+        assert "text/event-stream" in response.headers["content-type"]
+        body = "".join([chunk async for chunk in response.aiter_text()])
+
+    assert "id: 2" in body
+    assert "event: done" in body
+    assert "id: 1\n" not in body
+    assert dispatch.event_calls[-1] == (str(job_id), 1)
+
+
+async def test_the_sse_stream_falls_back_to_polling(
+    client: httpx.AsyncClient, dispatch: FakeDispatch
+) -> None:
+    session_id, _ = await _session_with_document(client)
+    job_id = dispatch.add_job(
+        session_id=session_id,
+        status="running",
+        events=[
+            {"seq": 1, "step": "extract_profile", "status": "ok", "message": "Profile extracted."},
+        ],
+    )
+    # The catch-up returns only the first event; the first polling call returns the terminal one.
+    dispatch.event_batches[str(job_id)] = [
+        [
+            {
+                "seq": 1,
+                "step": "extract_profile",
+                "status": "ok",
+                "message": "Profile extracted.",
+            }
+        ],
+        [{"seq": 2, "step": "done", "status": "ok", "message": "Analysis complete."}],
+    ]
+
+    async with client.stream("GET", f"/api/v1/jobs/{job_id}/events") as response:
+        body = "".join([chunk async for chunk in response.aiter_text()])
+
+    assert "id: 1" in body
+    assert "id: 2" in body
+    assert body.count("event: done") == 1
+    # The relay polled at least twice (catch-up + the poll that returned the terminal event).
+    assert len([call for call in dispatch.event_calls if call[0] == str(job_id)]) >= 2
+
+
+async def test_cancel_and_download(client: httpx.AsyncClient, dispatch: FakeDispatch) -> None:
+    session_id, _ = await _session_with_document(client)
+    running = dispatch.add_job(session_id=session_id, status="running")
+    done = dispatch.add_job(
+        session_id=session_id,
+        status="done",
+        result={"score": 80, "band": "strong", "missing": ["Kafka"]},
+    )
+
+    cancel = await client.post(f"/api/v1/jobs/{running}/cancel")
+    assert cancel.status_code == 202
+    assert cancel.json()["status"] == "cancelled"
+
+    finished = await client.post(f"/api/v1/jobs/{done}/cancel")
+    assert finished.status_code == 409
+
+    markdown = await client.get(f"/api/v1/jobs/{done}/download?format=md")
+    assert markdown.status_code == 200
+    assert "text/markdown" in markdown.headers["content-type"]
+    assert "Kafka" in markdown.text
+    assert 'filename="report.md"' in markdown.headers["content-disposition"]
+
+    as_json = await client.get(f"/api/v1/jobs/{done}/download?format=json")
+    assert as_json.status_code == 200
+    assert as_json.json()["score"] == 80
+
+    assert (await client.get(f"/api/v1/jobs/{running}/download")).status_code == 409
+
+
+async def test_the_job_list_is_the_session_list(
+    client: httpx.AsyncClient, dispatch: FakeDispatch
+) -> None:
+    session_id, _ = await _session_with_document(client)
+    dispatch.add_job(session_id=session_id, status="done")
+    dispatch.add_job(session_id=uuid.uuid4(), status="done")
+
+    response = await client.get("/api/v1/jobs")
+
+    assert response.status_code == 200
+    assert len(response.json()) == 1
+
+
+async def test_the_logs_do_not_contain_the_jd(
+    client: httpx.AsyncClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO, logger="app.main")
+    _, document_id = await _session_with_document(client)
+
+    await client.post(
+        "/api/v1/jobs",
+        json={"document_id": str(document_id), "jd_text": f"{JD_MARKER} secret job text"},
+    )
+
+    assert JD_MARKER not in caplog.text

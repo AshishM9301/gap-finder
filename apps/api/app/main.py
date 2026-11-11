@@ -5,9 +5,10 @@ import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
 
-from fastapi import FastAPI, Request, Response
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from starlette.middleware.base import RequestResponseEndpoint
+from starlette.datastructures import MutableHeaders
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.api.v1.router import api_router
 from app.core.config import get_settings
@@ -38,40 +39,59 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         logger.info("service_stopped", extra={"service": settings.app_name})
 
 
-async def request_context_middleware(
-    request: Request, call_next: RequestResponseEndpoint
-) -> Response:
-    """Attach a request id and emit one structured line per request. No user content."""
+class RequestContextMiddleware:
+    """Attach a request id and emit one structured line per request. No user content.
 
-    request_id = request.headers.get("x-request-id") or uuid.uuid4().hex
-    token = request_id_var.set(request_id)
-    started = time.perf_counter()
-    try:
-        response = await call_next(request)
-    except Exception:
-        logger.exception(
-            "request_failed",
-            extra={
-                "method": request.method,
-                "path": request.url.path,
-                "duration_ms": round((time.perf_counter() - started) * 1000, 2),
-            },
-        )
-        raise
-    else:
-        response.headers["x-request-id"] = request_id
-        logger.info(
-            "request_complete",
-            extra={
-                "method": request.method,
-                "path": request.url.path,
-                "status_code": response.status_code,
-                "duration_ms": round((time.perf_counter() - started) * 1000, 2),
-            },
-        )
-        return response
-    finally:
-        request_id_var.reset(token)
+    Pure ASGI on purpose: `BaseHTTPMiddleware` buffers the response body and hangs streaming
+    responses (the SSE relay in `api/v1/jobs.py`).
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        headers = dict(scope.get("headers") or [])
+        request_id = (headers.get(b"x-request-id") or b"").decode("latin-1")
+        request_id = request_id or uuid.uuid4().hex
+        token = request_id_var.set(request_id)
+        started = time.perf_counter()
+        status_code = 500
+
+        async def send_wrapper(message: Message) -> None:
+            nonlocal status_code
+            if message["type"] == "http.response.start":
+                status_code = int(message["status"])
+                MutableHeaders(scope=message).append("x-request-id", request_id)
+            await send(message)
+
+        try:
+            await self.app(scope, receive, send_wrapper)
+        except Exception:
+            logger.exception(
+                "request_failed",
+                extra={
+                    "method": scope.get("method"),
+                    "path": scope.get("path"),
+                    "duration_ms": round((time.perf_counter() - started) * 1000, 2),
+                },
+            )
+            raise
+        else:
+            logger.info(
+                "request_complete",
+                extra={
+                    "method": scope.get("method"),
+                    "path": scope.get("path"),
+                    "status_code": status_code,
+                    "duration_ms": round((time.perf_counter() - started) * 1000, 2),
+                },
+            )
+        finally:
+            request_id_var.reset(token)
 
 
 def create_app() -> FastAPI:
@@ -91,7 +111,7 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
-    application.middleware("http")(request_context_middleware)
+    application.add_middleware(RequestContextMiddleware)
 
     register_exception_handlers(application)
     application.include_router(api_router, prefix="/api/v1")

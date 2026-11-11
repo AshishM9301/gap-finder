@@ -1,0 +1,320 @@
+"""The browser-facing jobs API: a relay to the ai service (AD-006d)."""
+
+import asyncio
+import json
+from collections.abc import AsyncIterator, Callable
+from contextlib import suppress
+from typing import Any, Literal
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Query, Request
+from fastapi.responses import Response, StreamingResponse
+from redis.asyncio import Redis
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import get_settings
+from app.core.deps import current_session
+from app.core.errors import AppError
+from app.db.models import Document
+from app.db.models import Session as SessionRow
+from app.db.session import get_session
+from app.schemas.job import JobAccepted, JobCreateRequest, JobState, JobSummary
+from app.services.job_dispatch import (
+    AiConflict,
+    AiNotFound,
+    AiUnavailable,
+    JobDispatch,
+    get_dispatch,
+)
+
+router = APIRouter(prefix="/jobs", tags=["jobs"])
+
+_KEEPALIVE = "event: keepalive\ndata: {}\n\n"
+
+
+def get_redis_factory() -> Callable[[], Redis]:
+    """Overridable in tests; the SSE relay uses Redis pub/sub when available."""
+    url = get_settings().redis_url
+    return lambda: Redis.from_url(url, decode_responses=True)
+
+
+def _frame(event: dict[str, Any]) -> str:
+    status = str(event.get("status", ""))
+    step = str(event.get("step", ""))
+    name = "error" if status == "failed" else "done" if step == "done" else "progress"
+    return f"id: {event.get('seq')}\nevent: {name}\ndata: {json.dumps(event)}\n\n"
+
+
+def _terminal(event: dict[str, Any]) -> bool:
+    return event.get("status") == "failed" or event.get("step") == "done"
+
+
+async def _check_document(db: AsyncSession, session_id: UUID, document_id: UUID) -> None:
+    found = await db.scalar(
+        select(Document.id).where(Document.id == document_id, Document.session_id == session_id)
+    )
+    if found is None:
+        raise AppError("not_found", "Document not found.", 404)
+
+
+async def _ensure_job(dispatch: JobDispatch, session: SessionRow, job_id: UUID) -> None:
+    jobs = await dispatch.session_jobs(session.id)
+    if not any(str(job.get("id")) == str(job_id) for job in jobs):
+        raise AppError("not_found", "Job not found.", 404)
+
+
+async def _stream(
+    job_id: UUID,
+    after: int,
+    *,
+    dispatch: JobDispatch,
+    redis_factory: Callable[[], Redis],
+    keepalive: float = 15.0,
+    poll: float = 2.0,
+) -> AsyncIterator[str]:
+    last = after
+
+    try:
+        initial = await dispatch.events(job_id, after=last)
+    except Exception:
+        initial = []
+    for event in initial:
+        last = int(event.get("seq", last))
+        yield _frame(event)
+        if _terminal(event):
+            return
+
+    pubsub = None
+    redis = None
+    try:
+        redis = redis_factory()
+        pubsub = redis.pubsub()
+        await pubsub.subscribe(f"gapfinder:jobs:{job_id}")
+    except Exception:
+        pubsub = None
+
+    if pubsub is not None:
+        try:
+            while True:
+                message = await pubsub.get_message(
+                    ignore_subscribe_messages=True, timeout=keepalive
+                )
+                if message is None:
+                    yield _KEEPALIVE
+                    continue
+                try:
+                    event = json.loads(message["data"])
+                except (TypeError, ValueError):
+                    continue
+                seq = int(event.get("seq", 0))
+                if seq <= last:
+                    continue
+                last = seq
+                yield _frame(event)
+                if _terminal(event):
+                    return
+        finally:
+            with suppress(Exception):
+                await pubsub.aclose()
+            if redis is not None:
+                with suppress(Exception):
+                    await redis.aclose()
+        return
+
+    # Pub/sub is unavailable: poll the durable events, in order.
+    while True:
+        try:
+            events = await dispatch.events(job_id, after=last)
+        except Exception:
+            events = []
+        for event in events:
+            last = int(event.get("seq", last))
+            yield _frame(event)
+            if _terminal(event):
+                return
+        yield _KEEPALIVE
+        await asyncio.sleep(poll)
+
+
+@router.post("", status_code=202, response_model=JobAccepted)
+async def create_job(
+    request: JobCreateRequest,
+    session: SessionRow = Depends(current_session),
+    db: AsyncSession = Depends(get_session),
+    dispatch: JobDispatch = Depends(get_dispatch),
+) -> JobAccepted:
+    if (request.jd_text is None) == (request.jd_document_id is None):
+        raise AppError(
+            "validation_error",
+            "Exactly one of jd_text or jd_document_id is required.",
+            422,
+        )
+    if request.jd_text is not None and len(request.jd_text) > 20_000:
+        raise AppError("payload_too_large", "The job description is too long.", 413)
+
+    await _check_document(db, session.id, request.document_id)
+    if request.jd_document_id is not None:
+        await _check_document(db, session.id, request.jd_document_id)
+
+    payload: dict[str, Any] = {
+        "session_id": str(session.id),
+        "document_id": str(request.document_id),
+    }
+    if request.jd_text is not None:
+        payload["jd_text"] = request.jd_text
+    if request.jd_document_id is not None:
+        payload["jd_document_id"] = str(request.jd_document_id)
+
+    try:
+        created = await dispatch.create(payload)
+    except AiUnavailable as error:
+        raise AppError("service_unavailable", str(error), 503) from error
+
+    return JobAccepted(id=UUID(str(created["id"])), status="queued")
+
+
+@router.get("", response_model=list[JobSummary])
+async def list_jobs(
+    session: SessionRow = Depends(current_session),
+    dispatch: JobDispatch = Depends(get_dispatch),
+) -> list[JobSummary]:
+    try:
+        jobs = await dispatch.session_jobs(session.id)
+    except AiUnavailable as error:
+        raise AppError("service_unavailable", str(error), 503) from error
+    return [
+        JobSummary(
+            id=UUID(str(job["id"])),
+            status=job["status"],
+            step=job["step"],
+            progress_pct=job["progress_pct"],
+            created_at=job["created_at"],
+        )
+        for job in jobs
+    ]
+
+
+@router.get("/{job_id}", response_model=JobState)
+async def job_status(
+    job_id: UUID,
+    session: SessionRow = Depends(current_session),
+    dispatch: JobDispatch = Depends(get_dispatch),
+) -> JobState:
+    await _ensure_job(dispatch, session, job_id)
+    try:
+        state = await dispatch.status(job_id)
+    except AiNotFound as error:
+        raise AppError("not_found", str(error), 404) from error
+    except AiUnavailable as error:
+        raise AppError("service_unavailable", str(error), 503) from error
+    return JobState(**state)
+
+
+@router.get("/{job_id}/result")
+async def job_result(
+    job_id: UUID,
+    session: SessionRow = Depends(current_session),
+    dispatch: JobDispatch = Depends(get_dispatch),
+) -> dict[str, Any]:
+    await _ensure_job(dispatch, session, job_id)
+    try:
+        return await dispatch.result(job_id)
+    except AiConflict as error:
+        raise AppError("conflict", "The job is not finished.", 409) from error
+    except AiNotFound as error:
+        raise AppError("not_found", str(error), 404) from error
+    except AiUnavailable as error:
+        raise AppError("service_unavailable", str(error), 503) from error
+
+
+@router.get("/{job_id}/events")
+async def job_events(
+    job_id: UUID,
+    request: Request,
+    session: SessionRow = Depends(current_session),
+    dispatch: JobDispatch = Depends(get_dispatch),
+    redis_factory: Callable[[], Redis] = Depends(get_redis_factory),
+) -> StreamingResponse:
+    await _ensure_job(dispatch, session, job_id)
+
+    header = request.headers.get("last-event-id")
+    query_after = request.query_params.get("after")
+    after = 0
+    for value in (query_after, header):
+        if value:
+            with suppress(ValueError):
+                after = max(after, int(value))
+
+    return StreamingResponse(
+        _stream(job_id, after, dispatch=dispatch, redis_factory=redis_factory),
+        media_type="text/event-stream",
+        headers={"cache-control": "no-cache", "x-accel-buffering": "no"},
+    )
+
+
+@router.post("/{job_id}/cancel", status_code=202)
+async def cancel_job(
+    job_id: UUID,
+    session: SessionRow = Depends(current_session),
+    dispatch: JobDispatch = Depends(get_dispatch),
+) -> dict[str, Any]:
+    await _ensure_job(dispatch, session, job_id)
+    try:
+        return await dispatch.cancel(job_id)
+    except AiConflict as error:
+        raise AppError("conflict", "The job is already finished.", 409) from error
+    except AiNotFound as error:
+        raise AppError("conflict", "The job cannot be cancelled.", 409) from error
+    except AiUnavailable as error:
+        raise AppError("service_unavailable", str(error), 503) from error
+
+
+def _to_markdown(report: dict[str, Any]) -> str:
+    lines = ["# gap-finder report", ""]
+    if "score" in report or "band" in report:
+        lines.append(f"**Score:** {report.get('score', '—')} ({report.get('band', '—')})")
+    for heading, key in (
+        ("Matched", "matched"),
+        ("Missing", "missing"),
+        ("Excess", "excess"),
+        ("Learning plan", "learning_plan"),
+        ("Tips", "tips"),
+        ("Fit summary", "fit_summary"),
+    ):
+        value = report.get(key)
+        if value:
+            lines.extend(["", f"## {heading}", ""])
+            lines.append(value if isinstance(value, str) else json.dumps(value, indent=2))
+    return "\n".join(lines) + "\n"
+
+
+@router.get("/{job_id}/download")
+async def download_job(
+    job_id: UUID,
+    format: Literal["md", "json"] = Query("md"),
+    session: SessionRow = Depends(current_session),
+    dispatch: JobDispatch = Depends(get_dispatch),
+) -> Response:
+    await _ensure_job(dispatch, session, job_id)
+    try:
+        report = await dispatch.result(job_id)
+    except AiConflict as error:
+        raise AppError("conflict", "The job is not finished.", 409) from error
+    except AiNotFound as error:
+        raise AppError("not_found", str(error), 404) from error
+    except AiUnavailable as error:
+        raise AppError("service_unavailable", str(error), 503) from error
+
+    if format == "json":
+        body = json.dumps(report)
+        media = "application/json"
+    else:
+        body = _to_markdown(report)
+        media = "text/markdown; charset=utf-8"
+
+    return Response(
+        content=body,
+        media_type=media,
+        headers={"content-disposition": f'attachment; filename="report.{format}"'},
+    )
