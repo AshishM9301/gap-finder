@@ -79,6 +79,20 @@ from**. The output is a validated object, not prose, so the matcher and the gate
 
 ## Research notes
 
+- **Live run (2026-11-12, OpenRouter): the number rule must accept a spelled-out number.** A CV
+  that says *"Python engineer with five years of experience"* was **rejected** by the chain's
+  `require_number` — the rule demanded a *digit*. Only a live run finds this: the stubbed tests all
+  used "8 years". `require_number` now accepts a number written as a word (`five`) as well as a
+  digit (`5`), and for a *claimed* number the quote must contain that number in either form. **The
+  live test `test_a_live_extraction_produces_evidence` now passes.**
+- **The live tests are non-deterministic** — the model's output varies between runs, so a live
+  extraction can fail intermittently (the chain refusing a quote it does not accept). The chain's
+  strictness is the design (no unverified evidence); the runtime's answers are the protocol's
+  `revise` decision and, later, the gate's one repair pass. The live tests must stay **out** of the
+  offline CI gate — they need a key.
+- The provider is now **OpenRouter** (`https://openrouter.ai/api/v1`), not MiniMax's own API — see
+  `docs/research/05-minimax-reasoning-round-trip.md` for what that changed.
+
 - **The model produces quotes, the chain computes the offsets.** `LLMProfile` asks for a verbatim
   `quote` per item; the chain finds it in the document (exact first, then case-insensitive), maps it
   to the page via the parser's `page`/`source` metadata, and returns

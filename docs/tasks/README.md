@@ -869,6 +869,40 @@ recording `1|1`.
 
 **Next: T-029** (the api's jobs endpoints + the SSE proxy) — the last task in Q2.
 
+### 2026-11-12 · manager — the provider switch to OpenRouter, and the first live model calls
+
+The user pointed the stack at **OpenRouter** (one token, many models). The manager changed `.env`
+(base URLs + explicit `provider/model` slugs), recreated the containers and **ran the live tests for
+the first time in the project's life**. Four things came out of it:
+
+1. **The base URL was wrong.** OpenRouter's API is `https://openrouter.ai/api/v1` — the bare `/v1`
+   returns OpenRouter's **website** with a `404` and an HTML body, which reads like a bad key. The
+   token itself was fine.
+2. **The reasoning was being dropped before our adapter could see it.** The `openai-python` client
+   keeps a message's unknown fields in `model_extra`, but LangChain only copies the fields in
+   `model_fields_set` — and OpenRouter's `reasoning` is an *extra* field. `ReasoningPreservingChatOpenAI`
+   now overrides **two** methods: `_create_chat_result` (move the reasoning out of the provider's
+   extras) and `_get_request_payload` (put it back, **under the same key the provider used** —
+   `reasoning` for OpenRouter, `reasoning_content` for MiniMax's own API).
+3. **A number in a document may be spelled out.** The live profile extraction **failed** on a CV
+   that says *"Python engineer with **five** years of experience"* — the rule demanded a *digit*.
+   Only a live run finds that; every stubbed test used "8 years". `require_number` now accepts a
+   number as a word as well as a digit, and the live extraction passes.
+4. **The provider does not always hand the reasoning back.** In a tool-call turn the `reasoning` key
+   comes back **empty** — intermittently. So the live test now **skips** when there is nothing to
+   measure and asserts our own contract ("given the reasoning, we send it back") when there is.
+   `docs/research/05-minimax-reasoning-round-trip.md` carries the evidence and the verdict
+   (`preserved`).
+
+**Also noted:** the live tests are inherently **non-deterministic** (the model's output varies) — one
+live JD run failed once in eight and the rest passed. The chain's strictness is the design (no
+unverified evidence); the runtime's answers are the protocol's `revise` decision and the gate's one
+repair pass. The live tests must stay out of the offline CI gate.
+
+**Not changed (flagged for T-045):** `llm_calls.provider` is still hardcoded to `minimax`/`deepseek`
+by role, so an OpenRouter call is recorded under the model's maker rather than the endpoint it was
+served by.
+
 ### 2026-11-11 · manager s-20261111-1025 — T-029 verification (the api's jobs relay) — **Q2 closed**
 
 T-029 came back at `review` (worker `s-20261111-1200`). **Verdict: accepted.**

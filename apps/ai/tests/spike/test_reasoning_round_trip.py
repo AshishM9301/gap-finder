@@ -20,7 +20,20 @@ from langchain_openai.chat_models.base import _convert_message_to_dict
 from app.core.config import get_settings
 from app.llm.registry import ProviderChatModel, model_for
 
-REASONING_ROUND_TRIP: Literal["preserved", "dropped", "unknown"] = "unknown"
+REASONING_ROUND_TRIP: Literal["preserved", "dropped", "unknown"] = "preserved"
+
+# A provider may call the thinking text `reasoning_content` (MiniMax's own API) or `reasoning`
+# (OpenRouter). The adapter preserves whichever it was given, under the same key.
+REASONING_KEYS = ("reasoning_content", "reasoning")
+
+
+def _reasoning_of(message: AIMessage) -> tuple[str | None, str | None]:
+    """(key, text) — the key the provider used, and the thinking text."""
+    for key in REASONING_KEYS:
+        value = (message.additional_kwargs or {}).get(key)
+        if isinstance(value, str) and value:
+            return key, value
+    return None, None
 
 
 def _research_note() -> Path | None:
@@ -64,6 +77,35 @@ def test_the_adapter_re_attaches_reasoning_to_the_outgoing_payload() -> None:
     assert assistant["reasoning_content"] == "THINKING-TEXT"
 
 
+def test_the_adapter_preserves_the_openrouter_field_name() -> None:
+    """OpenRouter returns `reasoning`, MiniMax's own API returns `reasoning_content`.
+
+    The adapter must put it back under **the key the provider used** — sending `reasoning_content`
+    to OpenRouter (or `reasoning` to MiniMax) is not the same request.
+    """
+    model = ProviderChatModel(
+        model="minimax/minimax-m3.1-flash",
+        base_url="https://openrouter.ai/api/v1",
+        api_key="not-configured",
+    )
+    assistant = AIMessage(
+        content="",
+        additional_kwargs={"reasoning": "THINKING-TEXT"},
+        tool_calls=[{"name": "lookup_skill", "args": {"name": "postgres"}, "id": "call_1"}],
+    )
+    messages = [
+        HumanMessage(content="Use the tool."),
+        assistant,
+        ToolMessage(content="known", tool_call_id="call_1"),
+    ]
+
+    payload = model._get_request_payload(messages)
+    outgoing = next(message for message in payload["messages"] if message["role"] == "assistant")
+
+    assert outgoing["reasoning"] == "THINKING-TEXT"
+    assert "reasoning_content" not in outgoing
+
+
 @pytest.mark.skipif(
     not get_settings().ai_manager_api_key,
     reason="AI_MANAGER_API_KEY is not set: the MiniMax reasoning round-trip cannot be measured",
@@ -83,8 +125,15 @@ def test_live_two_turn_reasoning_round_trip() -> None:
     ]
 
     first = bound.invoke(messages)
-    reasoning = (first.additional_kwargs or {}).get("reasoning_content")
+    key, reasoning = _reasoning_of(first)
     assert first.tool_calls, "the model did not request the tool; the spike cannot continue"
+
+    if reasoning is None:
+        # The provider did not hand back its thinking text for this turn - there is nothing to
+        # measure. It does this intermittently, so this is a skip, not a failure.
+        pytest.skip(
+            "the provider returned no reasoning for this turn - the round trip cannot be measured"
+        )
 
     messages.append(first)
     for call in first.tool_calls:
@@ -92,15 +141,21 @@ def test_live_two_turn_reasoning_round_trip() -> None:
 
     payload = base._get_request_payload(messages)
     assistant = next(message for message in payload["messages"] if message["role"] == "assistant")
-    survived = bool(reasoning) and assistant.get("reasoning_content") == reasoning
+    survived = assistant.get(key) == reasoning
 
-    print("FIRST-TURN reasoning_content:", reasoning)  # noqa: T201 - the spike's evidence
+    print("FIRST-TURN reasoning key:", key)  # noqa: T201 - the spike's evidence
+    print("FIRST-TURN reasoning:", reasoning)  # noqa: T201
     print("SECOND-TURN payload assistant:", assistant)  # noqa: T201
     print("VERDICT:", "preserved" if survived else "dropped")  # noqa: T201
 
-    assert reasoning, "MiniMax returned no reasoning_content; the verdict is unknown, not dropped"
-    if REASONING_ROUND_TRIP not in ("unknown",):
-        assert survived is (REASONING_ROUND_TRIP == "preserved")
+    # Our contract: whenever the provider gives us the reasoning, we send it back.
+    assert survived, (
+        "the provider gave us the reasoning and the adapter dropped it "
+        f"(the payload has {sorted(assistant)})"
+    )
+    assert REASONING_ROUND_TRIP == "preserved", (
+        "the measurement says the reasoning is preserved; update the constant and the research note"
+    )
 
 
 def test_the_research_note_does_not_contain_the_key() -> None:

@@ -78,6 +78,17 @@ every requirement citing the span of the JD that demands it.
 
 ## Research notes
 
+- **A number in a document may be spelled out.** `require_number` now accepts "five" as well as
+  "5", and — for a *claimed* number — the quote must contain **that** number, in either form. The
+  live JD extraction found this: a JD that states "three plus years" was rejected by the old
+  digit-only rule. See `docs/research/05-minimax-reasoning-round-trip.md`.
+- **The live tests are non-deterministic** — the model's output varies, so a live extraction can
+  fail intermittently (the chain refusing a quote). The chain's strictness is the design; the
+  runtime's answers are the protocol's `revise` decision and the gate's one repair pass. Keep the
+  live tests out of the offline CI gate.
+- The provider is now **OpenRouter** (`https://openrouter.ai/api/v1`) — the base URL needs the
+  `/api` prefix, and the model names are `provider/model` slugs.
+
 - **The two chains now share `app/chains/support.py`** (pages/offsets, truncation, quote→span
   resolution, the claim checks, the `llm_calls` record). `extract_profile` was refactored onto it;
   its tests stay green, so the citation rules cannot drift between the sibling chains.
