@@ -1,13 +1,15 @@
+import asyncio
 import json
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
 
+from app.core.config import get_settings
 from app.db.session import async_session_factory
 from app.events.publisher import job_channel
 from app.queue.lease import sweep_expired_leases
 from app.queue.models import Job, JobEvent
-from app.queue.processor import process_job
+from app.queue.processor import LeaseHeartbeat, process_job
 from app.queue.redis import redis_client
 
 
@@ -44,8 +46,12 @@ async def _clean_arq(job_id) -> None:
         await redis.aclose()
 
 
+async def _stub_handler(context) -> None:
+    await context.emit(step="stub", status="ok", message="Stub step.")
+
+
 async def test_the_worker_runs_a_job_to_done(job) -> None:
-    await process_job(job.id)
+    await process_job(job.id, handler=_stub_handler)
 
     row = await _row(job.id)
     assert row is not None
@@ -59,6 +65,55 @@ async def test_the_worker_runs_a_job_to_done(job) -> None:
     assert [event.seq for event in events] == list(range(1, len(events) + 1))
     assert events[-1].step == "done"
     assert events[-1].status == "ok"
+
+
+async def test_the_heartbeat_extends_a_running_lease(job) -> None:
+    start = datetime.now(UTC) - timedelta(seconds=30)
+    await _set(job.id, status="running", lease_until=start)
+
+    async with LeaseHeartbeat(job.id, interval=0.05, lease_seconds=30):
+        await asyncio.sleep(0.2)
+
+    row = await _row(job.id)
+    assert row is not None
+    assert row.lease_until is not None
+    assert row.lease_until > datetime.now(UTC) + timedelta(seconds=20)
+
+
+async def test_the_heartbeat_leaves_a_finished_job_alone(job) -> None:
+    await _set(job.id, status="done", lease_until=None)
+
+    async with LeaseHeartbeat(job.id, interval=0.05, lease_seconds=30):
+        await asyncio.sleep(0.2)
+
+    row = await _row(job.id)
+    assert row is not None
+    assert row.status == "done"
+    assert row.lease_until is None
+
+
+async def test_a_long_handler_keeps_its_lease(job, monkeypatch) -> None:
+    # A three-second lease with a 1 s heartbeat, and a handler that outlives the lease.
+    monkeypatch.setattr(get_settings(), "job_lease_seconds", 3, raising=False)
+    started = datetime.now(UTC)
+    seen: dict[str, datetime | None] = {}
+
+    async def slow_handler(context) -> None:
+        await asyncio.sleep(2.2)
+        row = await _row(context.job.id)
+        assert row is not None
+        seen["lease"] = row.lease_until
+
+    await process_job(job.id, handler=slow_handler)
+
+    assert seen["lease"] is not None
+    # The heartbeat renewed the lease after the claim, so it reaches past the first one's expiry.
+    assert seen["lease"] > started + timedelta(seconds=3.5)
+
+    row = await _row(job.id)
+    assert row is not None
+    assert row.status == "done"
+    assert row.lease_until is None
 
 
 async def test_a_failure_records_a_safe_message_and_the_error_class(job) -> None:
@@ -132,7 +187,7 @@ async def test_no_user_content_reaches_events_or_the_wire(job) -> None:
     try:
         await pubsub.subscribe(job_channel(job.id))
         await pubsub.get_message(timeout=2)  # subscribe confirmation
-        await process_job(job.id)
+        await process_job(job.id, handler=_stub_handler)
 
         messages: list[str] = []
         while True:
@@ -152,12 +207,3 @@ async def test_no_user_content_reaches_events_or_the_wire(job) -> None:
         [{"message": event.message, "payload": event.payload} for event in events]
     )
     assert marker not in serialized
-
-
-async def test_the_placeholder_handler_does_not_pretend_to_analyse(job) -> None:
-    await process_job(job.id)
-
-    events = await _events(job.id)
-    placeholder = [event for event in events if event.step == "placeholder"]
-    assert len(placeholder) == 1
-    assert "not wired yet" in placeholder[0].message

@@ -1,26 +1,34 @@
-"""The worker body: claim the job, emit events, finish it.
+"""The worker body: claim the job, run the handler, emit events, finish it.
 
-There is no analysis handler yet (T-024/T-025/T-026 build it); the default handler emits a single
-"not wired yet" step and finishes the job `done`. A real handler is passed by the tests today and
-by the pipeline tomorrow.
+The default handler is the real pipeline (`app.services.pipeline.run_analysis_pipeline`): parse →
+profile → requirements → artefacts → report. Tests pass their own handler to exercise the
+worker's own behaviour (leases, events, safe failures).
 """
 
+import asyncio
+import logging
 import uuid
 from collections.abc import Awaitable, Callable
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, Self
 
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.chains.profile import ProfileExtractionError
+from app.chains.requirements import RequirementsExtractionError
 from app.core.config import get_settings
 from app.db.session import async_session_factory
 from app.events.writer import emit_event
 from app.queue.models import Job
 from app.queue.redis import redis_client
+from app.services.pipeline import PipelineError, run_analysis_pipeline
 
 TERMINAL_STATUSES = frozenset({"done", "failed", "cancelled"})
+
+logger = logging.getLogger(__name__)
 
 
 def utcnow() -> datetime:
@@ -55,6 +63,55 @@ class JobContext:
 Handler = Callable[[JobContext], Awaitable[None]]
 
 
+class LeaseHeartbeat:
+    """Keep a running job's lease alive while a long handler works.
+
+    A real pipeline makes several provider calls and one can outlast the lease. Without a
+    heartbeat the lease sweeper would requeue a job that is still working, and the second attempt
+    would duplicate the spend. The beat uses its own session so the job's transaction is never
+    blocked by it, and it stops as soon as the job is no longer `running`.
+    """
+
+    def __init__(
+        self,
+        job_id: uuid.UUID,
+        *,
+        interval: float | None = None,
+        lease_seconds: int | None = None,
+    ) -> None:
+        settings = get_settings()
+        self._job_id = job_id
+        self._lease_seconds = lease_seconds or settings.job_lease_seconds
+        self._interval = interval if interval is not None else max(1.0, self._lease_seconds / 3)
+        self._task: asyncio.Task[None] | None = None
+
+    async def _beat(self) -> None:
+        while True:
+            await asyncio.sleep(self._interval)
+            try:
+                async with async_session_factory() as db:
+                    job = await db.get(Job, self._job_id)
+                    if job is None or job.status != "running":
+                        return
+                    job.lease_until = utcnow() + timedelta(seconds=self._lease_seconds)
+                    await db.commit()
+            except Exception:
+                # One missed beat is not fatal - the lease is still the sweeper's guard.
+                logger.exception("lease_heartbeat_failed", extra={"job_id": str(self._job_id)})
+
+    async def __aenter__(self) -> Self:
+        self._task = asyncio.create_task(self._beat())
+        return self
+
+    async def __aexit__(self, *_: object) -> None:
+        if self._task is None:
+            return
+        self._task.cancel()
+        with suppress(asyncio.CancelledError):
+            await self._task
+        self._task = None
+
+
 async def process_job(job_id: uuid.UUID, *, handler: Handler | None = None) -> None:
     settings = get_settings()
     redis = redis_client()
@@ -76,47 +133,49 @@ async def process_job(job_id: uuid.UUID, *, handler: Handler | None = None) -> N
             context = JobContext(db=db, redis=redis, job=job)
             await context.emit(step="starting", status="started", message="Job started.")
 
-            try:
-                if handler is None:
-                    await context.emit(
-                        step="placeholder",
-                        status="info",
-                        message="The analysis pipeline is not wired yet.",
-                        payload={},
-                    )
-                else:
-                    await handler(context)
+            async with LeaseHeartbeat(job_id):
+                try:
+                    active_handler = handler or run_analysis_pipeline
+                    await active_handler(context)
 
-                job = await db.get(Job, job_id)
-                if job is not None:
-                    job.status = "done"
-                    job.step = "done"
-                    job.progress_pct = 100
-                    job.finished_at = utcnow()
-                    job.lease_until = None
-                    await db.commit()
-                await context.emit(
-                    step="done",
-                    status="ok",
-                    message="Analysis complete.",
-                    payload={"progress_pct": 100},
-                )
-            except Exception as error:
-                await db.rollback()
-                job = await db.get(Job, job_id)
-                if job is not None:
-                    job.status = "failed"
-                    job.step = "failed"
-                    job.progress_pct = 100
-                    job.error = "The analysis failed."
-                    job.finished_at = utcnow()
-                    job.lease_until = None
-                    await db.commit()
-                await context.emit(
-                    step="failed",
-                    status="failed",
-                    message="The analysis failed.",
-                    payload={"error_class": type(error).__name__},
-                )
+                    job = await db.get(Job, job_id)
+                    if job is not None:
+                        job.status = "done"
+                        job.step = "done"
+                        job.progress_pct = 100
+                        job.finished_at = utcnow()
+                        job.lease_until = None
+                        await db.commit()
+                    await context.emit(
+                        step="done",
+                        status="ok",
+                        message="Analysis complete.",
+                        payload={"progress_pct": 100},
+                    )
+                except Exception as error:
+                    await db.rollback()
+                    safe_reason = (
+                        str(error)
+                        if isinstance(
+                            error,
+                            (PipelineError, ProfileExtractionError, RequirementsExtractionError),
+                        )
+                        else "The analysis failed."
+                    )
+                    job = await db.get(Job, job_id)
+                    if job is not None:
+                        job.status = "failed"
+                        job.step = "failed"
+                        job.progress_pct = 100
+                        job.error = safe_reason
+                        job.finished_at = utcnow()
+                        job.lease_until = None
+                        await db.commit()
+                    await context.emit(
+                        step="failed",
+                        status="failed",
+                        message="The analysis failed.",
+                        payload={"error_class": type(error).__name__, "reason": safe_reason},
+                    )
     finally:
         await redis.aclose()

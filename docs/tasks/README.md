@@ -48,7 +48,8 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 | T-027 | Provider spike: MiniMax tool-calling + the `reasoning_content` round-trip | [x] | s-20261110-1900 | T-020 | [T-027](T-027-minimax-tool-calling-spike.md) |
 | T-028 | AI: the session endpoints the API calls (purge, running, the session's jobs) | [x] | s-20261111-0900 | T-023 | [T-028](T-028-ai-session-endpoints.md) |
 | T-029 | API: the jobs endpoints (create, status, result, events, cancel, download) | [x] | s-20261111-1200 | T-003, T-023 | [T-029](T-029-api-jobs-endpoints.md) |
-| T-029b | AI: wire the chains into the worker (the real handler) | [ ] | - | T-023, T-024, T-025 | [T-029b](T-029b-wire-the-chains-into-the-worker.md) |
+| T-029b | AI: wire the chains into the worker (the real handler) | [x] | s-20261112-1135 | T-023, T-024, T-025 | [T-029b](T-029b-wire-the-chains-into-the-worker.md) |
+| T-029c | AI: one repair pass for the extraction chains (the retry the protocol promises) | [ ] | - | T-024, T-025, T-029b | [T-029c](T-029c-one-repair-pass-for-the-extraction-chains.md) |
 
 ## Q3 · Matching & score — *goal: the score is computed in code; gaps become courses and certs*
 
@@ -81,9 +82,9 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
   the manager. **Q3's briefs are written** (T-030 … T-035) and the quest is open; **Q4 is still
   planned** — the manager writes those files when the quest opens. **Do not start a planned task
   without a file.**
-- **The next task is T-029b** — the last piece of Q2: the worker's handler still runs the
-  `placeholder`, so the real chains (parse → profile → requirements) are not assembled yet. Then
-  **T-030** opens Q3.
+- **The next task is T-029c** — the extraction chains get **one repair pass**. A live analysis
+  currently fails about **one time in five** on a bad model turn, and the protocol already promises
+  *"the job retries once"*. Then **T-030** opens Q3.
 - New task files are created by the manager from [`_TEMPLATE.md`](_TEMPLATE.md).
 - Raw ideas go to [`../BACKLOG.md`](../BACKLOG.md), not here.
 - A task is **done** only after the manager re-runs its `## Done when` checks and appends a
@@ -983,6 +984,62 @@ about what is missing. The board's Q3 rows link to their briefs, and the quest f
 task table with the corrected dependencies.
 
 **Next:** **T-029b** (Q2's last piece), then **T-030** opens Q3.
+
+### 2026-11-12 · manager s-20261112-1400 — T-029b verification (the worker's real handler) — **accepted**
+
+T-029b came back at `review` (worker `s-20261112-1135`). **Verdict: accepted.** The worker's code
+was **staged but not committed** — the manager committed it.
+
+**Every `## Done when` line re-run by the manager against the running stack:**
+
+`pytest -q tests/queue` → **23 passed** · `ruff check .` → `All checks passed!` · `ruff format
+--check .` → `86 files already formatted` · the key-free suite → **119 passed, 7 skipped** · the
+whole ai suite with the key → **125 passed, 1 skipped** · the api suite → **73 passed** ·
+`grep -rnF "not wired yet" app` → **exit 1, no hits**.
+
+**The live end-to-end (the manager's own probe):** a session → a TXT upload → `POST /api/v1/jobs`
+→ **done in 64 s**, with the events `starting`, `parsed-text` (started → ok), `extract_profile`
+(started → ok), `extract_requirements` (started → ok), `report`, `done` — `seq` 1…9, gap-free,
+relayed by the api's SSE with the terminal frame. The three artefacts were on disk and **the
+report's three sha256 matched the files byte for byte**. The job row carried
+`prompt_versions={"profile":"p1","requirements":"p1"}`, `model_manager=minimax/minimax-m3.1-flash`,
+`model_worker=deepseek/deepseek-v4-pro`, `progress_pct=100` and a `finished_at`. The ledger held
+**exactly 2 `llm_calls`** — one per chain, no double-recording. The protocol rows were there: 1
+task (`done`), 1 report (3 artefacts, 5 claims), 1 verification (`accept`), 1 decision (`accept`),
+and `GET /admin/jobs/{id}` listed all of it **plus the two model calls with their tokens, cost and
+latency**.
+
+**A live failure, forced deterministically:** the upload was removed before the worker read it →
+the job ended `failed` with `error = "The uploaded document could not be found."` and a
+`job_events` row carrying `error_class = PipelineError` — a fixed sentence, never the document.
+
+**The leak sweep: 0 hits** in `job_events.payload`, `job_events.message`, `tasks.objective`/`brief`,
+`decisions.rationale` and `task_verifications` — for the CV's text *and* the JD's.
+
+**Three checks the brief did not ask for — and they are the ones that matter:**
+
+1. **The purge takes the artefacts with it.** Deleting the session through the api removed the
+   artefact folder **and** every row (`jobs`, `tasks`, `job_events`, `llm_calls` → 0). The privacy
+   promise holds now that the content lives in files and not just in rows.
+2. **The lease heartbeat works, and it is necessary.** The live job took **64 s** against a **60 s**
+   lease; `attempt = 1` and **2** calls (not 4) prove the sweeper did not requeue a job that was
+   still working. Without the heartbeat — which is not in the brief — that job would have run
+   twice and cost twice.
+3. **The claims' evidence reference does not resolve to a file** (`extracted-profile.json` vs the
+   real `extracted-profile.attempt1.json`). Nothing is broken, but **T-033 must settle the
+   convention** — the gate checks that a gap's evidence resolves.
+
+**Two observations, not failures:** the write-once artefact rule is implemented but untested; and
+the **web app still says "analysis is not wired yet"** with the Analyse button disabled — that is
+Q4/T-040's work, and **T-040's brief must replace that string**, because after this task it is false.
+
+**One real product problem, measured — and now a task.** The worker flagged the live flakiness (2
+failures in 4 runs); **the manager measured 1 failure in 5 live runs** (the requirements chain; the
+ledger kept `extract_profile … ok=f, error=ValidationError`). The chain's strictness is the design
+and the job survived it as a safe failure — but a user sees *"The analysis failed."* one time in
+five, and `docs/AGENT_PROTOCOL.md` §9 already promises *"the job retries once"*.
+**T-029c** is that retry: one repair pass, the same strictness on the second attempt, both
+attempts in the ledger.
 
 ## Error log
 

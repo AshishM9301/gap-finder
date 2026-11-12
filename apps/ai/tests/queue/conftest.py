@@ -2,9 +2,10 @@ import uuid
 from collections.abc import AsyncIterator
 
 import pytest
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db.models import Decision, Task, TaskReport, TaskVerification
 from app.db.session import async_session_factory
 from app.queue.jobs import create_job
 from app.queue.models import Job, JobEvent
@@ -34,6 +35,18 @@ async def job() -> AsyncIterator[Job]:
     yield row
 
     async with async_session_factory() as session:
+        await session.execute(delete(Decision).where(Decision.job_id == row.id))
+        await session.execute(
+            delete(TaskVerification).where(
+                TaskVerification.task_id.in_(select(Task.id).where(Task.job_id == row.id))
+            )
+        )
+        await session.execute(
+            delete(TaskReport).where(
+                TaskReport.task_id.in_(select(Task.id).where(Task.job_id == row.id))
+            )
+        )
+        await session.execute(delete(Task).where(Task.job_id == row.id))
         await session.execute(delete(JobEvent).where(JobEvent.job_id == row.id))
         await session.execute(delete(Job).where(Job.id == row.id))
         await session.commit()

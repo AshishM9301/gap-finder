@@ -18,7 +18,8 @@
 | T-025 | Chain: extract the JD requirements (structured output) | ready | T-020, T-021 |
 | T-026 | The runtime manager/worker protocol: briefs, reports, verifications, decisions | ready | T-023, T-024, T-025, T-027 |
 | T-029 | API: the jobs endpoints (create, status, result, events, cancel, download) | ready | T-003, T-023 |
-| T-029b | AI: wire the chains into the worker (the real handler) | ready | T-023, T-024, T-025 |
+| T-029b | AI: wire the chains into the worker (the real handler) | done | T-023, T-024, T-025 |
+| T-029c | AI: one repair pass for the extraction chains (the retry the protocol promises) | ready | T-024, T-025, T-029b |
 
 ## Acceptance
 
@@ -31,7 +32,12 @@
   fallback (a message adapter, or `MiniMax-M3`) is chosen and written down.
 - **Amended (2026-11-12):** the worker's handler runs the **real** chains — parse → profile →
   requirements — writes the artefacts and records the prompt versions. The pipeline is no longer
-  the `placeholder`. **This is T-029b, the last piece of Q2, and it is not done yet.**
+  the `placeholder`. **T-029b is done and verified** (the manager re-ran every check against the
+  running stack: a live job to `done` in 64 s, three artefacts with matching hashes, two model
+  calls, the protocol rows, the admin view, the purge, and the leak sweep).
+  **T-029c** is the last piece: the extraction chains get **one repair pass**, because a live
+  analysis currently fails about **one time in five** on a bad model turn — and
+  `docs/AGENT_PROTOCOL.md` §9 already promises *"the job retries once"*.
 
 ## Notes
 
@@ -42,6 +48,8 @@
     `placeholder` handler; T-026 built the protocol and the chains, and the worker assembles them
     (the `analyses` table, the result payload and the ai's cancel endpoint are the remaining gaps).
     → **T-029b** is this piece, written down on 2026-11-12; it is the last task of Q2.
+    → **T-029b is done** (verified 2026-11-12): the worker runs parse → profile → requirements,
+      writes three hashed artefacts and the protocol rows, and the placeholder is gone.
   - **every model call is visible** — one `llm_calls` row per call, with the model, the tokens, the
     cost, the latency and the error *class* only.
   - **the browser can watch a job** — the api's SSE relay streams the durable events with a

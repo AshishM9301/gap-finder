@@ -395,10 +395,12 @@ gap-finder/
   (pointer/key/scroll/touch, the analysis view, or a running analysis), throttled to one per 3 min.
 - **`GET /api/v1/status`** is public and reports `api`/`db`/`redis`/`ai` as **states only** — never
   a URL, a DSN, a hostname or a port.
-- **Q0 and Q1 are complete** (2026-11-08). **Q2 · AI pipeline is complete** (2026-11-11) —
-  with one piece named and written: **T-029b**, the worker's **real** handler. Until T-029b lands the
-  worker still runs the `placeholder`, so a job does not yet run the chains end to end.
-  **Next: T-029b**, then **T-030** opens Q3.
+- **Q0 and Q1 are complete** (2026-11-08). **Q2 · AI pipeline is complete** (2026-11-11) — with
+  two late pieces: **T-029b**, the worker's **real** handler (done and verified 2026-11-12: the
+  pipeline runs parse → profile → requirements, writes three hashed artefacts and the protocol
+  rows, and the placeholder is gone), and **T-029c**, the extraction chains' **one repair pass** —
+  a live analysis currently fails about one time in five on a bad model turn.
+  **Next: T-029c**, then **T-030** opens Q3.
 - **Q3 · Matching & score is open** (`docs/quests/Q3-matching-and-score.md`) and its briefs are
   written: **T-030** (the skill catalogue) → **T-031** (canonicalisation + the matcher) → **T-032**
   (the score) → **T-033** (the gaps + the certs) → **T-034** (the learning plan) → **T-035** (the
