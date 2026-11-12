@@ -19,7 +19,7 @@
 | T-026 | The runtime manager/worker protocol: briefs, reports, verifications, decisions | ready | T-023, T-024, T-025, T-027 |
 | T-029 | API: the jobs endpoints (create, status, result, events, cancel, download) | ready | T-003, T-023 |
 | T-029b | AI: wire the chains into the worker (the real handler) | done | T-023, T-024, T-025 |
-| T-029c | AI: one repair pass for the extraction chains (the retry the protocol promises) | ready | T-024, T-025, T-029b |
+| T-029c | AI: one repair pass for the extraction chains (the retry the protocol promises) | done | T-024, T-025, T-029b |
 
 ## Acceptance
 
@@ -36,8 +36,13 @@
   running stack: a live job to `done` in 64 s, three artefacts with matching hashes, two model
   calls, the protocol rows, the admin view, the purge, and the leak sweep).
   **T-029c** is the last piece: the extraction chains get **one repair pass**, because a live
-  analysis currently fails about **one time in five** on a bad model turn — and
-  `docs/AGENT_PROTOCOL.md` §9 already promises *"the job retries once"*.
+  analysis was failing about **one time in five** on a bad model turn — and
+  `docs/AGENT_PROTOCOL.md` §9 already promises *"the job retries once"*. **T-029c is done and
+  verified** (the manager re-ran the chains five times each live: 10 turns, 10 successes; the
+  repair pass fires when a turn is bad and the strictness does not move on the second attempt).
+
+**The quest is now fully closed (2026-11-12):** T-020 … T-029c, every task verified by the
+manager against the running stack.
 
 ## Notes
 

@@ -11,15 +11,20 @@ from time import perf_counter
 from typing import Any, Protocol
 
 from langchain_core.documents import Document
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, BaseMessage
 from pydantic import BaseModel, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.chains.support import (
+    ChainBudgetExceeded,
     EvidenceError,
     Page,
+    RetryableFailure,
+    chain_attempts,
+    ensure_model_budget,
     pages_from_documents,
     record_model_call,
+    repair_messages,
     require_in_quote,
     require_number,
     resolve_evidence,
@@ -90,26 +95,78 @@ async def extract_profile(
 
     prompt_text = redact_text(model_text)
     chat_model = model or model_for(role)
+    messages = profile_messages(prompt_text)
+    attempts = chain_attempts()
+    failure: RetryableFailure | None = None
+
+    for attempt in range(1, attempts + 1):
+        try:
+            await ensure_model_budget(db, job_id)
+        except ChainBudgetExceeded as error:
+            raise ProfileExtractionError(str(error)) from None
+
+        try:
+            return await _attempt(
+                db,
+                job_id=job_id,
+                task_id=task_id,
+                role=role,
+                chat_model=chat_model,
+                pages=pages,
+                full_text=full_text,
+                warnings=warnings,
+                messages=messages,
+                failure=failure,
+            )
+        except RetryableFailure as caught:
+            failure = caught
+            if attempt == attempts:
+                raise ProfileExtractionError(caught.message) from None
+
+    raise ProfileExtractionError("The profile could not be validated.")
+
+
+async def _attempt(
+    db: AsyncSession,
+    *,
+    job_id: uuid.UUID,
+    task_id: uuid.UUID | None,
+    role: Role,
+    chat_model: StructuredModel,
+    pages: list[Page],
+    full_text: str,
+    warnings: list[str],
+    messages: list[BaseMessage],
+    failure: RetryableFailure | None,
+) -> CandidateProfile:
+    """One model turn, validated by the same rules every time. A bad turn is `RetryableFailure`."""
+    model_name = str(getattr(chat_model, "model_name", "unknown"))
     structured = chat_model.with_structured_output(LLMProfile, include_raw=True)
+    sent = messages if failure is None else repair_messages(messages, failure)
     started = perf_counter()
 
-    try:
-        result = await structured.ainvoke(profile_messages(prompt_text))
-    except Exception as error:
+    async def record(
+        *, ok: bool, error: str | None, in_tokens: int = 0, out_tokens: int = 0
+    ) -> None:
         await record_model_call(
             db,
             job_id=job_id,
             task_id=task_id,
             step="extract_profile",
             role=role,
-            model_name=str(getattr(chat_model, "model_name", "unknown")),
-            input_tokens=0,
-            output_tokens=0,
+            model_name=model_name,
+            input_tokens=in_tokens,
+            output_tokens=out_tokens,
             started=started,
-            ok=False,
-            error=type(error).__name__,
+            ok=ok,
+            error=error,
         )
-        raise ProfileExtractionError("The profile extraction call failed.") from None
+
+    try:
+        result = await structured.ainvoke(sent)
+    except Exception as error:
+        await record(ok=False, error=type(error).__name__)
+        raise RetryableFailure("The profile extraction call failed.") from None
 
     if isinstance(result, dict):
         raw = result.get("raw")
@@ -121,28 +178,26 @@ async def extract_profile(
         parsing_error = None
 
     input_tokens, output_tokens = tokens_from_message(raw if isinstance(raw, AIMessage) else None)
-    call_ok = parsing_error is None and parsed is not None
-    await record_model_call(
-        db,
-        job_id=job_id,
-        task_id=task_id,
-        step="extract_profile",
-        role=role,
-        model_name=str(getattr(chat_model, "model_name", "unknown")),
-        input_tokens=input_tokens,
-        output_tokens=output_tokens,
-        started=started,
-        ok=call_ok,
-        error=None if call_ok else "StructuredOutputError",
-    )
 
-    if not call_ok:
-        raise ProfileExtractionError("The model did not return a valid profile.")
+    if parsing_error is not None or parsed is None:
+        await record(
+            ok=False,
+            error="StructuredOutputError",
+            in_tokens=input_tokens,
+            out_tokens=output_tokens,
+        )
+        raise RetryableFailure("The model did not return a valid profile.")
 
     try:
         llm_profile = LLMProfile.model_validate(parsed)
     except ValidationError:
-        raise ProfileExtractionError("The model did not return a valid profile.") from None
+        await record(
+            ok=False,
+            error="ValidationError",
+            in_tokens=input_tokens,
+            out_tokens=output_tokens,
+        )
+        raise RetryableFailure("The model did not return a valid profile.") from None
 
     try:
         profile = CandidateProfile(
@@ -187,10 +242,21 @@ async def extract_profile(
             warnings=warnings,
         )
     except EvidenceError as error:
-        raise ProfileExtractionError(str(error)) from None
-    except ProfileExtractionError:
-        raise
+        await record(
+            ok=False,
+            error="EvidenceError",
+            in_tokens=input_tokens,
+            out_tokens=output_tokens,
+        )
+        raise RetryableFailure(str(error)) from None
     except Exception:
-        raise ProfileExtractionError("The profile could not be validated.") from None
+        await record(
+            ok=False,
+            error="ValidationError",
+            in_tokens=input_tokens,
+            out_tokens=output_tokens,
+        )
+        raise RetryableFailure("The profile could not be validated.") from None
 
+    await record(ok=True, error=None, in_tokens=input_tokens, out_tokens=output_tokens)
     return profile

@@ -348,11 +348,15 @@ async def test_a_provider_failure_is_safe(
 async def test_a_live_extraction_produces_evidence(
     db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
 ) -> None:
-    requirements = await extract_requirements(db, job_id=job_id, documents=[_document()])
+    # T-029c: the repair pass must make five consecutive live runs survive a bad model turn.
+    for _ in range(5):
+        requirements = await extract_requirements(db, job_id=job_id, documents=[_document()])
 
-    assert requirements.skills
-    for skill in requirements.skills:
-        assert (
-            JD[skill.evidence.char_start : skill.evidence.char_end].lower().find(skill.name.lower())
-            >= 0
-        )
+        assert requirements.skills
+        for skill in requirements.skills:
+            assert (
+                JD[skill.evidence.char_start : skill.evidence.char_end]
+                .lower()
+                .find(skill.name.lower())
+                >= 0
+            )

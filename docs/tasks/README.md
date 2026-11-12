@@ -49,7 +49,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 | T-028 | AI: the session endpoints the API calls (purge, running, the session's jobs) | [x] | s-20261111-0900 | T-023 | [T-028](T-028-ai-session-endpoints.md) |
 | T-029 | API: the jobs endpoints (create, status, result, events, cancel, download) | [x] | s-20261111-1200 | T-003, T-023 | [T-029](T-029-api-jobs-endpoints.md) |
 | T-029b | AI: wire the chains into the worker (the real handler) | [x] | s-20261112-1135 | T-023, T-024, T-025 | [T-029b](T-029b-wire-the-chains-into-the-worker.md) |
-| T-029c | AI: one repair pass for the extraction chains (the retry the protocol promises) | [ ] | - | T-024, T-025, T-029b | [T-029c](T-029c-one-repair-pass-for-the-extraction-chains.md) |
+| T-029c | AI: one repair pass for the extraction chains (the retry the protocol promises) | [x] | s-20261112-1135 | T-024, T-025, T-029b | [T-029c](T-029c-one-repair-pass-for-the-extraction-chains.md) |
 
 ## Q3 · Matching & score — *goal: the score is computed in code; gaps become courses and certs*
 
@@ -82,9 +82,8 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
   the manager. **Q3's briefs are written** (T-030 … T-035) and the quest is open; **Q4 is still
   planned** — the manager writes those files when the quest opens. **Do not start a planned task
   without a file.**
-- **The next task is T-029c** — the extraction chains get **one repair pass**. A live analysis
-  currently fails about **one time in five** on a bad model turn, and the protocol already promises
-  *"the job retries once"*. Then **T-030** opens Q3.
+- **The next task is T-030** — the skill catalogue, and it opens Q3. T-029c (the chains' one
+  repair pass) is done and verified: a live analysis no longer dies on a single bad model turn.
 - New task files are created by the manager from [`_TEMPLATE.md`](_TEMPLATE.md).
 - Raw ideas go to [`../BACKLOG.md`](../BACKLOG.md), not here.
 - A task is **done** only after the manager re-runs its `## Done when` checks and appends a
@@ -1040,6 +1039,50 @@ and the job survived it as a safe failure — but a user sees *"The analysis fai
 five, and `docs/AGENT_PROTOCOL.md` §9 already promises *"the job retries once"*.
 **T-029c** is that retry: one repair pass, the same strictness on the second attempt, both
 attempts in the ledger.
+
+### 2026-11-12 · manager s-20261112-1500 — T-029c verification (the repair pass) — **Q2 closed**
+
+T-029c came back at `review` (worker `s-20261112-1135`). **Verdict: accepted.**
+
+`pytest -q tests/chains` → **33 passed** (the two live *five-in-a-row* tests included) · key-free →
+**31 passed, 2 skipped** · the whole ai suite with the key → **135 passed, 1 skipped** · the api
+suite → **73 passed** · ruff clean · the strictness tests, by name → **4 passed**.
+
+**The retry fires live.** Two end-to-end runs through the worker, the manager's own: a CV the chain
+can cite → `done`, two ledger rows, three artefacts, nine gap-free events; a CV the chain *cannot*
+cite (the role title and the employer in different sentences) → the job `failed` with *"The cited
+evidence does not support the claim."* and **two** `extract_profile` rows, both `ok=f,
+error=EvidenceError` — before T-029c that job would have made **one** call and failed. No document
+text in the events.
+
+**The measurement, honestly stated:** the manager ran the live chains **five times each** — **10
+turns, 10 successes, 0 bad turns**, so on that occasion the repair pass never had to fire. The
+*rescue* is proven by the deterministic test (a scripted bad turn then a good one: 2 calls, the
+first `ok=f`, the second `ok=t`); the *firing* is proven live by the failed CV. The baseline this
+task was written from — **1 failure in 5 live runs** — is now **0 in 5** of the same two tests,
+which run five times each inside the suite.
+
+**The design, checked line by line:** the retry is bounded (`ai_chain_max_attempts`, default 2 —
+never a third call); the strictness does not move (the second attempt obeys the same rules); the
+repair prompt carries a **fixed sentence only**, never the model's output and never the document's
+text (a marker test proves it); the **budget is enforced on this path for the first time** — the
+retry is *refused*, not spent, at `AI_MAX_MODEL_CALLS_PER_JOB`; and the ledger now describes the
+**attempt** rather than the HTTP call, so a rejected quote reads `ok=f, error=EvidenceError` with
+the tokens still on the row.
+
+**One existing test had to change** (`test_a_provider_failure_records_the_class_and_raises_a_safe_error`
+now expects two ledger rows) — a direct consequence of the behaviour the brief demanded. **No
+strictness test changed.**
+
+**Manager fix:** the worker flagged that `ai_chain_max_attempts` was missing from `.env.example`
+(outside its file list) — **the manager added it**, with a comment that says what it does.
+
+**Two observations, not failures:** the retry cannot rescue a *systematically* unciteable claim
+(that is T-024's rule working, and it is why a live run can still end `failed`); and the live tests
+now cost 3–5 minutes and stay non-deterministic — they must stay out of the offline CI gate.
+
+**Q2 is closed.** T-020 … T-029c, every task verified. **Next: T-030**, the skill catalogue — it
+opens Q3.
 
 ## Error log
 

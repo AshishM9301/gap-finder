@@ -9,10 +9,13 @@ from dataclasses import dataclass
 from time import perf_counter
 
 from langchain_core.documents import Document
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.core.cost import estimate_cost
+from app.db.models import LLMCall
 from app.llm.caller import provider_for, row_role
 from app.llm.registry import Role
 from app.observability.usage import record_llm_call
@@ -21,6 +24,51 @@ from app.schemas.profile import Evidence
 
 class EvidenceError(RuntimeError):
     """A citation problem. The message is static and never contains the document's text."""
+
+
+class ChainBudgetExceeded(RuntimeError):
+    """The job has no model calls left. Fixed message: never a number the user did not ask for."""
+
+
+BUDGET_MESSAGE = "The analysis has used its model-call allowance."
+
+REPAIR_PROMPT = (
+    "Your previous answer could not be used: {reason} "
+    "Answer again with the same schema. Copy every quote exactly from the document, and make sure "
+    "each quote contains the claim it supports."
+)
+
+
+class RetryableFailure(Exception):
+    """One bad model turn — the shape the chains give a retry.
+
+    `message` is a fixed, user-safe sentence. It is the only thing the repair prompt re-sends: the
+    model's own output and the document's text never enter the next prompt (`T-029c`).
+    """
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
+        self.message = message
+
+
+def chain_attempts() -> int:
+    """Total attempts per extraction. 1 disables the retry; the default is one retry (`T-029c`)."""
+    return max(1, get_settings().ai_chain_max_attempts)
+
+
+async def ensure_model_budget(db: AsyncSession, job_id: uuid.UUID) -> None:
+    """Refuse a call the job cannot afford. The retry spends from the same allowance."""
+    limit = get_settings().ai_max_model_calls_per_job
+    spent = await db.scalar(
+        select(func.count()).select_from(LLMCall).where(LLMCall.job_id == job_id)
+    )
+    if (spent or 0) >= limit:
+        raise ChainBudgetExceeded(BUDGET_MESSAGE)
+
+
+def repair_messages(messages: list[BaseMessage], failure: RetryableFailure) -> list[BaseMessage]:
+    """The same request plus one fixed sentence saying what went wrong."""
+    return [*messages, HumanMessage(content=REPAIR_PROMPT.format(reason=failure.message))]
 
 
 @dataclass(frozen=True)

@@ -194,9 +194,10 @@ async def test_a_provider_failure_records_the_class_and_raises_a_safe_error(
 
     assert "sk-secret" not in str(caught.value)
     rows = await _calls(job_id)
-    assert len(rows) == 1
-    assert rows[0].ok is False
-    assert rows[0].error == "RuntimeError"
+    # T-029c: the provider failure gets one retry, so the audit shows both attempts.
+    assert len(rows) == 2
+    assert [row.ok for row in rows] == [False, False]
+    assert {row.error for row in rows} == {"RuntimeError"}
 
 
 async def test_a_field_without_evidence_is_rejected(
@@ -284,13 +285,15 @@ async def test_a_long_document_is_truncated_with_a_warning(
 async def test_a_live_extraction_produces_evidence(
     db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
 ) -> None:
-    profile = await extract_profile(db, job_id=job_id, documents=[_document()])
+    # T-029c: the repair pass must make five consecutive live runs survive a bad model turn.
+    for _ in range(5):
+        profile = await extract_profile(db, job_id=job_id, documents=[_document()])
 
-    assert profile.skills
-    for skill in profile.skills:
-        assert (
-            DOCUMENT[skill.evidence.char_start : skill.evidence.char_end]
-            .lower()
-            .find(skill.name.lower())
-            >= 0
-        )
+        assert profile.skills
+        for skill in profile.skills:
+            assert (
+                DOCUMENT[skill.evidence.char_start : skill.evidence.char_end]
+                .lower()
+                .find(skill.name.lower())
+                >= 0
+            )
