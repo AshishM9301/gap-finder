@@ -1,0 +1,109 @@
+# T-033 · The gaps + the required-vs-preferred certifications + the report row
+
+- status: ready
+- quest: Q3
+- depends: T-031, T-032
+- owner: -
+- updated: 2026-11-12
+- files: apps/ai/app/analysis/**, apps/ai/app/scoring/**, apps/ai/alembic/**, apps/ai/app/db/models.py, apps/ai/tests/analysis/**
+
+## Goal
+
+The match table and the score become a **report**: the gaps the candidate has to close, the
+certifications the job demands (and which of them the candidate holds), and the whole payload
+written to the `analyses` row in the shape the API promises.
+
+## Context you need
+
+- The report shape is **fixed** in [`docs/API.md`](../API.md) §4 — `job_id`, `score`, `band`,
+  `factors`, `matched`, `missing`, `excess`, `certs_required`, `certs_missing`, `learning_plan`,
+  `tips`, `fit_summary`, `low_confidence`, `failed_checks`, `models`, `created_at`. The api serves it
+  verbatim from `analyses.payload`.
+- The table is `analyses` ([`docs/DATA_MODEL.md`](../DATA_MODEL.md) §2) — **AI-owned**, so it goes
+  in the **ai service's** migration (`alembic_version_ai`, `AD-012`).
+- The score and its factors come from T-032; the match table from T-031.
+- **A gap without evidence fails the gate** — so every gap carries the **JD's span**. The evidence
+  is not decoration; it is the thing the gate checks.
+- The certifications: the JD names them (the requirements chain's certifications), the catalogue
+  knows what they are (`skill_catalog.certs`), and the profile knows what the candidate holds
+  (the profile chain's certifications). The report says **required vs preferred**, with a source.
+- The learning plan (`learning_plan`) is T-034's — write the row with an empty plan and fill it in
+  the next task, or land T-034 before T-033. **Say which you did.**
+
+## Done when
+
+- [ ] `docker compose exec ai pytest -q tests/analysis` → all pass, and the count is printed in the
+      report
+- [ ] `docker compose exec ai ruff check . && docker compose exec ai ruff format --check .` → clean
+- [ ] `docker compose exec ai alembic upgrade head && docker compose exec ai alembic current` → the
+      `analyses` revision applied in `alembic_version_ai`; `downgrade base` → `upgrade head` → both
+      directions work
+- [ ] `\d analyses` → the columns of `DATA_MODEL.md` §2, with `payload` as `jsonb`
+- [ ] the report payload matches **the shape in `API.md` §4 exactly** — a test compares the keys it
+      produces with the keys the contract lists (the contract wins; say so in the report if they
+      differ)
+- [ ] **every gap cites the JD span that requires it** — a test asserts that each entry in `missing`
+      has a JD evidence span, and that the span's text really contains the requirement
+- [ ] the **certifications** are marked **required** or **preferred**, each with a source (the JD span
+      for a requirement, the catalogue for the details), and the ones the candidate holds are
+      separated from the ones they are missing
+- [ ] `certs_required` and `certs_missing` are **disjoint** and together cover every certification
+      the JD names
+- [ ] `matched`, `missing` and `excess` are **disjoint and complete** — the same invariant the
+      matcher guarantees, checked again on the report
+- [ ] the score and the band come from T-032 **unchanged** — the report copies them, it does not
+      recompute them
+- [ ] `fit_summary` and `tips` are **filled by the model** (the manager writes the narrative) but the
+      score, the band and the factors in the same payload are the computed ones — the narrative may
+      never contradict them
+- [ ] the `analyses` row is written **once** per job and its `payload` is the exact object the API
+      returns — a test reads the row back and compares it with the served payload
+- [ ] the row carries **no document text** outside `payload` — the columns are ids, counts and
+      scores
+- [ ] `GET /admin/jobs/{id}` shows the report's id and score, not the whole payload (it is a
+      diagnostic view, not a data dump)
+
+## Files you may touch
+
+- `apps/ai/app/analysis/**` (the report builder, the narrative call)
+- `apps/ai/app/scoring/**` (read-only)
+- `apps/ai/app/db/models.py` (the `analyses` model)
+- `apps/ai/alembic/**` (the `analyses` revision)
+- `apps/ai/tests/analysis/**`
+
+## Do not touch
+
+- `apps/api/**` — the api serves `analyses.payload` verbatim; it must not reshape it.
+- `apps/ai/app/matching/**` (T-031), `apps/ai/app/catalog/**` (T-030).
+- `apps/ai/app/llm/**` (T-020) — use the caller; do not call the provider directly.
+- `docs/API.md` §4 — the contract is fixed; report a mismatch, do not change the shape.
+- The pinned dependency versions.
+
+## Notes / gotchas
+
+- **The narrative cannot contradict the numbers.** The model writes `fit_summary` and `tips`; the
+  score, the band and the factors are computed. If the model says "you are a strong match" and the
+  band is `weak`, that is a defect — the prompt must tell the model the band and the factors it is
+  writing about, and the gate checks the shape, not the prose.
+- **`tips` are aimed at the gaps** — a tip that names a skill the report does not list as missing is
+  noise. The prompt gets the gaps; it does not get the document.
+- **A certification the JD does not name is not a requirement** — even if the catalogue knows it.
+- **The evidence spans are the fragile part.** A span that does not contain the requirement fails the
+  gate (T-035) and the report ships with `low_confidence`. Check the spans here, where you can see
+  them, rather than in the gate.
+- **One row per job.** Re-running the analysis writes a new row (or overwrites it deliberately) —
+  say which in the report.
+
+## Research notes
+
+<!-- Findings cached while working. Do not re-research these. -->
+
+## Work log
+
+## Report
+
+## Blocker
+
+## Manager diagnosis
+
+## Manager review

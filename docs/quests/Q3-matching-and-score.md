@@ -1,6 +1,6 @@
 # Q3 · Matching & score
 
-- **status:** planned
+- **status:** open
 - **goal:** skills match, the score is computed by code, gaps become courses and certifications, and
   the result passes the self-check gate.
 
@@ -8,12 +8,19 @@
 
 | ID | Task | Status | Depends |
 |---|---|---|---|
-| T-030 | Skill catalogue seed (~300 skills: software engineering + data) | ready | T-003 |
-| T-031 | Canonicalisation + the matcher (exact, alias, hybrid retrieval) | ready | T-022, T-030 |
-| T-032 | The score formula + the factors + the bands | ready | T-031 |
-| T-033 | The gap list + required-vs-preferred certifications | ready | T-031, T-032 |
+| T-030 | The skill catalogue: ~300 alias-rich skills, seeded and versioned | ready | T-004 |
+| T-031 | Canonicalisation + the matcher (exact → alias → normalised, no model) | ready | T-022, T-030 |
+| T-032 | The score: the formula, the factors, the bands (code, never the model) | ready | T-031 |
+| T-033 | The gaps + the required-vs-preferred certifications + the `analyses` row | ready | T-031, T-032 |
 | T-034 | The learning plan: courses, order, prerequisites, hours, cost | ready | T-030, T-033 |
-| T-035 | The self-check gate: deterministic checks + critic + repair + low confidence | ready | T-026, T-033 |
+| T-035 | The self-check gate: six checks + one repair pass + `low_confidence` | ready | T-026, T-033, T-034 |
+
+Each task has a file with runnable `## Done when` checks: [`T-030`](../tasks/T-030-skill-catalogue-seed.md) ·
+[`T-031`](../tasks/T-031-canonicalisation-and-the-matcher.md) ·
+[`T-032`](../tasks/T-032-the-score-formula-and-bands.md) ·
+[`T-033`](../tasks/T-033-gaps-and-certifications.md) ·
+[`T-034`](../tasks/T-034-the-learning-plan.md) ·
+[`T-035`](../tasks/T-035-the-self-check-gate.md)
 
 ## Acceptance
 
@@ -28,9 +35,27 @@
 
 ## Notes
 
-- **The score is code.** `docs/PLAN.md` §5 holds the formula; the weights live in one config file.
-- The catalogue must be **alias-rich** — with embeddings off, alias coverage is the fuzzy matcher.
+- **The score is code.** `docs/PLAN.md` §5 holds the formula and `AD-011` made it total; the
+  weights live in **one config file** and are **versioned**, so a change to the product's scoring is
+  a visible diff and not a silent one. The model may *explain* the number; it never computes it
+  (`AD-006`). A number that changes because the temperature changed is a bug.
+- The catalogue must be **alias-rich** — with embeddings off (`AD-007b`), alias coverage **is** the
+  fuzzy matcher. A skill with no aliases can only be matched by an exact string.
+- **The matcher is code too** — exact → alias → normalised, and **no model call**. Every row of the
+  match table says *why* it matched (the canonical skill and the alias that did it). A skill that
+  cannot be resolved is reported as **unmapped**, never invented into a catalogue entry.
 - The critic uses a **different model** from the generator, and a different role, and it stays
   advisory until its agreement with the human labels is measured (that measurement is part of the
   golden-eval work in Q4).
 - One repair pass, then ship with low confidence. Never an infinite judge loop.
+- **A gap without evidence is a failed report.** Every gap carries the JD's span; the evidence is
+  what the gate checks, not decoration.
+- **A missing certification is a hard gate**, not a gradient: `cert_gate` drops to 0.0 and the band
+  with it. Required and preferred certifications are marked as such, each with a source.
+- **Over-qualifying is not a penalty** — `experience_delta` and `seniority_delta` go negative when
+  the candidate exceeds the requirement, and `experience_fit` only counts the positive side.
+- **The learning plan comes from the catalogue**, never from a model: a model would invent courses,
+  URLs and prices, which is exactly what the catalogue exists to prevent.
+- The **`analyses` table is AI-owned** (the ai service's own Alembic tree, `alembic_version_ai`) and
+  its `payload` is served **verbatim** by the api — the api must not reshape it.
+

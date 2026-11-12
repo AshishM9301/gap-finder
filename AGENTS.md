@@ -395,26 +395,36 @@ gap-finder/
   (pointer/key/scroll/touch, the analysis view, or a running analysis), throttled to one per 3 min.
 - **`GET /api/v1/status`** is public and reports `api`/`db`/`redis`/`ai` as **states only** — never
   a URL, a DSN, a hostname or a port.
-- **Q0 and Q1 are complete** (2026-11-08). **Q2 · AI pipeline is complete** (2026-11-11).
-  The next quest is **Q3 · Matching & score** (`docs/quests/Q3-matching-and-score.md`) — its task
-  files are not written yet, and the manager writes them before a worker can start.
+- **Q0 and Q1 are complete** (2026-11-08). **Q2 · AI pipeline is complete** (2026-11-11) —
+  with one piece named and written: **T-029b**, the worker's **real** handler. Until T-029b lands the
+  worker still runs the `placeholder`, so a job does not yet run the chains end to end.
+  **Next: T-029b**, then **T-030** opens Q3.
+- **Q3 · Matching & score is open** (`docs/quests/Q3-matching-and-score.md`) and its briefs are
+  written: **T-030** (the skill catalogue) → **T-031** (canonicalisation + the matcher) → **T-032**
+  (the score) → **T-033** (the gaps + the certs) → **T-034** (the learning plan) → **T-035** (the
+  self-check gate). **Q4 is still planned** — the manager writes those briefs when the quest opens.
   **Do not start a planned task without a file.**
-- **Q0 and Q1 have task briefs** (`docs/tasks/T-001…`, `T-002…` … `T-018…`). Q2–Q4 are planned in the
-  board and their briefs get written by the manager when the quest opens. **Do not start a planned
-  task without a file.**
 - **The stack is decided:** Next.js (T3-style) + FastAPI + SQLAlchemy 2 async + Alembic +
   PostgreSQL 17 with **pgvector** + Redis 7 + LangChain v1 (`create_agent`, middleware) + Docker
   Compose. Local disk for files. No S3, no MinIO, no third-party observability.
-- **The two models are decided:** manager = **MiniMax** `MiniMax-M3.1-Flash` (base
-  `https://api.minimax.io/v1`), worker = **DeepSeek** `deepseek-v4-pro` / `deepseek-flash` (base
-  `https://api.deepseek.com`). Both OpenAI-compatible.
+- **The two models are decided:** manager = **MiniMax** `MiniMax-M3.1-Flash`, worker = **DeepSeek**
+  `deepseek-v4-pro` / `deepseek-v4.1-flash-1017`. **Both are reached through OpenRouter**
+  (`https://openrouter.ai/api/v1`) with **one token** — the slugs are `provider/model`
+  (`minimax/minimax-m3.1-flash`, `deepseek/deepseek-v4-pro`). Both OpenAI-compatible, so one
+  provider implementation covers both. The base URL needs the `/api` prefix — the bare `/v1`
+  returns OpenRouter's **website** with a `404`. See
+  `docs/research/05-minimax-reasoning-round-trip.md`.
 - **Known open items** (do not re-derive them):
-  - **Embeddings are OFF in v1** — neither MiniMax nor DeepSeek serves embeddings here. The app must
-    run keyword + alias matching only until an embedding provider is chosen (`AI_EMBEDDING_*` in
-    `.env.example`). Vector search lands in Q3.
+  - **Embeddings are OFF in v1** — no provider serves them here. The app runs **keyword + alias**
+    matching only (that is T-031's matcher) until an embedding provider is chosen
+    (`AI_EMBEDDING_*` in `.env.example`). The vector path is one dormant function.
   - **Courses/certifications come from a local catalog in v1.** Live web search is T-044 and needs a
     search API key.
-  - **The catalog seed covers software engineering + data/analytics** (~300 skills).
+  - **The catalog seed covers software engineering + data/analytics** (~300 skills) — **T-030**.
+  - **The cost table is `0` ("unknown")** — the prices are per **model**, not per role (the flash
+    model is ~40× cheaper than the pro one), and the user will price them later.
+  - **`llm_calls.provider` is still hardcoded** to `minimax`/`deepseek` by role, so an OpenRouter
+    call is recorded under the model's maker — flagged for T-045.
 - **The research from the planning sessions is cached** in `docs/research/` — read it, don't re-search.
 
 ---

@@ -78,9 +78,10 @@ defined here, it is either obvious or a gap in this file.
 
 | Term | Meaning |
 |---|---|
-| **MiniMax** | The model provider for the **manager**. OpenAI-compatible API at `https://api.minimax.io/v1`. |
-| **DeepSeek** | The model provider for the **worker**. OpenAI-compatible API at `https://api.deepseek.com`. |
-| **OpenAI-compatible** | Both providers accept the same request shape, so one client implementation covers both. |
+| **MiniMax** | The model maker behind the **manager** (`minimax/minimax-m3.1-flash`). |
+| **DeepSeek** | The model maker behind the **worker** (`deepseek/deepseek-v4-pro`). |
+| **OpenRouter** | The **gateway** we call: one token, many models, an OpenAI-compatible API at `https://openrouter.ai/api/v1`. It is how the app reaches MiniMax and DeepSeek. |
+| **OpenAI-compatible** | The gateway and both makers accept the same request shape, so one client implementation covers all of them. |
 | **reasoning effort** | How hard a model thinks before answering (`low` … `max`). Higher = slower and more tokens. |
-| **reasoning content** | The model's visible thinking text, returned in a separate field. Must survive across tool-call turns. |
+| **reasoning content** | The model's visible thinking text, returned in a separate field (`reasoning` at OpenRouter, `reasoning_content` at MiniMax). Must survive across tool-call turns. |
 | **token** | The unit models read and write. Cost and limits are counted in tokens. |

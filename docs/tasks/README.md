@@ -48,17 +48,18 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 | T-027 | Provider spike: MiniMax tool-calling + the `reasoning_content` round-trip | [x] | s-20261110-1900 | T-020 | [T-027](T-027-minimax-tool-calling-spike.md) |
 | T-028 | AI: the session endpoints the API calls (purge, running, the session's jobs) | [x] | s-20261111-0900 | T-023 | [T-028](T-028-ai-session-endpoints.md) |
 | T-029 | API: the jobs endpoints (create, status, result, events, cancel, download) | [x] | s-20261111-1200 | T-003, T-023 | [T-029](T-029-api-jobs-endpoints.md) |
+| T-029b | AI: wire the chains into the worker (the real handler) | [ ] | - | T-023, T-024, T-025 | [T-029b](T-029b-wire-the-chains-into-the-worker.md) |
 
 ## Q3 · Matching & score — *goal: the score is computed in code; gaps become courses and certs*
 
 | ID | Task | Status | Owner | Depends | Brief |
 |---|---|---|---|---|---|
-| T-030 | Skill catalogue seed (~300 skills) | [ ] | - | T-003 | not written |
-| T-031 | Canonicalisation + the matcher | [ ] | - | T-022, T-030 | not written |
-| T-032 | The score formula + factors + bands | [ ] | - | T-031 | not written |
-| T-033 | The gap list + required vs preferred certs | [ ] | - | T-031, T-032 | not written |
-| T-034 | The learning plan: courses, order, hours, cost | [ ] | - | T-030, T-033 | not written |
-| T-035 | The self-check gate: checks + critic + repair + low confidence | [ ] | - | T-026, T-033 | not written |
+| T-030 | The skill catalogue: ~300 alias-rich skills, seeded and versioned | [ ] | - | T-004 | [T-030](T-030-skill-catalogue-seed.md) |
+| T-031 | Canonicalisation + the matcher (exact → alias → normalised, no model) | [ ] | - | T-022, T-030 | [T-031](T-031-canonicalisation-and-the-matcher.md) |
+| T-032 | The score: the formula, the factors, the bands (code, never the model) | [ ] | - | T-031 | [T-032](T-032-the-score-formula-and-bands.md) |
+| T-033 | The gaps + the required-vs-preferred certs + the `analyses` row | [ ] | - | T-031, T-032 | [T-033](T-033-gaps-and-certifications.md) |
+| T-034 | The learning plan: courses, order, prerequisites, hours, cost | [ ] | - | T-030, T-033 | [T-034](T-034-the-learning-plan.md) |
+| T-035 | The self-check gate: six checks + one repair pass + `low_confidence` | [ ] | - | T-026, T-033, T-034 | [T-035](T-035-the-self-check-gate.md) |
 
 ## Q4 · Report & polish — *goal: the report, the download, /ops, the CI gate, the server*
 
@@ -76,12 +77,13 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 
 ## Notes
 
-- **Only Q0 and Q1 have briefs.** Q2–Q4 are planned; the manager writes the task files when the quest
-  opens. **Do not start a planned task without a file.**
-- **Q0 is done** (2026-11-06). **Q1 is open** — start with **T-010** (session lifecycle), then
-  **T-011** (document upload), then **T-012** (delete-on-leave, the task that makes the privacy
-  promise true). **T-013** (web upload UI) and **T-014** (typed client wiring) can run alongside
-  T-011/T-012.
+- **Q0, Q1 and Q2 are done.** Their briefs are in this folder and every one of them was verified by
+  the manager. **Q3's briefs are written** (T-030 … T-035) and the quest is open; **Q4 is still
+  planned** — the manager writes those files when the quest opens. **Do not start a planned task
+  without a file.**
+- **The next task is T-029b** — the last piece of Q2: the worker's handler still runs the
+  `placeholder`, so the real chains (parse → profile → requirements) are not assembled yet. Then
+  **T-030** opens Q3.
 - New task files are created by the manager from [`_TEMPLATE.md`](_TEMPLATE.md).
 - Raw ideas go to [`../BACKLOG.md`](../BACKLOG.md), not here.
 - A task is **done** only after the manager re-runs its `## Done when` checks and appends a
@@ -942,6 +944,45 @@ output into a terminating error. The script now relaxes the preference around th
 and checks the exit code instead, and it waits for the new **worker** service as well. Verified:
 `./scripts/dev.ps1` → all six services up, `stack is up:`, exit 0 — and a job posted to the API was
 picked up and finished in 0.30 s with the gap-free events `1 starting`, `2 placeholder`, `3 done`.
+
+### 2026-11-12 · manager — Q3's briefs written (seven files), and Q2's last piece named
+
+The user asked for Q3's briefs. **Seven files** were written, each with runnable `## Done when`
+checks and a `files:` list a worker can respect.
+
+| Task | What it delivers | Depends |
+|---|---|---|
+| **T-029b** | The worker's **real** handler — parse → profile → requirements, the artefacts, the prompt versions. **Q2's last piece.** | T-023, T-024, T-025 |
+| **T-030** | The skill catalogue: ~300 skills, **alias-rich**, seeded, idempotent, with real courses and certs. | T-004 |
+| **T-031** | Canonicalisation + the matcher. Exact → alias → normalised, **no model call**; matched/missing/excess **disjoint and complete**. | T-022, T-030 |
+| **T-032** | The score: `PLAN.md` §5 in code, the weights in **one versioned config**, the factors stored, the bands tested at the boundaries. | T-031 |
+| **T-033** | The gaps (each with the JD's span), the required-vs-preferred certs, and the `analyses` row in the **exact** `API.md` §4 shape. | T-031, T-032 |
+| **T-034** | The learning plan from the **catalogue** — courses, prerequisite order, hours, cost, free. | T-030, T-033 |
+| **T-035** | The self-check gate: six checks, **one** repair pass, then ship `low_confidence` with the failed check names. | T-026, T-033, T-034 |
+
+**The decisions the briefs freeze** (so a worker cannot quietly choose otherwise):
+
+- **The score is code** (`AD-006`), the weights are versioned, and the **test asserts the weights
+  match `PLAN.md` §5** — so a drift between the document and the code fails the build rather than
+  the product.
+- **The matcher is code too** — no model call. With embeddings off (`AD-007b`), the **alias table
+  is** the fuzzy matcher, which is why T-030 is a hard dependency of T-031 and why 80 % of the
+  catalogue's rows must carry two or more aliases.
+- **A gap without evidence is a failed report.** Every gap cites the JD's span — that is what the
+  gate checks.
+- **A missing required certification is a hard gate**, not a gradient.
+- **The learning plan comes from the catalogue**, never from a model: a model would invent courses,
+  URLs and prices, which is exactly what the catalogue exists to prevent.
+- **The critic stays advisory** and must run on a **different model** from the generator. It may
+  override an accept; it may not silently break a good report.
+- **One repair pass, then ship with the doubt visible.** A low-confidence report is a good outcome.
+
+**Also amended:** Q2's quest file now lists **T-029b** and says plainly that the worker still runs
+the `placeholder` — the pipeline is real but **not yet wired**, so the quest's acceptance is honest
+about what is missing. The board's Q3 rows link to their briefs, and the quest file carries the
+task table with the corrected dependencies.
+
+**Next:** **T-029b** (Q2's last piece), then **T-030** opens Q3.
 
 ## Error log
 

@@ -18,6 +18,7 @@
 | T-025 | Chain: extract the JD requirements (structured output) | ready | T-020, T-021 |
 | T-026 | The runtime manager/worker protocol: briefs, reports, verifications, decisions | ready | T-023, T-024, T-025, T-027 |
 | T-029 | API: the jobs endpoints (create, status, result, events, cancel, download) | ready | T-003, T-023 |
+| T-029b | AI: wire the chains into the worker (the real handler) | ready | T-023, T-024, T-025 |
 
 ## Acceptance
 
@@ -28,6 +29,9 @@
 - A failed worker task produces a diagnosis, and the manager's next decision cites it.
 - The MiniMax spike proves that `reasoning_content` survives a multi-turn tool call — **or** the
   fallback (a message adapter, or `MiniMax-M3`) is chosen and written down.
+- **Amended (2026-11-12):** the worker's handler runs the **real** chains — parse → profile →
+  requirements — writes the artefacts and records the prompt versions. The pipeline is no longer
+  the `placeholder`. **This is T-029b, the last piece of Q2, and it is not done yet.**
 
 ## Notes
 
@@ -37,10 +41,23 @@
   - **the pipeline is real but not yet wired to the model** — the worker still runs the
     `placeholder` handler; T-026 built the protocol and the chains, and the worker assembles them
     (the `analyses` table, the result payload and the ai's cancel endpoint are the remaining gaps).
+    → **T-029b** is this piece, written down on 2026-11-12; it is the last task of Q2.
   - **every model call is visible** — one `llm_calls` row per call, with the model, the tokens, the
     cost, the latency and the error *class* only.
   - **the browser can watch a job** — the api's SSE relay streams the durable events with a
     resumable cursor (`Last-Event-ID`).
+- **The provider is OpenRouter now** (`https://openrouter.ai/api/v1`), with two models behind one
+  token — see [`docs/research/05-minimax-reasoning-round-trip.md`](../research/05-minimax-reasoning-round-trip.md).
+  The manager is MiniMax and the worker is DeepSeek; both are reached through the same OpenAI-shaped
+  API, so one provider implementation covers both.
+- **The live model calls found things the stubbed tests could not.** A number in a document may be
+  spelled out ("five years") — the citation rule now accepts both forms. And the provider returns
+  its thinking text **intermittently** in a tool-call turn, so the round-trip spike asserts *our*
+  contract ("given the reasoning, we send it back") and skips when there is nothing to measure.
+- **The live tests are non-deterministic** and must stay **out** of the offline CI gate — they need
+  a key, and the model's output varies between runs. The chains' strictness is the design (no
+  unverified evidence); the runtime's answer is the protocol's `revise` decision and, later, the
+  gate's one repair pass.
 - **T-027 is a spike, not a feature.** It exists to de-risk the single most likely integration
   failure. It should be done before T-024/T-025 depend on multi-turn tool use.
 - Embeddings stay **off** until a provider is chosen (AD-007b). T-022 builds the machinery and the
