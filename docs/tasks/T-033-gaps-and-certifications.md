@@ -22,6 +22,9 @@ written to the `analyses` row in the shape the API promises.
 - The table is `analyses` ([`docs/DATA_MODEL.md`](../DATA_MODEL.md) §2) — **AI-owned**, so it goes
   in the **ai service's** migration (`alembic_version_ai`, `AD-012`).
 - The score and its factors come from T-032; the match table from T-031.
+- **The match table has FOUR buckets** (T-031): `matched`, `missing`, **`unmapped`** and `excess`.
+  `missing` is the **gap list**; `unmapped` is a requirement the catalogue cannot resolve — a
+  **question, not a gap**, so it is reported *beside* the gaps and never inside them.
 - **A gap without evidence fails the gate** — so every gap carries the **JD's span**. The evidence
   is not decoration; it is the thing the gate checks.
 - The certifications: the JD names them (the requirements chain's certifications), the catalogue

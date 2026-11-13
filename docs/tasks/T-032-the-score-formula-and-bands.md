@@ -32,6 +32,16 @@ behind it, and the band. The model never touches it.
   ```
 - **The score is computed in code, never by the model** (`AD-006`). A number that changes because
   the temperature changed is a bug.
+- **The match table has FOUR buckets** (T-031): `matched` + `missing` + **`unmapped`** partition the
+  requirements, and `excess` is the profile-side set. An **unmapped** requirement is one the
+  catalogue cannot resolve — a *question*, not a gap.
+- **Therefore the coverage denominator counts the RESOLVABLE required requirements only.** An
+  unmapped requirement must **not** count as a missing required skill: that would penalise the
+  candidate for *our* catalogue's gap, which is neither the candidate's fault nor the job's. The
+  report shows the unmapped requirements beside the score, as a question.
+- **A JD that lists the same required skill twice counts twice** — the match table keeps one row per
+  requirement (T-031), so the denominator counts the JD's own repetition. That is the JD's wording,
+  not a bug; say it in the report if the numbers look odd.
 - The weights live in **one config file** and are **versioned** — a change to them is a visible
   change, not a silent one.
 - The factors are stored next to the score ([`docs/DATA_MODEL.md`](../DATA_MODEL.md) §2,

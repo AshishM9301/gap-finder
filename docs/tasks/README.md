@@ -57,6 +57,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 |---|---|---|---|---|---|
 | T-030 | The skill catalogue: ~300 alias-rich skills, seeded and versioned | [x] | s-20261112-1135 | T-004 | [T-030](T-030-skill-catalogue-seed.md) |
 | T-030b | The course and certification coverage (the catalogue's long tail) | [x] | s-20261113-1020 | T-030 | [T-030b](T-030b-course-and-certification-coverage.md) |
+| T-030c | The catalogue's missing common skills (Node.js and the rest) | [ ] | - | T-030, T-030b | [T-030c](T-030c-the-catalogue-s-missing-common-skills.md) |
 | T-031 | Canonicalisation + the matcher (exact → alias → normalised, no model) | [ ] | - | T-022, T-030 | [T-031](T-031-canonicalisation-and-the-matcher.md) |
 | T-032 | The score: the formula, the factors, the bands (code, never the model) | [ ] | - | T-031 | [T-032](T-032-the-score-formula-and-bands.md) |
 | T-033 | The gaps + the required-vs-preferred certs + the `analyses` row | [ ] | - | T-031, T-032 | [T-033](T-033-gaps-and-certifications.md) |
@@ -83,9 +84,11 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
   the manager. **Q3's briefs are written** (T-030 … T-035) and the quest is open; **Q4 is still
   planned** — the manager writes those files when the quest opens. **Do not start a planned task
   without a file.**
-- **The next task is T-031** — canonicalisation + the matcher. The catalogue is done **and** it can
-  now close a gap: **142 of 289** skills carry a course (**100 %** of the skills at importance ≥
-  0.6), **30** carry a certification, and **none of the 150 links is dead**.
+- **The next tasks are T-030c and T-031.** **T-031** is back at `ready` after the manager's
+  verification found one defect — a dotted version like `python 3.11` never folded, so a skill the
+  candidate plainly has was reported as unmapped; the fix list is in its task file. **T-030c** is the
+  catalogue's **missing common skills**: Node.js has no row at all, and a sweep of ~280 realistic CV
+  words found **80 unmapped**. Then **T-032** (the score).
 - New task files are created by the manager from [`_TEMPLATE.md`](_TEMPLATE.md).
 - Raw ideas go to [`../BACKLOG.md`](../BACKLOG.md), not here.
 - A task is **done** only after the manager re-runs its `## Done when` checks and appends a
@@ -1188,6 +1191,63 @@ that a plan should prefer the **video course** when a skill has both; and the lo
 importance 0.6 (147 skills) still has no course, which is the brief's stated priority.
 
 **Accepted.** The catalogue can now close a gap.
+
+### 2026-11-13 · manager s-20261113-1400 — T-031 verification (the canonicaliser + the matcher) — **rework**
+
+T-031 came back at `review` (worker `s-20261113-1205`). **Verdict: rework** — one real defect in the
+canonicaliser. Everything else passed.
+
+`pytest -q tests/matching` → **21 passed** · ruff clean, 99 files · the whole ai suite **172 passed,
+1 skipped** · the api suite **73 passed**. The canonicalisation order is exact → alias → normalised
+with the alias recorded; unknown text is never invented; `kubernetes` is not matched by `docker`;
+the requirement partition is complete and disjoint; a one-sided match is refused **by the model**;
+five runs are byte-identical; the artefact is write-once with its sha256; and the `llm_calls` count
+does not move — with a **guard test** proving that check is not vacuous.
+
+**The defect: a dotted version never folds, and the task's own research note says it does.** The
+note claims *"`postgresql 16` and `python 3.11` fold"*. The first does; the second does not:
+
+```
+'python 3'    -> normalise: 'python 3'    | fold: 'python'  | key: 'python'    ✓
+'python 3.11' -> normalise: 'python 3 11' | fold: 'python 3' | key: 'python 3'  ✗
+```
+
+`normalise()` replaces the "." in "3.11" with a space **before** `fold_version()` runs, so the
+version regex strips only the trailing " 11" and the key keeps the "3". The catalogue's own alias
+"python 3" folds to the key "python", so the two never meet and the text is reported **unmapped** —
+a skill the candidate plainly has, silently lost.
+
+**The manager measured the impact:** 34 realistic "name + version" strings, **15 unmapped** —
+`Python 3.11`, `Python 3.9`, `Django 4.2`, `Spring Boot 2.7`, `Kubernetes 1.29`, `Go 1.21`,
+`Rust 1.75`, `Terraform 1.5` (the dotted version) and `Node 18`, `.NET 8` (no catalogue row —
+that is **T-030c**). `Java 17`, `React 18` and `Vue 3` resolve today only because the catalogue
+happens to list those *exact* versions as aliases.
+
+**The fix list is in the task file**: fold the version before the punctuation is flattened (or make
+the regex tolerate the flattened form, or fold until the key is stable), prove that the free text
+and the catalogue's alias produce the **same key**, keep the narrow fold (`c++`, `s3`, `ec2`, `k8s`,
+`oauth2` must not move), and fix the research note that claims a behaviour the code does not have.
+Everything else stands.
+
+**The design decision the manager accepts:** the worker modelled the requirement partition as
+**four** buckets — `matched + missing + unmapped` (requirements) and `excess` (profile-side) —
+instead of the brief's three. **That is right.** The brief itself says a requirement the catalogue
+cannot resolve is *"a question, not a gap"*; putting it in `missing` would be a **false gap** the
+user cannot close, and putting it in `excess` is a category error. Nothing is dropped, nothing is
+counted twice. **The manager amended the downstream briefs** so the model is carried consistently:
+T-032 (the coverage denominator counts the **resolvable** required requirements only — otherwise
+the user is penalised for *our* catalogue's gap), T-033 (the unmapped requirements are reported
+beside the gaps, never inside them), T-035 (the gate's coverage check is `matched + missing +
+unmapped == every requirement`), and the quest's acceptance line.
+
+**The manager's own measurement, which is not this task's problem:** a sweep of **~280 realistic CV
+words** through the canonicaliser. The **core** stack resolves well (**83 of 89** typical terms, and
+**17 of them only through the alias or normalised path** — the fuzzy matcher doing its job). A wider
+sweep lands at **112 of 192**, with **80 unmapped** — and the most conspicuous gap is that
+**Node.js has no row at all**, even though `express` and `nestjs` are there. The matcher behaved
+correctly in every case: it reported them as unmapped rather than inventing a match. **The manager
+wrote T-030c** so the catalogue's missing skills are a first-class piece of work rather than a
+surprise inside T-032.
 
 ## Error log
 

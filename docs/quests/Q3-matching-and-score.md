@@ -10,6 +10,7 @@
 |---|---|---|---|
 | T-030 | The skill catalogue: ~300 alias-rich skills, seeded and versioned | done | T-004 |
 | T-030b | The course and certification coverage (the catalogue's long tail) | done | T-030 |
+| T-030c | The catalogue's missing common skills (Node.js and the rest) | ready | T-030, T-030b |
 | T-031 | Canonicalisation + the matcher (exact → alias → normalised, no model) | ready | T-022, T-030 |
 | T-032 | The score: the formula, the factors, the bands (code, never the model) | ready | T-031 |
 | T-033 | The gaps + the required-vs-preferred certifications + the `analyses` row | ready | T-031, T-032 |
@@ -18,6 +19,7 @@
 
 Each task has a file with runnable `## Done when` checks: [`T-030`](../tasks/T-030-skill-catalogue-seed.md) ·
 [`T-030b`](../tasks/T-030b-course-and-certification-coverage.md) ·
+[`T-030c`](../tasks/T-030c-the-catalogue-s-missing-common-skills.md) ·
 [`T-031`](../tasks/T-031-canonicalisation-and-the-matcher.md) ·
 [`T-032`](../tasks/T-032-the-score-formula-and-bands.md) ·
 [`T-033`](../tasks/T-033-gaps-and-certifications.md) ·
@@ -28,7 +30,9 @@ Each task has a file with runnable `## Done when` checks: [`T-030`](../tasks/T-0
 
 - The same input produces the **same score** five times in a row.
 - Every gap cites the JD span that requires it — a gap without evidence fails the gate.
-- Every JD skill appears exactly once in matched ∪ missing ∪ excess.
+- Every JD requirement appears exactly once in **matched ∪ missing ∪ unmapped** — the match table has
+  four buckets (T-031): `excess` is the profile-side set, and an **unmapped** requirement (one the
+  catalogue cannot resolve) is a *question*, not a gap, so it is never counted as a missing skill.
 - Every missing skill with a catalogue entry maps to at least one course; certifications are marked
   required or preferred, with a source. **This line depends on T-030b** — the catalogue shipped with
   a course for only 52 of its 289 skills, so the coverage has to grow before the learning plan can

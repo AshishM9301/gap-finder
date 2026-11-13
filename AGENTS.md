@@ -398,15 +398,16 @@ gap-finder/
 - **Q0, Q1 and Q2 are complete** (Q2 closed 2026-11-12 with **T-029b**, the worker's **real
   handler**, and **T-029c**, the chains' **one repair pass** — a live analysis no longer dies on a
   single bad model turn, and the chains' strictness does not move on the retry).
-  **Next: T-031** (canonicalisation + the matcher) — the catalogue is done **and** it can close a
-  gap: 142 of 289 skills carry a course (100 % of the skills at importance ≥ 0.6), 30 carry a
-  certification, and none of the 150 links is dead.
+  **Next: T-030c** (the catalogue's missing common skills — Node.js has no row) and **T-031**
+  (canonicalisation + the matcher), which is back at `ready` after the manager found a dotted version
+  (`python 3.11`) that never folded.
 - **Q3 · Matching & score is open** (`docs/quests/Q3-matching-and-score.md`) and its briefs are
   written: **T-030** (the skill catalogue — **done**, 289 alias-rich skills, seeded and idempotent)
-  → **T-030b** (the course and certification coverage — **done**) → **T-031**
-  (canonicalisation + the matcher) → **T-032** (the score) → **T-033** (the gaps + the certs) →
-  **T-034** (the learning plan) → **T-035** (the self-check gate). **Q4 is still planned** — the
-  manager writes those briefs when the quest opens. **Do not start a planned task without a file.**
+  → **T-030b** (the course and certification coverage — **done**) → **T-030c** (the catalogue's
+  missing common skills) → **T-031** (canonicalisation + the matcher) → **T-032** (the score) →
+  **T-033** (the gaps + the certs) → **T-034** (the learning plan) → **T-035** (the self-check
+  gate). **Q4 is still planned** — the manager writes those briefs when the quest opens.
+  **Do not start a planned task without a file.**
 - **The stack is decided:** Next.js (T3-style) + FastAPI + SQLAlchemy 2 async + Alembic +
   PostgreSQL 17 with **pgvector** + Redis 7 + LangChain v1 (`create_agent`, middleware) + Docker
   Compose. Local disk for files. No S3, no MinIO, no third-party observability.

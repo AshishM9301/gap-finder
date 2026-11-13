@@ -17,6 +17,12 @@ triggers **one** repair attempt; if it still fails, the report ships **anyway** 
 
 - The six checks are written down in [`docs/ARCHITECTURE.md`](../ARCHITECTURE.md) §7:
   **schema**, **evidence**, **coverage**, **arithmetic**, **catalogue**, **freshness**.
+- **The coverage check is four buckets, not three** (T-031): the requirements partition into
+  `matched` + `missing` + **`unmapped`**, and `excess` is the profile-side set. The check is
+  therefore *"every requirement appears exactly once in matched ∪ missing ∪ unmapped"*, and the
+  disjointness is over the **canonical** skills (a canonical is never both matched and missing).
+  An unmapped requirement is a **question**, not a gap — it must not be counted as a missing skill
+  anywhere, least of all in the score.
 - The report is T-033's; the plan is T-034's; the score is T-032's; the matcher is T-031's.
 - **The arithmetic check already exists** — T-032 wrote the "recompute the score from the stored
   factors" test. Reuse it; do not write a second version.
