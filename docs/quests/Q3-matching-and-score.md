@@ -8,7 +8,8 @@
 
 | ID | Task | Status | Depends |
 |---|---|---|---|
-| T-030 | The skill catalogue: ~300 alias-rich skills, seeded and versioned | ready | T-004 |
+| T-030 | The skill catalogue: ~300 alias-rich skills, seeded and versioned | done | T-004 |
+| T-030b | The course and certification coverage (the catalogue's long tail) | ready | T-030 |
 | T-031 | Canonicalisation + the matcher (exact → alias → normalised, no model) | ready | T-022, T-030 |
 | T-032 | The score: the formula, the factors, the bands (code, never the model) | ready | T-031 |
 | T-033 | The gaps + the required-vs-preferred certifications + the `analyses` row | ready | T-031, T-032 |
@@ -16,6 +17,7 @@
 | T-035 | The self-check gate: six checks + one repair pass + `low_confidence` | ready | T-026, T-033, T-034 |
 
 Each task has a file with runnable `## Done when` checks: [`T-030`](../tasks/T-030-skill-catalogue-seed.md) ·
+[`T-030b`](../tasks/T-030b-course-and-certification-coverage.md) ·
 [`T-031`](../tasks/T-031-canonicalisation-and-the-matcher.md) ·
 [`T-032`](../tasks/T-032-the-score-formula-and-bands.md) ·
 [`T-033`](../tasks/T-033-gaps-and-certifications.md) ·
@@ -28,7 +30,9 @@ Each task has a file with runnable `## Done when` checks: [`T-030`](../tasks/T-0
 - Every gap cites the JD span that requires it — a gap without evidence fails the gate.
 - Every JD skill appears exactly once in matched ∪ missing ∪ excess.
 - Every missing skill with a catalogue entry maps to at least one course; certifications are marked
-  required or preferred, with a source.
+  required or preferred, with a source. **This line depends on T-030b** — the catalogue shipped with
+  a course for only 52 of its 289 skills, so the coverage has to grow before the learning plan can
+  carry its weight.
 - A deliberately corrupted report (a gap with no evidence, a score that does not match its factors)
   is **rejected** by the gate, gets one repair pass, and — if it still fails — ships with
   `low_confidence: true` and the failed check names.

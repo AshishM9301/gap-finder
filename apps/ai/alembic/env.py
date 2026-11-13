@@ -11,6 +11,9 @@ from alembic import context
 from sqlalchemy import pool
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
+# Register every AI-owned table on `Base.metadata`, including the ones that live outside
+# `app/db/models.py` (the catalogue), so autogenerate compares the whole schema.
+import app.catalog.models  # noqa: E402,F401
 from app.core.config import get_settings
 from app.db.models import Base
 

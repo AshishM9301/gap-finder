@@ -55,7 +55,8 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 
 | ID | Task | Status | Owner | Depends | Brief |
 |---|---|---|---|---|---|
-| T-030 | The skill catalogue: ~300 alias-rich skills, seeded and versioned | [ ] | - | T-004 | [T-030](T-030-skill-catalogue-seed.md) |
+| T-030 | The skill catalogue: ~300 alias-rich skills, seeded and versioned | [x] | s-20261112-1135 | T-004 | [T-030](T-030-skill-catalogue-seed.md) |
+| T-030b | The course and certification coverage (the catalogue's long tail) | [ ] | - | T-030 | [T-030b](T-030b-course-and-certification-coverage.md) |
 | T-031 | Canonicalisation + the matcher (exact → alias → normalised, no model) | [ ] | - | T-022, T-030 | [T-031](T-031-canonicalisation-and-the-matcher.md) |
 | T-032 | The score: the formula, the factors, the bands (code, never the model) | [ ] | - | T-031 | [T-032](T-032-the-score-formula-and-bands.md) |
 | T-033 | The gaps + the required-vs-preferred certs + the `analyses` row | [ ] | - | T-031, T-032 | [T-033](T-033-gaps-and-certifications.md) |
@@ -82,8 +83,10 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
   the manager. **Q3's briefs are written** (T-030 … T-035) and the quest is open; **Q4 is still
   planned** — the manager writes those files when the quest opens. **Do not start a planned task
   without a file.**
-- **The next task is T-030** — the skill catalogue, and it opens Q3. T-029c (the chains' one
-  repair pass) is done and verified: a live analysis no longer dies on a single bad model turn.
+- **The next task is T-030b** — the catalogue's **course and certification coverage**. The
+  catalogue itself is done (289 alias-rich skills, seeded, idempotent), but only **52 of 289** skills
+  have a course and **9 of the 79** links are dead, so a gap a report names would often have
+  nothing to offer. Then **T-031** (the matcher).
 - New task files are created by the manager from [`_TEMPLATE.md`](_TEMPLATE.md).
 - Raw ideas go to [`../BACKLOG.md`](../BACKLOG.md), not here.
 - A task is **done** only after the manager re-runs its `## Done when` checks and appends a
@@ -1081,8 +1084,64 @@ strictness test changed.**
 (that is T-024's rule working, and it is why a live run can still end `failed`); and the live tests
 now cost 3–5 minutes and stay non-deterministic — they must stay out of the offline CI gate.
 
-**Q2 is closed.** T-020 … T-029c, every task verified. **Next: T-030**, the skill catalogue — it
+**Q2 is closed.** T-020 … T-029c, every task verified. **Next: T-030**, the skill catalogue - it
 opens Q3.
+
+### 2026-11-13 · manager s-20261113-0900 — T-030 verification (the skill catalogue) — **accepted**
+
+T-030 came back at `review` (worker `s-20261112-1135`). **Verdict: accepted.** The machine had
+restarted, so the manager started Docker Desktop and **rebuilt** the ai image first — the running
+containers were on the old code.
+
+`pytest -q tests/catalog` → **11 passed** (it prints *median=2 min=1 max=5 share≥2=99.7 %* and
+*289 rows, fingerprint 3e69affa1f61*) · ruff clean, 93 files · the whole ai suite **145 passed,
+2 skipped** · the api suite **73 passed** · the web suite **32 passed**.
+
+**The schema is exactly the contract.** `\d skill_catalog` → `skill` text pk, `display_name`,
+`aliases` text[], `category`, `importance` double precision, `certs` jsonb, `courses` jsonb,
+`prereqs` text[], `source`, `updated_at` timestamptz — plus two CHECK constraints and an index on
+`category`. The revision lands in **`alembic_version_ai`** (`0005 (head)`) and the api's tree stayed
+at `0002`: `AD-012` respected. `downgrade base` → `upgrade head` works both ways.
+
+**The data, measured from the database:** **289 rows** (the brief wanted 250–350) across 14
+categories — languages 28, frontend 20, backend 22, databases 27, data-engineering 26, analytics 20,
+machine-learning 25, cloud 18, devops 27, testing 16, security 16, mobile 10, systems 15, practices
+19 — **99.7 %** with two or more aliases (the brief wanted 80 %), `importance` 0.2…0.95 across **16
+distinct values**, **0** rows that are not `source = 'catalog'`, **0** dangling prerequisites
+(checked in SQL, not only in Python), **0** cycles (a recursive CTE over the whole graph) and **0**
+ambiguous aliases. The four alias promises are there: `postgresql` → postgres/psql/pgsql/postgre
+sql/postgres 16, `kubernetes` → k8s/kube, `javascript` → js/ecmascript/es6/es2015/vanilla js,
+`amazon-web-services` → aws/amazon aws/amazon web services/amazon cloud.
+
+**Idempotency, at the database level:** the seed ran twice through the documented command and the
+row count (289) **and the fingerprint — which includes `updated_at` — is byte-identical**
+(`887276dfd905…` before and after). The second run does not even touch the rows.
+
+**Three checks the brief did not ask for:**
+
+1. **The URL liveness sweep** — all **79** distinct course and certification URLs: **61 return 200**,
+   **9 return 403** (the site blocks headless requests — Udemy, Oracle, Coursera, Cisco, PMI,
+   Scrum.org, Snowflake, Astronomer, Postman; a browser click is likely fine) and **9 return a
+   genuine 404**: `natural-language-processing`, `kafka`, `scrum`, `numpy`, `agile`, `mysql`,
+   `flask`, `snowflake` and the `dbt` **certification**. **A real data defect** — the learning plan
+   would hand the user a dead link, which is worse than no course.
+2. **The idempotency in the database**, not just in the test's fingerprint.
+3. **The prerequisite graph in SQL** — the Python validator is good; the manager checked the stored
+   rows too.
+
+**One deviation, and the manager fixed the doc:** `DATA_MODEL.md` §2 says `source` is `text`; the
+implementation uses **`varchar(16)`** with the same CHECK. The code is right, so **the doc was
+corrected** — a silent drift between the contract and the schema is how the next worker "fixes" the
+wrong side.
+
+**The one thing the worker flagged, and the manager agrees with:** **course coverage is 52/289
+(18 %) and certification coverage 22/289 (8 %).** Only real courses are attached — the right call,
+and the brief demands it. But Q3's acceptance line says *"every missing skill with a catalogue entry
+maps to at least one course"*, and with 18 % coverage most gaps would have nothing attached.
+**T-030b** is written: grow the coverage and repair the nine dead links, prioritised by
+`importance`, with the "no invented courses" rule intact.
+
+**Accepted.** The catalogue is real, alias-rich, internally consistent and idempotent.
 
 ## Error log
 

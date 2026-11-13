@@ -250,7 +250,7 @@ Indexes: `job_id`, `created_at`, `(role, model)`.
 | `certs` | `jsonb` | `[{name, issuer, required_hint, url, validity_months}]` |
 | `courses` | `jsonb` | `[{name, provider, url, hours, price_usd, free, level}]` |
 | `prereqs` | `text[]` | for the learning-plan ordering |
-| `source` | `text` | `catalog` \| `agent` — an agent-extended row is flagged for review |
+| `source` | `varchar(16)` | `catalog` \| `agent` — an agent-extended row is flagged for review |
 | `updated_at` | `timestamptz` | |
 
 Seeded from `scripts/seed_catalog.py` (~300 skills, software engineering + data/analytics).
