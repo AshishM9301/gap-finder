@@ -57,7 +57,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 |---|---|---|---|---|---|
 | T-030 | The skill catalogue: ~300 alias-rich skills, seeded and versioned | [x] | s-20261112-1135 | T-004 | [T-030](T-030-skill-catalogue-seed.md) |
 | T-030b | The course and certification coverage (the catalogue's long tail) | [x] | s-20261113-1020 | T-030 | [T-030b](T-030b-course-and-certification-coverage.md) |
-| T-030c | The catalogue's missing common skills (Node.js and the rest) | [ ] | - | T-030, T-030b | [T-030c](T-030c-the-catalogue-s-missing-common-skills.md) |
+| T-030c | The catalogue's missing common skills (Node.js and the rest) | [x] | s-20261113-1350 | T-030, T-030b | [T-030c](T-030c-the-catalogue-s-missing-common-skills.md) |
 | T-031 | Canonicalisation + the matcher (exact → alias → normalised, no model) | [ ] | - | T-022, T-030 | [T-031](T-031-canonicalisation-and-the-matcher.md) |
 | T-032 | The score: the formula, the factors, the bands (code, never the model) | [ ] | - | T-031 | [T-032](T-032-the-score-formula-and-bands.md) |
 | T-033 | The gaps + the required-vs-preferred certs + the `analyses` row | [ ] | - | T-031, T-032 | [T-033](T-033-gaps-and-certifications.md) |
@@ -84,11 +84,11 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
   the manager. **Q3's briefs are written** (T-030 … T-035) and the quest is open; **Q4 is still
   planned** — the manager writes those files when the quest opens. **Do not start a planned task
   without a file.**
-- **The next tasks are T-030c and T-031.** **T-031** is back at `ready` after the manager's
-  verification found one defect — a dotted version like `python 3.11` never folded, so a skill the
-  candidate plainly has was reported as unmapped; the fix list is in its task file. **T-030c** is the
-  catalogue's **missing common skills**: Node.js has no row at all, and a sweep of ~280 realistic CV
-  words found **80 unmapped**. Then **T-032** (the score).
+- **The next task is T-031** — canonicalisation + the matcher, back at `ready` after the manager's
+  verification found one defect (a dotted version like `python 3.11` never folded, so a skill the
+  candidate plainly has was reported as unmapped); the fix list is in its task file. The catalogue
+  is ready for it: **350 skills**, and the manager's own sweep of ~280 CV words now resolves
+  **177 of 196** (it was 112 of 192).
 - New task files are created by the manager from [`_TEMPLATE.md`](_TEMPLATE.md).
 - Raw ideas go to [`../BACKLOG.md`](../BACKLOG.md), not here.
 - A task is **done** only after the manager re-runs its `## Done when` checks and appends a
@@ -1248,6 +1248,49 @@ sweep lands at **112 of 192**, with **80 unmapped** — and the most conspicuous
 correctly in every case: it reported them as unmapped rather than inventing a match. **The manager
 wrote T-030c** so the catalogue's missing skills are a first-class piece of work rather than a
 surprise inside T-032.
+
+### 2026-11-13 · manager s-20261113-1600 — T-030c verification (the catalogue's missing common skills) — **accepted**
+
+T-030c came back at `review` (worker `s-20261113-1350`). **Verdict: accepted.**
+
+`pytest -q tests/catalog` → **19 passed** · `pytest -q tests/matching` → **21 passed** · ruff clean,
+100 files · the whole ai suite **174 passed, 2 skipped** · the api suite **73 passed** · the web suite
+**32 passed**.
+
+**The manager re-ran the same sweep that found the gap:** **177 of 196 resolve (90 %)** — it was
+**112 of 192 (58 %)** before this task. The 19 that still miss are the 16 **pinned** deliberate
+misses, two *phrases* that are not separate skills ("Next.js SSR", "Django REST"), and
+**`python 3.11`** — the **T-031 rework**, still open and expected.
+
+**The catalogue:** **350 rows** (was 289), 203 with a course, 31 with a certification, 196 with
+prerequisites, **349 of 350** with two or more aliases, `importance` 0.2–0.95 across 16 distinct
+values. The consistency holds, checked **in SQL**: **0** dangling prerequisites, **0** ambiguous
+aliases, **0** cycles. The priority rows are all there with real aliases and real courses —
+`nodejs` (node, node.js, node js, node 18, node 20, nodejs 20 · prereq javascript), `dotnet`,
+`oracle-database`, `rabbitmq`, `airbyte`, `jira`, `pydantic`, `alembic`, `sqlalchemy`.
+
+**The links:** `scripts/check_catalog_urls.py` → **212 distinct URLs, 0 dead, 0 unreachable, exit 0**
+(204 × 200, 7 bot walls, 1 TryHackMe rate limit). **The seed** is still idempotent — the
+fingerprint, `updated_at` included, does not move.
+
+**The two changed test assertions, and the manager's judgement:** `nodejs` is unmapped → now it is
+a skill, so the assertion changed and the never-invent promise was kept with `COBOL`; and `dotnet`
+joined the pinned no-certification list beside `csharp` (Microsoft retired the developer exams).
+Both are a true statement going stale — the matcher's code was not touched. **Accepted.**
+
+**Two manager decisions, now settled:**
+
+- **The ceiling.** The catalogue sat at exactly **350** — the upper bound T-030's acceptance test
+  asserted — so the next batch of skills would have failed a test for no good reason. **The manager
+  raised the bound to 450** and corrected `docs/DATA_MODEL.md`, which still said "~300 skills" (now
+  ~350). A ceiling that exists to catch a runaway seed should not also stop the product from
+  learning a new word.
+- **No padding.** The 16 deliberate misses are pinned **with a reason each**, and the test asserts
+  the unresolved set **equals** the pinned set — an undocumented miss fails, and a pinned miss that
+  starts resolving fails too (the reason would be stale). "We chose not to" is visible instead of
+  accidental.
+
+**Accepted.** The catalogue now covers the words a CV actually uses.
 
 ## Error log
 

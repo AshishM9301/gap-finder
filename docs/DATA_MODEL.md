@@ -253,7 +253,7 @@ Indexes: `job_id`, `created_at`, `(role, model)`.
 | `source` | `varchar(16)` | `catalog` \| `agent` — an agent-extended row is flagged for review |
 | `updated_at` | `timestamptz` | |
 
-Seeded from `scripts/seed_catalog.py` (~300 skills, software engineering + data/analytics).
+Seeded from `scripts/seed_catalog.py` (~350 skills, software engineering + data/analytics).
 
 ---
 

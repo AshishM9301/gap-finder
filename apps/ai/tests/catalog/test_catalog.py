@@ -64,7 +64,7 @@ async def test_the_catalogue_has_the_documented_size(
         split = ", ".join(f"{name}={len(skills)}" for name, skills in CATEGORIES.items())
         print(f"\nskill_catalog rows: {len(stored)} | {split}")
 
-    assert 250 <= len(stored) <= 350
+    assert 250 <= len(stored) <= 450
     assert len(stored) == len(ROWS)
     assert {row.category for row in stored} == set(CATEGORIES)
 
@@ -203,6 +203,7 @@ TOP_SKILLS_WITHOUT_A_CERTIFICATION = {
     "deep-learning",
     "distributed-systems",
     "docker",
+    "dotnet",
     "fastapi",
     "go",
     "javascript",

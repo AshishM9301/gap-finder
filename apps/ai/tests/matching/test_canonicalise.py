@@ -105,7 +105,9 @@ def test_the_real_catalogue_resolves_the_alias_promises() -> None:
     assert real.canonicalise("k8s").skill == "kubernetes"  # type: ignore[union-attr]
     assert real.canonicalise("aws").skill == "amazon-web-services"  # type: ignore[union-attr]
     assert real.canonicalise("PostgreSQL 16").skill == "postgresql"  # type: ignore[union-attr]
-    assert real.canonicalise("nodejs") is None
+    # T-030c added the row, so Node.js is a skill now; an unknown word still is not.
+    assert real.canonicalise("nodejs").skill == "nodejs"  # type: ignore[union-attr]
+    assert real.canonicalise("COBOL") is None
 
 
 async def test_the_catalogue_can_be_loaded_from_the_table(
