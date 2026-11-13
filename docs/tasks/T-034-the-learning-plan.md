@@ -63,6 +63,13 @@ the prerequisites, with the hours and what it costs. The plan is code, not a mod
 - **The plan is code.** A model proposing courses would invent courses, URLs and prices — exactly
   what the catalogue exists to prevent. The model may *order* or *explain* the plan, but the plan
   itself comes from the catalogue.
+- **A course may be a tutorial, not a video course.** 25 of the catalogue's courses are official
+  documentation or tutorial sites (MDN, nginx.org, numpy.org, nextjs.org/learn, the AWS and Google
+  docs) — real, with real hours, labelled by their provider. When a skill has **both**, put the
+  **video course first**: the user asked how to learn, not where the documentation lives. The
+  catalogue's shape gives no "kind" field, so the plan cannot tell them apart — prefer the course
+  whose provider is a course provider (Coursera, edX, freeCodeCamp, Udemy, A Cloud Guru, Pluralsight,
+  the training arm of a vendor) over a documentation site.
 - **A prerequisite that is not in the catalogue is a broken plan** — T-030 asserts the
   prerequisites resolve; if you hit one, fix the data, not the planner.
 - **The plan is per gap, not per candidate.** A gap lists the courses for *that* skill; the plan

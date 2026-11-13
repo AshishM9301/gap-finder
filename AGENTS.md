@@ -398,11 +398,12 @@ gap-finder/
 - **Q0, Q1 and Q2 are complete** (Q2 closed 2026-11-12 with **T-029b**, the worker's **real
   handler**, and **T-029c**, the chains' **one repair pass** — a live analysis no longer dies on a
   single bad model turn, and the chains' strictness does not move on the retry).
-  **Next: T-030b** (the catalogue's course and certification coverage), then **T-031** opens the
-  matcher.
+  **Next: T-031** (canonicalisation + the matcher) — the catalogue is done **and** it can close a
+  gap: 142 of 289 skills carry a course (100 % of the skills at importance ≥ 0.6), 30 carry a
+  certification, and none of the 150 links is dead.
 - **Q3 · Matching & score is open** (`docs/quests/Q3-matching-and-score.md`) and its briefs are
   written: **T-030** (the skill catalogue — **done**, 289 alias-rich skills, seeded and idempotent)
-  → **T-030b** (the catalogue's **course and certification coverage**) → **T-031**
+  → **T-030b** (the course and certification coverage — **done**) → **T-031**
   (canonicalisation + the matcher) → **T-032** (the score) → **T-033** (the gaps + the certs) →
   **T-034** (the learning plan) → **T-035** (the self-check gate). **Q4 is still planned** — the
   manager writes those briefs when the quest opens. **Do not start a planned task without a file.**

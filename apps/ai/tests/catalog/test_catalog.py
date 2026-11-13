@@ -189,3 +189,123 @@ def test_the_catalogue_is_committed_data() -> None:
     assert data.exists()
     assert COURSES and CERTS
     assert "COURSES" in data.read_text(encoding="utf-8")
+
+
+# --- T-030b: the coverage line the score and the learning plan need ---------------------------
+
+# Skills at importance >= 0.8 with no exam-based certification that we can honestly link. The
+# reason for each is in the T-030b report; the set is pinned so a silent regression shows up here.
+TOP_SKILLS_WITHOUT_A_CERTIFICATION = {
+    "algorithms",
+    "csharp",
+    "data-structures",
+    "database-design",
+    "deep-learning",
+    "distributed-systems",
+    "docker",
+    "fastapi",
+    "go",
+    "javascript",
+    "microservices",
+    "mysql",
+    "nextjs",
+    "numpy",
+    "pandas",
+    "react",
+    "rest-api",
+    "sql",
+    "system-design",
+    "typescript",
+}
+
+
+async def test_every_high_importance_skill_has_a_course(
+    db: AsyncSession, migrated_schema: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    await _seed()
+    stored = await _all(db)
+
+    high = [row for row in stored if row.importance >= 0.6]
+    covered = [row for row in high if row.courses]
+    missing = sorted(row.skill for row in high if not row.courses)
+
+    with capsys.disabled():
+        print(f"courses: {len(covered)}/{len(high)} skills at importance >= 0.6 covered")
+
+    assert not missing, f"skills at importance >= 0.6 with no course: {missing}"
+
+
+async def test_every_top_skill_has_a_certification_or_a_documented_reason(
+    db: AsyncSession, migrated_schema: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    await _seed()
+    stored = await _all(db)
+
+    top = [row for row in stored if row.importance >= 0.8]
+    without = {row.skill for row in top if not row.certs}
+
+    with capsys.disabled():
+        print(f"certifications: {len(top) - len(without)}/{len(top)} top skills covered")
+
+    assert without == TOP_SKILLS_WITHOUT_A_CERTIFICATION
+
+
+async def test_every_course_row_has_the_fields(db: AsyncSession, migrated_schema: None) -> None:
+    await _seed()
+    stored = await _all(db)
+
+    for row in stored:
+        for course in row.courses:
+            assert set(course) == {
+                "name",
+                "provider",
+                "url",
+                "hours",
+                "price_usd",
+                "free",
+                "level",
+            }, f"{row.skill} has a malformed course"
+            assert course["name"].strip()
+            assert course["provider"].strip()
+            assert course["url"].startswith("https://"), f"{row.skill} course URL"
+            assert course["hours"] > 0, f"{row.skill} course hours"
+            assert course["price_usd"] >= 0, f"{row.skill} course price"
+            assert course["free"] is (course["price_usd"] == 0), f"{row.skill} free flag"
+            assert course["level"] in {"beginner", "intermediate", "advanced"}
+
+
+async def test_every_certification_row_has_the_fields(
+    db: AsyncSession, migrated_schema: None
+) -> None:
+    await _seed()
+    stored = await _all(db)
+
+    for row in stored:
+        for cert in row.certs:
+            assert set(cert) == {
+                "name",
+                "issuer",
+                "required_hint",
+                "url",
+                "validity_months",
+            }, f"{row.skill} has a malformed certification"
+            assert cert["name"].strip()
+            assert cert["issuer"].strip()
+            assert cert["url"].startswith("https://")
+            assert cert["required_hint"] in {"required", "preferred"}
+            assert cert["validity_months"] is None or cert["validity_months"] > 0
+
+
+async def test_the_free_share_is_honest(
+    db: AsyncSession, migrated_schema: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    await _seed()
+    stored = await _all(db)
+    courses = [course for row in stored for course in row.courses]
+    free = [course for course in courses if course["price_usd"] == 0]
+    share = len(free) / len(courses)
+
+    with capsys.disabled():
+        print(f"free courses: {len(free)}/{len(courses)} = {share:.1%}")
+
+    assert share >= 0.25

@@ -56,7 +56,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 | ID | Task | Status | Owner | Depends | Brief |
 |---|---|---|---|---|---|
 | T-030 | The skill catalogue: ~300 alias-rich skills, seeded and versioned | [x] | s-20261112-1135 | T-004 | [T-030](T-030-skill-catalogue-seed.md) |
-| T-030b | The course and certification coverage (the catalogue's long tail) | [ ] | - | T-030 | [T-030b](T-030b-course-and-certification-coverage.md) |
+| T-030b | The course and certification coverage (the catalogue's long tail) | [x] | s-20261113-1020 | T-030 | [T-030b](T-030b-course-and-certification-coverage.md) |
 | T-031 | Canonicalisation + the matcher (exact → alias → normalised, no model) | [ ] | - | T-022, T-030 | [T-031](T-031-canonicalisation-and-the-matcher.md) |
 | T-032 | The score: the formula, the factors, the bands (code, never the model) | [ ] | - | T-031 | [T-032](T-032-the-score-formula-and-bands.md) |
 | T-033 | The gaps + the required-vs-preferred certs + the `analyses` row | [ ] | - | T-031, T-032 | [T-033](T-033-gaps-and-certifications.md) |
@@ -83,10 +83,9 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
   the manager. **Q3's briefs are written** (T-030 … T-035) and the quest is open; **Q4 is still
   planned** — the manager writes those files when the quest opens. **Do not start a planned task
   without a file.**
-- **The next task is T-030b** — the catalogue's **course and certification coverage**. The
-  catalogue itself is done (289 alias-rich skills, seeded, idempotent), but only **52 of 289** skills
-  have a course and **9 of the 79** links are dead, so a gap a report names would often have
-  nothing to offer. Then **T-031** (the matcher).
+- **The next task is T-031** — canonicalisation + the matcher. The catalogue is done **and** it can
+  now close a gap: **142 of 289** skills carry a course (**100 %** of the skills at importance ≥
+  0.6), **30** carry a certification, and **none of the 150 links is dead**.
 - New task files are created by the manager from [`_TEMPLATE.md`](_TEMPLATE.md).
 - Raw ideas go to [`../BACKLOG.md`](../BACKLOG.md), not here.
 - A task is **done** only after the manager re-runs its `## Done when` checks and appends a
@@ -1142,6 +1141,53 @@ maps to at least one course"*, and with 18 % coverage most gaps would have nothi
 `importance`, with the "no invented courses" rule intact.
 
 **Accepted.** The catalogue is real, alias-rich, internally consistent and idempotent.
+
+### 2026-11-13 · manager s-20261113-1300 — T-030b verification (the course and certification coverage) — **accepted**
+
+T-030b came back at `review` (worker `s-20261113-1020`). **Verdict: accepted.**
+
+`pytest -q tests/catalog` → **16 passed** (it prints *courses: 142/142 skills at importance ≥ 0.6
+covered*, *certifications: 19/39 top skills covered*, *free courses: 138/142 = 97.2 %*) · ruff
+clean, 93 files · the whole ai suite **151 passed, 1 skipped** · the api suite **73 passed**.
+
+**The coverage line, measured from the database:** **142 of the 142** skills at importance ≥ 0.6
+have a course — **100 %** (was 52 of 289 overall) · **30** skills carry a certification (was 22) ·
+the **free share is 97.2 %** (only four paid courses left, $139 in total) · the 20 top skills with
+no certification are **pinned** in the test with a documented reason each, so a silent regression
+shows up.
+
+**The links — the manager swept all 150 independently, twice:** **0 × 404, 0 unreachable** (142
+return 200, 7 are bot walls — dev.mysql.com, Oracle, Cisco, PMI, Snowflake, two Udemy — and one is
+TryHackMe rate-limiting this machine, which a browser would not hit). The worker's own sweep said
+the same. The **ten** dead links are gone, replaced with real alternatives (DeepLearning.AI's NLP
+specialization, Confluent's Kafka index, Scrum.org's PSM page, numpy.org/learn, Atlassian's agile
+course, the MySQL 8.4 tutorial, the Flask tutorial, learn.snowflake.com, learn.getdbt.com and the
+Airflow tutorial — the tenth was found by the worker, not by the manager).
+
+**Three checks the brief did not ask for:**
+
+1. **The skill rows are untouched — field by field against the previous commit.** All 289 rows
+   (display name, aliases, prerequisites, importance, category) are **identical**. The task added
+   courses and certifications and nothing else.
+2. **The `COURSES.update()` semantics, read for hidden data loss.** The merge *replaces* rather
+   than appends, so a skill with a live course would silently lose it. The manager diffed the two
+   states: **the only nine courses replaced are exactly the nine dead ones** — every live original
+   was kept. The data is right, but the **mechanism is a footgun** for whoever edits that file
+   next.
+3. **The URL sweep twice**, because a 150-request burst can produce a 429 that is the checker's own
+   doing. The sequential pass confirms nothing is dead.
+
+**Manager addition:** the worker checked the links with a throwaway script that was then lost, so
+the check could not be repeated. **The manager wrote `scripts/check_catalog_urls.py`** — it reads
+the links from the data file, checks them in parallel with a browser User-Agent, reports the bot
+walls separately, and **exits 1 on a dead link**. The suite stays offline; the script does not.
+
+**Two observations, not failures:** 25 of the new courses are official documentation or tutorial
+sites rather than video courses — real, with real hours, but the manager noted in **T-034's brief**
+that a plan should prefer the **video course** when a skill has both; and the long tail below
+importance 0.6 (147 skills) still has no course, which is the brief's stated priority.
+
+**Accepted.** The catalogue can now close a gap.
 
 ## Error log
 

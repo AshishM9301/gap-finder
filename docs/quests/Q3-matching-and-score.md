@@ -9,7 +9,7 @@
 | ID | Task | Status | Depends |
 |---|---|---|---|
 | T-030 | The skill catalogue: ~300 alias-rich skills, seeded and versioned | done | T-004 |
-| T-030b | The course and certification coverage (the catalogue's long tail) | ready | T-030 |
+| T-030b | The course and certification coverage (the catalogue's long tail) | done | T-030 |
 | T-031 | Canonicalisation + the matcher (exact → alias → normalised, no model) | ready | T-022, T-030 |
 | T-032 | The score: the formula, the factors, the bands (code, never the model) | ready | T-031 |
 | T-033 | The gaps + the required-vs-preferred certifications + the `analyses` row | ready | T-031, T-032 |
@@ -60,6 +60,11 @@ Each task has a file with runnable `## Done when` checks: [`T-030`](../tasks/T-0
   the candidate exceeds the requirement, and `experience_fit` only counts the positive side.
 - **The learning plan comes from the catalogue**, never from a model: a model would invent courses,
   URLs and prices, which is exactly what the catalogue exists to prevent.
+- **A gap's course may be a tutorial, not a video course.** 25 of the catalogue's courses are
+  official documentation or tutorial sites (MDN, nginx.org, numpy.org, nextjs.org/learn, the AWS and
+  Google docs) — real, with real hours, labelled by their provider. When a skill has **both**, the
+  plan should put the **video course first**: the user asked how to learn, not where the
+  documentation lives.
 - The **`analyses` table is AI-owned** (the ai service's own Alembic tree, `alembic_version_ai`) and
   its `payload` is served **verbatim** by the api — the api must not reshape it.
 
