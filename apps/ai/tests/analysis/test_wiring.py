@@ -11,6 +11,7 @@ from langchain_core.messages import AIMessage
 from sqlalchemy import delete, select
 
 from app.analysis.report import REPORT_KEYS
+from app.catalog.models import SkillCatalog
 from app.catalog.seed import seed_catalog
 from app.db.models import Analysis, Decision, Task, TaskReport, TaskVerification
 from app.db.session import async_session_factory
@@ -182,6 +183,94 @@ async def test_the_pipeline_writes_the_match_table_and_the_report(
         }
     )
     assert "Python engineer with five years" not in columns
+
+
+async def test_the_pipeline_refuses_an_empty_catalogue(
+    pipeline_job: Job,
+    tmp_path: Path,
+    migrated_schema: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A deployment fault (an unseeded catalogue) must never become a report."""
+    monkeypatch.setattr("app.services.pipeline.extract_profile", _fake_profile)
+    monkeypatch.setattr("app.services.pipeline.extract_requirements", _fake_requirements)
+
+    async with async_session_factory() as session:
+        await session.execute(delete(SkillCatalog))
+        await session.commit()
+
+    try:
+        await process_job(
+            pipeline_job.id,
+            handler=partial(
+                run_analysis_pipeline,
+                data_dir=tmp_path,
+                narrative_model=_NarrativeModel(),
+            ),
+        )
+
+        async with async_session_factory() as session:
+            job = await session.get(Job, pipeline_job.id)
+            analysis = await session.scalar(
+                select(Analysis).where(Analysis.job_id == pipeline_job.id)
+            )
+
+        assert job is not None
+        assert job.status == "failed"
+        assert job.error == "The skill catalogue is empty; the analysis cannot run."
+        assert analysis is None
+        match = tmp_path / "artifacts" / str(pipeline_job.id) / "match-table.attempt1.json"
+        assert not match.exists()
+    finally:
+        async with async_session_factory() as session:
+            await seed_catalog(session)
+
+
+async def test_a_jd_whose_requirements_all_fail_to_resolve_is_not_a_report(
+    pipeline_job: Job,
+    tmp_path: Path,
+    migrated_schema: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async with async_session_factory() as session:
+        await seed_catalog(session)
+
+    async def _unmappable_requirements(db, *, job_id, documents, **kwargs) -> Requirements:
+        return Requirements(
+            skills=[
+                SkillRequirement(
+                    name="Quantum Basket Weaving",
+                    required=True,
+                    evidence=_evidence(JD, "Python", "jd.txt"),
+                )
+            ],
+            min_years=None,
+            certifications=[],
+            prompt_versions={"requirements": "p1"},
+        )
+
+    monkeypatch.setattr("app.services.pipeline.extract_profile", _fake_profile)
+    monkeypatch.setattr("app.services.pipeline.extract_requirements", _unmappable_requirements)
+
+    await process_job(
+        pipeline_job.id,
+        handler=partial(
+            run_analysis_pipeline,
+            data_dir=tmp_path,
+            narrative_model=_NarrativeModel(),
+        ),
+    )
+
+    async with async_session_factory() as session:
+        job = await session.get(Job, pipeline_job.id)
+        analysis = await session.scalar(select(Analysis).where(Analysis.job_id == pipeline_job.id))
+
+    assert job is not None
+    assert job.status == "failed"
+    assert job.error == (
+        "This job's requirements could not be matched against the skill catalogue."
+    )
+    assert analysis is None
 
 
 async def test_a_second_run_leaves_one_report_row(

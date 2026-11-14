@@ -11,7 +11,13 @@ from app.db.models import LLMCall
 from app.db.session import async_session_factory
 from app.matching.models import ExcessSkill, MatchTable, RequirementRow, UnmappedText
 from app.schemas.profile import Evidence
-from app.scoring import SCORING, band_for, recompute_score, score_match_table
+from app.scoring import (
+    SCORING,
+    ScoringError,
+    band_for,
+    recompute_score,
+    score_match_table,
+)
 
 PLAN_5 = (
     "score = 100 * (0.55*required_coverage + 0.15*nice_to_have + "
@@ -305,6 +311,43 @@ async def test_the_score_is_rounded_once_and_the_factors_are_not() -> None:
     assert result.factors.experience_fit == 0.5
     assert result.score == round(result.score, 1)
     assert recompute_score(result.factors) == result.score
+
+
+async def test_all_requirements_unmapped_is_not_a_score() -> None:
+    table = _table(
+        unmapped=[
+            UnmappedText(side="requirement", text="Quantum Basket Weaving", evidence=_evidence()),
+            UnmappedText(side="requirement", text="Underwater Origami", evidence=_evidence()),
+        ]
+    )
+
+    with pytest.raises(ScoringError) as caught:
+        score_match_table(table)
+
+    assert str(caught.value) == (
+        "This job's requirements could not be matched against the skill catalogue."
+    )
+
+
+async def test_a_jd_with_no_requirements_still_scores() -> None:
+    result = score_match_table(_table())
+
+    assert result.factors.required_coverage == 1.0
+    assert result.factors.nice_to_have == 1.0
+    assert result.score == 100.0
+    assert result.band == "strong"
+
+
+async def test_the_session_never_says_strong_when_nothing_was_evaluated() -> None:
+    """The manager's false 'strong match': every requirement unmapped is a question, not 100 %."""
+    table = _table(
+        unmapped=[
+            UnmappedText(side="requirement", text="Python", evidence=_evidence()),
+        ]
+    )
+
+    with pytest.raises(ScoringError):
+        score_match_table(table)
 
 
 async def test_the_scorer_makes_no_model_call() -> None:

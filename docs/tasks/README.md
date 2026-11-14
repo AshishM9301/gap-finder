@@ -60,7 +60,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 | T-030c | The catalogue's missing common skills (Node.js and the rest) | [x] | s-20261113-1350 | T-030, T-030b | [T-030c](T-030c-the-catalogue-s-missing-common-skills.md) |
 | T-031 | Canonicalisation + the matcher (exact → alias → normalised, no model) | [x] | s-20261113-0956 | T-022, T-030 | [T-031](T-031-canonicalisation-and-the-matcher.md) |
 | T-032 | The score: the formula, the factors, the bands (code, never the model) | [x] | s-20261114-0952 | T-031 | [T-032](T-032-the-score-formula-and-bands.md) |
-| T-033 | The gaps + the required-vs-preferred certs + the `analyses` row + the wiring | [ ] | - | T-031, T-032 | [T-033](T-033-gaps-and-certifications.md) |
+| T-033 | The gaps + the required-vs-preferred certs + the `analyses` row + the wiring | [x] | s-20261114-1129 | T-031, T-032 | [T-033](T-033-gaps-and-certifications.md) |
 | T-034 | The learning plan: courses, order, prerequisites, hours, cost | [ ] | - | T-030, T-033 | [T-034](T-034-the-learning-plan.md) |
 | T-035 | The self-check gate: six checks + one repair pass + `low_confidence` | [ ] | - | T-026, T-033, T-034 | [T-035](T-035-the-self-check-gate.md) |
 
@@ -84,12 +84,12 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
   the manager. **Q3's briefs are written** (T-030 … T-035) and the quest is open; **Q4 is still
   planned** — the manager writes those files when the quest opens. **Do not start a planned task
   without a file.**
-- **The next task is T-033** (rework) — the gaps, the certifications, the `analyses` row and **the
-  wiring** are done and verified, but the manager's live run found a **false "strong match"**: with
-  an empty catalogue (which `alembic downgrade base` leaves behind) every requirement came out
-  unmapped, the denominator was empty, and the report said *strong, 90/100* for a job the system
-  never evaluated. The fix list is in its task file: the pipeline refuses an empty catalogue, and
-  the scorer refuses a vacuous coverage.
+- **The next task is T-034** — the learning plan: the courses, their order, the hours and the
+  cost. The report exists (T-033), so the plan has somewhere to land: `learning_plan` is still
+  `[]`.
+- **A report computed from nothing can no longer ship** (T-033): an empty catalogue fails the job,
+  and a JD the catalogue cannot resolve fails the job — both with a fixed sentence and **no**
+  report row. The manager verified all three states live.
 - **The catalogue must be re-seeded after a migration round trip** — the seed is a separate script
   from the migration, so `downgrade base` leaves it empty. The seed belongs to the deploy routine
   (T-045).
@@ -1382,6 +1382,54 @@ the image. **T-043's CI gate will have to run from a checkout** for it to be liv
    side states no title. A table, not a model call — the report has to be able to say *why*.
 
 **Accepted.** The score is code, it is the documented formula, and the factors explain it.
+
+### 2026-11-14 · manager s-20261114-1700 — T-033 verification, the rework (a report from nothing) — **accepted**
+
+T-033 came back at `review` after the manager's rework (worker `s-20261114-1129`). **Verdict:
+accepted** — with **two manager fixes** that went in alongside it.
+
+`pytest -q tests/scoring tests/analysis` → **39 passed, 1 skipped** · `pytest -q tests/queue` →
+**24 passed, three runs in a row with the live worker running** · the whole ai suite **219 passed,
+2 skipped** · the api suite **73 passed** · ruff clean, 114 files.
+
+**The three live states (the manager's own end-to-end through the api):**
+
+| the state | the result |
+|---|---|
+| the catalogue seeded (350 rows) | the job **done**, **1** `analyses` row, `/result` → **200** |
+| the catalogue **empty** | the job **failed** — *"The skill catalogue is empty; the analysis cannot run."* — **0** rows, `/result` → **409** |
+| a JD the catalogue cannot resolve | the job **failed** — *"This job's requirements could not be matched against the skill catalogue."* — **0** rows |
+
+**The false "strong match" cannot happen any more.** The empty catalogue fails the job; a JD whose
+every requirement is unmappable fails the job; both with a fixed sentence and **no** report row.
+A JD that names *no* requirements still scores (coverage 1.0 — the documented rule), and one with
+*some* resolvable requirements still scores.
+
+### Two manager fixes — the worker's own guard did not work
+
+The worker added a third change (the processor writes `done`/`failed` only while the row is still
+`running`) and reported it as fixing a flake. **The manager measured that it does not work**, and
+fixed it properly:
+
+1. **The guard read a stale row.** `db.get()` returns the session's identity-mapped instance and
+   the session is built with **`expire_on_commit=False`** — so the row in hand is the one loaded at
+   claim time, never the one in the table. The manager proved it with a probe: session A reads the
+   job, another session writes `failed`, and session A still reads `running`. The guard cannot see
+   the race it was written for.
+   **Manager fix:** the terminal write is now one conditional statement — `UPDATE jobs SET … WHERE
+   id = :id AND status = 'running'` — so the **database** decides. A test proves it: with the
+   stale-read guard the new test **fails** (`assert 'done' == 'queued'`); with the conditional
+   write it passes.
+2. **The unit test was racing the live stack.** The sweeper test called the sweeper, which
+   **enqueues** the job into the **live** arq queue — the running worker picked it up, ran the real
+   pipeline and overwrote the sweeper's error. **Measured: 3 of 5 runs failed with the worker up,
+   0 of 10 with it stopped.** The flake is pre-existing, but a test that fails half the time makes
+   the whole suite untrustworthy.
+   **Manager fix:** the sweeper's enqueue is injectable (`sweep_expired_leases(*, enqueue=…)`) and
+   the test injects a recorder that touches no live queue. The suite is now **green with the stack
+   up**.
+
+**Accepted.** T-033 is done: the gaps, the certifications, the report row and the wiring.
 
 ### 2026-11-14 · manager s-20261114-1400 — T-033 verification (the gaps, the certs and the wiring) — **rework**
 

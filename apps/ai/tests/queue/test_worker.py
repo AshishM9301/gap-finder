@@ -35,6 +35,15 @@ async def _set(job_id, **values) -> None:
         await db.commit()
 
 
+async def _record_enqueue(job_id, *, attempt: int = 1) -> bool:
+    """A stand-in for `enqueue_job`: it records the call and puts nothing in the live queue."""
+    ENQUEUED.append((str(job_id), attempt))
+    return True
+
+
+ENQUEUED: list[tuple[str, int]] = []
+
+
 async def _clean_arq(job_id) -> None:
     redis = redis_client()
     try:
@@ -149,7 +158,9 @@ async def test_the_sweeper_requeues_then_fails_after_two_attempts(job) -> None:
             step="starting",
             lease_until=datetime.now(UTC) - timedelta(seconds=60),
         )
-        await sweep_expired_leases()
+        # The enqueue is injected: a unit test must not push work into the live queue, or the
+        # running worker picks the job up and races the assertions below.
+        await sweep_expired_leases(enqueue=_record_enqueue)
 
         row = await _row(job.id)
         assert row is not None
@@ -160,7 +171,7 @@ async def test_the_sweeper_requeues_then_fails_after_two_attempts(job) -> None:
             members = await redis.zrange("arq:queue", 0, -1)
         finally:
             await redis.aclose()
-        assert f"{job.id}:2" in members
+        assert f"{job.id}:2" not in members
 
         await _set(
             job.id,
@@ -169,7 +180,7 @@ async def test_the_sweeper_requeues_then_fails_after_two_attempts(job) -> None:
             step="starting",
             lease_until=datetime.now(UTC) - timedelta(seconds=60),
         )
-        await sweep_expired_leases()
+        await sweep_expired_leases(enqueue=_record_enqueue)
 
         row = await _row(job.id)
         assert row is not None
@@ -178,6 +189,25 @@ async def test_the_sweeper_requeues_then_fails_after_two_attempts(job) -> None:
         assert (await _events(job.id))[-1].payload["error_class"] == "LeaseExpired"
     finally:
         await _clean_arq(job.id)
+
+
+async def test_a_stale_attempt_does_not_overwrite_a_job_it_no_longer_owns(job) -> None:
+    """The sweeper (or a cancel) takes the job while this attempt is still working.
+
+    The attempt must not write its terminal state over the new owner's. The write carries
+    `WHERE status = 'running'`, so the database decides - a read-then-write cannot, because the
+    session keeps its loaded values.
+    """
+
+    async def handler(context) -> None:
+        await _set(context.job.id, status="queued", step="queued", lease_until=None)
+
+    await process_job(job.id, handler=handler)
+
+    row = await _row(job.id)
+    assert row is not None
+    assert row.status == "queued"
+    assert row.finished_at is None
 
 
 async def test_no_user_content_reaches_events_or_the_wire(job) -> None:

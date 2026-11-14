@@ -2,7 +2,12 @@
 
 from app.scoring.config import SCORING, ScoringConfig
 from app.scoring.models import Band, CertificationCheck, ScoreFactors, ScoreResult
-from app.scoring.scorer import band_for, recompute_score, score_match_table
+from app.scoring.scorer import (
+    ScoringError,
+    band_for,
+    recompute_score,
+    score_match_table,
+)
 
 __all__ = [
     "SCORING",
@@ -11,6 +16,7 @@ __all__ = [
     "ScoreFactors",
     "ScoreResult",
     "ScoringConfig",
+    "ScoringError",
     "band_for",
     "recompute_score",
     "score_match_table",

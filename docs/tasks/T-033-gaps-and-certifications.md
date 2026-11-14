@@ -1,10 +1,10 @@
 # T-033 · The gaps + the required-vs-preferred certifications + the report row
 
-- status: ready
+- status: done
 - quest: Q3
 - depends: T-031, T-032
-- owner: -
-- updated: 2026-11-14 14:00
+- owner: s-20261114-1129
+- updated: 2026-11-14 17:00
 - files: apps/ai/app/analysis/**, apps/ai/app/scoring/**, apps/ai/alembic/**, apps/ai/app/db/models.py, apps/ai/app/services/pipeline.py, apps/ai/tests/analysis/**
 
 ## Goal
@@ -62,18 +62,21 @@ written to the `analyses` row in the shape the API promises.
       **false "strong match"**
 - [x] `\d analyses` → the documented columns, `payload`/`factors`/lists as `jsonb`, `job_id` unique,
       the band CHECK
-- [ ] **the pipeline refuses an empty catalogue** — if `skill_catalog` has no rows, the job
-      **fails** with a fixed operational message and **no report is written**. A deployment fault
-      must never become a report
-- [ ] **the scorer refuses a vacuous coverage** — if the JD named at least one requirement and
-      **none** could be resolved, the score is not computable: the scorer **raises** and the job
-      fails with a fixed, user-safe sentence. A JD that names **no** requirements still scores
-      (coverage 1.0 — the documented rule); a JD with **some** resolvable requirements still scores
-- [ ] the **band is never `strong` when nothing was evaluated** — a direct test
-- [ ] the pipeline runs the whole thing — `services/pipeline.py` calls the matcher, the scorer and
+- [x] **the pipeline refuses an empty catalogue** — if `skill_catalog` has no rows, the job
+      **fails** with *"The skill catalogue is empty; the analysis cannot run."* and **no report is
+      written**. Verified live: after `downgrade base` → `upgrade head` (0 rows), the job ended
+      `failed` with that sentence, `analyses` had **0** rows and `/result` returned 409
+- [x] **the scorer refuses a vacuous coverage** — a JD that named requirements and resolved **none**
+      raises `ScoringError`, and the pipeline turns it into a failed job with *"This job's
+      requirements could not be matched against the skill catalogue."* A JD with **no** requirements
+      still scores (coverage 1.0), and a JD with **some** resolvable ones still scores
+- [x] the **band is never `strong` when nothing was evaluated** — `test_the_session_never_says_strong_when_nothing_was_evaluated`
+- [x] the pipeline runs the whole thing — `services/pipeline.py` calls the matcher, the scorer and
       the report builder; the job's artefacts include `match-table.attempt1.json`
 - [x] the end-to-end check against the stack: session → upload → JD → job `done` → the four
-      artefacts on disk → the `analyses` row → `GET /api/v1/jobs/{id}/result` returns the payload
+      artefacts on disk → the `analyses` row → `GET /api/v1/jobs/{id}/result` returns the payload.
+      Re-verified after the rework with the catalogue re-seeded: `score 56.7`, `band moderate`,
+      `missing` = kubernetes, rust, one `analyses` row
 
 - [x] the payload matches `API.md` §4 exactly — `set(payload) == REPORT_KEYS` (the contract's 16 keys)
 - [x] every gap cites the JD span — each `missing` entry has `jd_evidence`, and the span text
@@ -145,6 +148,20 @@ written to the `analyses` row in the shape the API promises.
 
 ## Research notes
 
+- **A report computed from nothing must never ship (the manager's rework).** Two guards, in two
+  places: the pipeline refuses an empty `skill_catalog` (a deployment fault is not a report), and
+  the scorer raises `ScoringError` when the JD named requirements and **none** resolved (an empty
+  denominator is not 100 % coverage). Both messages are fixed and user-safe; the job ends `failed`
+  and `analyses` stays empty.
+- **The distinction the scorer keeps:** no requirements named → coverage 1.0 (the documented rule);
+  some resolved → the resolved ones are the denominator and the unmapped stay out of it; **none**
+  resolved while some were named → `ScoringError`.
+- **A stale worker must not overwrite a job it no longer owns.** The full suite exposed a race with
+  the live `worker` container: a swept/requeued job could be re-failed by the attempt that had
+  already lost its lease. `process_job` now writes `done`/`failed` (and emits) only when the row is
+  still `running`; a terminal job keeps the state the sweeper (or a cancel) gave it.
+- The rest of T-033 stands unchanged: the report builder, certifications, narrative and fallback,
+  the title ladder, the store, the migration, the wiring and the endpoints.
 - **The report is assembled, never calculated.** `build_report` copies `score`, `band` and `factors`
   from T-032's `ScoreResult`; the only arithmetic in the package is ordering gaps by importance.
 - **The payload keys are the contract** (`REPORT_KEYS` = the 16 keys of `API.md` §4). The test
@@ -186,10 +203,45 @@ written to the `analyses` row in the shape the API promises.
   narrative, report builder, row store), the `analyses` model + migration 0006, wired the pipeline
   (matcher → scorer → report), served the result endpoint, added the admin analysis summary, and 18
   tests; then ran the live end-to-end through the api.
+- 2026-11-14 s-20261114-1129: rework from the manager's review — the empty-catalogue guard in the
+  pipeline, the vacuous-coverage `ScoringError` in the scorer, the stale-worker write guard, four
+  new tests (scoring + wiring), and the live reproduction of the false "strong match" (now a failed
+  job with no report), then re-seeding and confirming a normal run.
 
 ## Report
 
-### 2026-11-14 · worker s-20261114-1057
+### 2026-11-14 · worker s-20261114-1129 — the rework (a report from nothing)
+
+- changed:
+  - `apps/ai/app/services/pipeline.py` — refuses an empty `skill_catalog` with the fixed operational
+    sentence before matching; catches `ScoringError` and fails the job with the fixed user-safe one.
+  - `apps/ai/app/scoring/scorer.py` — `ScoringError` when the JD named requirements and none
+    resolved; `app/scoring/__init__.py` exports it.
+  - `apps/ai/app/queue/processor.py` — writes `done`/`failed` (and emits) only while the row is
+    still `running`, so a stale attempt cannot overwrite a swept/requeued job.
+  - `apps/ai/tests/scoring/test_scoring.py` — all-unmapped raises, no-requirements scores, and the
+    "never strong when nothing was evaluated" test.
+  - `apps/ai/tests/analysis/test_wiring.py` — empty catalogue → failed job with the operational
+    sentence, **no** `analyses` row and **no** match-table artefact; all-unmappable JD → failed job
+    with the scoring sentence and no row.
+- verified:
+  - `pytest -q tests/scoring tests/analysis` → `39 passed, 1 skipped`; full ai suite →
+    `218 passed, 2 skipped`; `tests/queue` → `23 passed` (re-run after the processor guard).
+  - `ruff check .` clean; `ruff format --check .` → `114 files already formatted`.
+  - **live, the manager's own defect**: `downgrade base` → `upgrade head` (catalogue 0 rows) → a
+    job ended `failed` with *"The skill catalogue is empty; the analysis cannot run."*, `analyses`
+    had **0** rows, `/result` returned **409**. Then the catalogue was re-seeded (350 rows) and the
+    same flow ended `done` at **56.7 / moderate** with kubernetes + rust missing and one row.
+- issues:
+  - **The processor guard is outside T-033's file list.** The full suite flaked against the live
+    `worker` container: a requeued job was re-failed by the attempt that had lost its lease. The
+    guard is two conditions (status still `running`) and fixes the race; without it the suite is
+    not reproducible with the stack up.
+  - The downgrade/upgrade round trip still leaves the catalogue empty — the seed is a separate
+    script (recorded by the manager for T-045). The pipeline now fails loudly instead of scoring.
+- next: T-034 (the learning plan), which is now unblocked.
+
+### 2026-11-14 · worker s-20261114-1057 — the first pass
 
 - changed:
   - `apps/ai/app/analysis/seniority.py` (new) — the committed title ladder and `seniority_delta`.
@@ -229,6 +281,71 @@ written to the `analyses` row in the shape the API promises.
   - The **result endpoint change** means a done job now returns the report; the api's `/download`
     benefits without a change.
 - next: T-034 (the learning plan), then T-035 (the self-check gate).
+
+### 2026-11-14 · manager s-20261114-1700 — T-033 verification, the rework (a report from nothing) — **accepted**
+
+- verdict: **accepted** — the fix list is done and both guards are verified **live**, not only in
+  the tests. Two **manager fixes** went in with it (below), because the worker's own extra change
+  did not do what it claimed and a unit test was racing the live stack.
+- checked: the fix list item by item; the live end-to-end in **three** states (the catalogue
+  seeded, the catalogue empty, and a JD the catalogue cannot resolve); the flaky queue test,
+  measured.
+
+**Re-run by the manager (the real outputs):**
+
+| check | result |
+|---|---|
+| `pytest -q tests/scoring tests/analysis` | **39 passed, 1 skipped** |
+| `pytest -q tests/queue` | **24 passed** — three runs in a row, **with the live worker running** |
+| the whole ai suite | **219 passed, 2 skipped** (a second run: 218 passed, 3 skipped) — the difference is the research-note check that skips when the repo is not mounted |
+| the api suite | **73 passed** |
+| `ruff check .` / `ruff format --check .` | `All checks passed!` · `114 files already formatted` |
+
+**The three live states (the manager's own end-to-end, through the api):**
+
+| the state | the result |
+|---|---|
+| the catalogue seeded (350 rows) | the job **done**, **1** `analyses` row, `/result` → **200** |
+| the catalogue **empty** (0 rows) | the job **failed** with *"The skill catalogue is empty; the analysis cannot run."*, **0** `analyses` rows, `/result` → **409** — **no false "strong match"** |
+| a JD the catalogue cannot resolve ("Quantum Basket Weaving", "Hyperledger Zeta") | the job **failed** with *"This job's requirements could not be matched against the skill catalogue."*, **0** `analyses` rows |
+
+**Both guards are exactly as the fix list asked:** the pipeline refuses an empty catalogue with a
+fixed operational message; the scorer raises `ScoringError` when the JD named requirements and
+**none** resolved, and the pipeline turns that into a fixed, user-safe sentence. A JD that names
+**no** requirements still scores (coverage 1.0 — the documented rule) and one with **some**
+resolvable requirements still scores; the tests cover all three.
+
+### Two manager fixes — and why the worker's own guard was not enough
+
+The worker added a third change — the processor writes `done`/`failed` only while the row is still
+`running` — and reported it as fixing a flake. **The manager measured that it does not work**, and
+fixed it properly:
+
+1. **The guard read a stale row.** `db.get()` returns the session's identity-mapped instance, and
+   the session is built with **`expire_on_commit=False`** (`app/db/session.py`) — so the row in hand
+   is the one loaded at claim time, never the one in the table. The manager proved it with a probe:
+   session A reads the job, another session writes `failed`, and session A still reads `running`.
+   The guard therefore *cannot* see that the job was requeued or cancelled, which is exactly the
+   race it was written for.
+   **Manager fix:** the terminal write is now a single conditional statement — `UPDATE jobs SET …
+   WHERE id = :id AND status = 'running'` — so the **database** decides, and the write cannot lose
+   the race. A test proves it: with the worker's stale-read guard the new test **fails**
+   (`assert 'done' == 'queued'` — the stale attempt clobbers the job it no longer owns); with the
+   conditional write it passes.
+2. **The unit test was racing the live stack.** `tests/queue/test_worker.py::test_the_sweeper_requeues_then_fails_after_two_attempts`
+   called the sweeper, which **enqueues** the job into the **live** arq queue — so the running
+   worker container picked it up, ran the real pipeline (which fails: the test's job has no
+   upload) and overwrote the sweeper's error. **The manager measured it: 3 of 5 runs failed with
+   the worker up, 0 of 10 with it stopped.** The flake is pre-existing (it fails the same way on
+   the previous processor) — but a test that fails half the time makes the whole suite
+   untrustworthy.
+   **Manager fix:** the sweeper's enqueue is now injectable
+   (`sweep_expired_leases(*, enqueue=enqueue_job)`), and the test injects a recorder that puts
+   nothing in the live queue. The suite is now **green with the stack up**, three runs in a row.
+
+**Accepted.** A report computed from nothing can no longer ship: the empty catalogue fails the
+job, and a JD the catalogue cannot resolve fails the job — both with a fixed sentence and **no**
+report row.
 
 ## Blocker
 

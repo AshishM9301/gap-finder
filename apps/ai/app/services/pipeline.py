@@ -49,7 +49,7 @@ from app.parsers import (
     parse_document,
 )
 from app.queue.models import Job
-from app.scoring import score_match_table
+from app.scoring import ScoringError, score_match_table
 from app.services.artifacts import ArtifactWriter
 
 TEXT_MIME = "text/plain"
@@ -232,6 +232,10 @@ async def run_analysis_pipeline(
         }
         for row in await context.db.scalars(select(SkillCatalog).order_by(SkillCatalog.skill))
     ]
+    if not catalogue_rows:
+        # A deployment fault (an unseeded catalogue) must never become a report.
+        raise PipelineError("The skill catalogue is empty; the analysis cannot run.")
+
     match_table = build_match_table(
         profile=profile,
         requirements=requirements,
@@ -261,16 +265,20 @@ async def run_analysis_pipeline(
 
     cv_text = pages_from_documents(parsed.documents)[1]
     jd_text = pages_from_documents(jd_documents)[1]
-    scored = score_match_table(
-        match_table,
-        years_required=requirements.min_years.value if requirements.min_years else None,
-        years_evidence=profile.years.value,
-        seniority_delta=seniority_delta(jd_text, profile),
-        required_certifications=[
-            cert.name for cert in requirements.certifications if cert.required
-        ],
-        held_certifications=[cert.name for cert in profile.certifications],
-    )
+    try:
+        scored = score_match_table(
+            match_table,
+            years_required=requirements.min_years.value if requirements.min_years else None,
+            years_evidence=profile.years.value,
+            seniority_delta=seniority_delta(jd_text, profile),
+            required_certifications=[
+                cert.name for cert in requirements.certifications if cert.required
+            ],
+            held_certifications=[cert.name for cert in profile.certifications],
+        )
+    except ScoringError as error:
+        # A JD whose requirements all failed to resolve is not a 100 % match.
+        raise PipelineError(str(error)) from None
 
     worker_model = getattr(model_for("worker"), "model_name", "")
     manager_model = getattr(model_for("manager"), "model_name", "")

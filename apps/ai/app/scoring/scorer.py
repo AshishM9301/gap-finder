@@ -15,6 +15,11 @@ Coverage counts **resolvable** requirements only: an `unmapped` requirement is a
 catalogue, not a gap for the candidate, so it is not in the denominator (T-031's fourth bucket). A
 JD that lists the same required skill twice keeps two rows, so the denominator counts the JD's own
 repetition.
+
+**But a JD whose requirements are all unresolvable is not a 100 % match.** If the JD named at least
+one requirement and none of them could be resolved, the score is not computable — the 1.0 would be
+an artefact of an empty denominator. `score_match_table` raises `ScoringError` in that case; a JD
+that names no requirements at all still scores (the documented rule).
 """
 
 import re
@@ -25,6 +30,10 @@ from app.scoring.config import SCORING, ScoringConfig
 from app.scoring.models import Band, CertificationCheck, ScoreFactors, ScoreResult
 
 _CERT_NOISE = re.compile(r"[^a-z0-9]+")
+
+
+class ScoringError(RuntimeError):
+    """The score cannot be computed from this table. The message is fixed and user-safe."""
 
 
 def _clamp(value: float, low: float, high: float) -> float:
@@ -70,6 +79,19 @@ def score_match_table(
     """Compute the score from the match table and the experience/certificate inputs."""
     if seniority_delta not in (-1, 0, 1):
         raise ValueError("seniority_delta must be -1, 0 or +1")
+
+    named = (
+        len(table.matched)
+        + len(table.missing)
+        + len([row for row in table.unmapped if row.side == "requirement"])
+    )
+    resolvable = len(table.matched) + len(table.missing)
+    if named > 0 and resolvable == 0:
+        # Every requirement was a catalogue question. Scoring this would say "100 % coverage",
+        # which is a lie about a job nothing was evaluated against.
+        raise ScoringError(
+            "This job's requirements could not be matched against the skill catalogue."
+        )
 
     required_rows = [row for row in table.matched + table.missing if row.required]
     nice_rows = [row for row in table.matched + table.missing if not row.required]

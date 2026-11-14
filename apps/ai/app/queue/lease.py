@@ -1,6 +1,7 @@
 """The lease sweeper: a crashed worker's job is requeued once, then failed for good."""
 
 import logging
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 
 from sqlalchemy import select
@@ -15,8 +16,16 @@ from app.queue.redis import redis_client
 logger = logging.getLogger(__name__)
 
 
-async def sweep_expired_leases(*, now: datetime | None = None) -> int:
-    """Requeue running jobs whose lease expired; fail them once attempts are exhausted."""
+async def sweep_expired_leases(
+    *,
+    now: datetime | None = None,
+    enqueue: Callable[..., Awaitable[bool]] = enqueue_job,
+) -> int:
+    """Requeue running jobs whose lease expired; fail them once attempts are exhausted.
+
+    `enqueue` is injectable so a unit test never pushes work into the live queue: the running
+    worker would pick the job up and race the test's own assertions.
+    """
     settings = get_settings()
     moment = now or datetime.now(UTC)
     handled = 0
@@ -58,7 +67,7 @@ async def sweep_expired_leases(*, now: datetime | None = None) -> int:
                     job.progress_pct = 0
                     job.lease_until = None
                     await db.commit()
-                    await enqueue_job(job.id, attempt=job.attempt + 1)
+                    await enqueue(job.id, attempt=job.attempt + 1)
                     await emit_event(
                         db,
                         redis,

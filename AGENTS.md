@@ -398,16 +398,15 @@ gap-finder/
 - **Q0, Q1 and Q2 are complete** (Q2 closed 2026-11-12 with **T-029b**, the worker's **real
   handler**, and **T-029c**, the chains' **one repair pass** — a live analysis no longer dies on a
   single bad model turn, and the chains' strictness does not move on the retry).
-  **Next: T-033** (rework) — the gaps, the certifications, the `analyses` row and the wiring are
-  done, but the manager's live run found a **false "strong match"**: with an empty catalogue every
-  requirement came out unmapped, the denominator was empty, and the report said *strong, 90/100*
-  for a job the system never evaluated. **A report computed from nothing must never ship** — the
-  pipeline refuses an empty catalogue and the scorer refuses a vacuous coverage.
+  **Next: T-034** (the learning plan) — the report exists, so the plan has somewhere to land:
+  `learning_plan` is still `[]`. **A report computed from nothing can no longer ship** (T-033):
+  an empty catalogue fails the job, and a JD the catalogue cannot resolve fails the job — both
+  with a fixed sentence and **no** report row.
 - **Q3 · Matching & score is open** (`docs/quests/Q3-matching-and-score.md`) and its briefs are
   written: **T-030** (the skill catalogue — **done**) → **T-030b** (the course and certification
   coverage — **done**) → **T-030c** (the catalogue's missing common skills — **done**) → **T-031**
   (canonicalisation + the matcher — **done**) → **T-032** (the score — **done**) → **T-033** (the
-  gaps + the certs + the wiring — **rework**) → **T-034** (the learning plan) → **T-035** (the
+  gaps + the certs + the wiring — **done**) → **T-034** (the learning plan) → **T-035** (the
   self-check gate). **Q4 is still planned** — the manager writes those briefs when the quest opens.
   **Do not start a planned task without a file.**
 - **The stack is decided:** Next.js (T3-style) + FastAPI + SQLAlchemy 2 async + Alembic +

@@ -15,6 +15,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Self
 
 from redis.asyncio import Redis
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.chains.profile import ProfileExtractionError
@@ -112,6 +113,39 @@ class LeaseHeartbeat:
         self._task = None
 
 
+async def _finish_job(
+    db: AsyncSession,
+    job_id: uuid.UUID,
+    *,
+    status: str,
+    step: str,
+    progress_pct: int,
+    error: str | None = None,
+) -> bool:
+    """Write the terminal state only while the job is still ours.
+
+    The write carries `WHERE status = 'running'`, so the **database** decides: a job that was
+    requeued or cancelled while this attempt was still working is left alone. A read-then-write
+    cannot see it — the session keeps its loaded values (`expire_on_commit=False`), so the row in
+    hand is the one from the claim, not the one in the table.
+    """
+    result = await db.execute(
+        update(Job)
+        .where(Job.id == job_id, Job.status == "running")
+        .values(
+            status=status,
+            step=step,
+            progress_pct=progress_pct,
+            error=error,
+            finished_at=utcnow(),
+            lease_until=None,
+        )
+        .execution_options(synchronize_session=False)
+    )
+    await db.commit()
+    return bool(result.rowcount)
+
+
 async def process_job(job_id: uuid.UUID, *, handler: Handler | None = None) -> None:
     settings = get_settings()
     redis = redis_client()
@@ -138,20 +172,17 @@ async def process_job(job_id: uuid.UUID, *, handler: Handler | None = None) -> N
                     active_handler = handler or run_analysis_pipeline
                     await active_handler(context)
 
-                    job = await db.get(Job, job_id)
-                    if job is not None:
-                        job.status = "done"
-                        job.step = "done"
-                        job.progress_pct = 100
-                        job.finished_at = utcnow()
-                        job.lease_until = None
-                        await db.commit()
-                    await context.emit(
-                        step="done",
-                        status="ok",
-                        message="Analysis complete.",
-                        payload={"progress_pct": 100},
-                    )
+                    # A later attempt (or the sweeper) may own the job now: a stale run must not
+                    # overwrite a state it no longer owns.
+                    if await _finish_job(
+                        db, job_id, status="done", step="done", progress_pct=100
+                    ):
+                        await context.emit(
+                            step="done",
+                            status="ok",
+                            message="Analysis complete.",
+                            payload={"progress_pct": 100},
+                        )
                 except Exception as error:
                     await db.rollback()
                     safe_reason = (
@@ -163,19 +194,22 @@ async def process_job(job_id: uuid.UUID, *, handler: Handler | None = None) -> N
                         else "The analysis failed."
                     )
                     job = await db.get(Job, job_id)
-                    if job is not None:
-                        job.status = "failed"
-                        job.step = "failed"
-                        job.progress_pct = 100
-                        job.error = safe_reason
-                        job.finished_at = utcnow()
-                        job.lease_until = None
-                        await db.commit()
-                    await context.emit(
-                        step="failed",
+                    if await _finish_job(
+                        db,
+                        job_id,
                         status="failed",
-                        message="The analysis failed.",
-                        payload={"error_class": type(error).__name__, "reason": safe_reason},
-                    )
+                        step="failed",
+                        progress_pct=100,
+                        error=safe_reason,
+                    ):
+                        await context.emit(
+                            step="failed",
+                            status="failed",
+                            message="The analysis failed.",
+                            payload={
+                                "error_class": type(error).__name__,
+                                "reason": safe_reason,
+                            },
+                        )
     finally:
         await redis.aclose()
