@@ -13,7 +13,7 @@
 | T-030c | The catalogue's missing common skills (Node.js and the rest) | done | T-030, T-030b |
 | T-031 | Canonicalisation + the matcher (exact → alias → normalised, no model) | done | T-022, T-030 |
 | T-032 | The score: the formula, the factors, the bands (code, never the model) | done | T-031 |
-| T-033 | The gaps + the required-vs-preferred certifications + the `analyses` row | ready | T-031, T-032 |
+| T-033 | The gaps + the required-vs-preferred certifications + the `analyses` row + the wiring | ready | T-031, T-032 |
 | T-034 | The learning plan: courses, order, prerequisites, hours, cost | ready | T-030, T-033 |
 | T-035 | The self-check gate: six checks + one repair pass + `low_confidence` | ready | T-026, T-033, T-034 |
 

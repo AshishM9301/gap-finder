@@ -60,7 +60,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 | T-030c | The catalogue's missing common skills (Node.js and the rest) | [x] | s-20261113-1350 | T-030, T-030b | [T-030c](T-030c-the-catalogue-s-missing-common-skills.md) |
 | T-031 | Canonicalisation + the matcher (exact → alias → normalised, no model) | [x] | s-20261113-0956 | T-022, T-030 | [T-031](T-031-canonicalisation-and-the-matcher.md) |
 | T-032 | The score: the formula, the factors, the bands (code, never the model) | [x] | s-20261114-0952 | T-031 | [T-032](T-032-the-score-formula-and-bands.md) |
-| T-033 | The gaps + the required-vs-preferred certs + the `analyses` row | [ ] | - | T-031, T-032 | [T-033](T-033-gaps-and-certifications.md) |
+| T-033 | The gaps + the required-vs-preferred certs + the `analyses` row + the wiring | [ ] | - | T-031, T-032 | [T-033](T-033-gaps-and-certifications.md) |
 | T-034 | The learning plan: courses, order, prerequisites, hours, cost | [ ] | - | T-030, T-033 | [T-034](T-034-the-learning-plan.md) |
 | T-035 | The self-check gate: six checks + one repair pass + `low_confidence` | [ ] | - | T-026, T-033, T-034 | [T-035](T-035-the-self-check-gate.md) |
 
@@ -84,11 +84,15 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
   the manager. **Q3's briefs are written** (T-030 … T-035) and the quest is open; **Q4 is still
   planned** — the manager writes those files when the quest opens. **Do not start a planned task
   without a file.**
-- **The next task is T-033** — the gaps, the certifications, **and the wiring**: `services/pipeline.py`
-  calls the matcher (T-031), then the scorer (T-032), then the report builder, and the job writes
-  the `analyses` row. Until that lands, nothing produces a match table, a score or a report end to
-  end. T-033 also derives the scorer's inputs (the title ladder for `seniority_delta`) and orders
-  the gaps by the catalogue's `importance`.
+- **The next task is T-033** (rework) — the gaps, the certifications, the `analyses` row and **the
+  wiring** are done and verified, but the manager's live run found a **false "strong match"**: with
+  an empty catalogue (which `alembic downgrade base` leaves behind) every requirement came out
+  unmapped, the denominator was empty, and the report said *strong, 90/100* for a job the system
+  never evaluated. The fix list is in its task file: the pipeline refuses an empty catalogue, and
+  the scorer refuses a vacuous coverage.
+- **The catalogue must be re-seeded after a migration round trip** — the seed is a separate script
+  from the migration, so `downgrade base` leaves it empty. The seed belongs to the deploy routine
+  (T-045).
 - **The score is settled**: `PLAN.md` §5 in code, the weights in one versioned config
   (`score-v1`), and the manager recomputed ten cases out of the **document's own formula** — the
   scorer agrees on every one.
@@ -1378,6 +1382,78 @@ the image. **T-043's CI gate will have to run from a checkout** for it to be liv
    side states no title. A table, not a model call — the report has to be able to say *why*.
 
 **Accepted.** The score is code, it is the documented formula, and the factors explain it.
+
+### 2026-11-14 · manager s-20261114-1400 — T-033 verification (the gaps, the certs and the wiring) — **rework**
+
+T-033 came back at `review` (worker `s-20261114-1057`). **Verdict: rework** — the implementation is
+good and nearly everything passes, but the manager's own live run found a **false "strong match"**
+the brief never asked about.
+
+`pytest -q tests/analysis` → **18 passed** · ruff clean, 114 files · the whole ai suite **212
+passed, 3 skipped** · the api suite **73 passed** · the migration at **0006 (head)**, `downgrade
+base` → `upgrade head` both ways, and `\d analyses` is exactly `DATA_MODEL.md` §2's columns plus
+the band CHECK and a UNIQUE on `job_id`.
+
+**The manager's own live end-to-end:** session → upload → JD → job **done** in 13 gap-free events
+(`parsed-text` → `extract_profile` → `extract_requirements` → **`match`** → **`score`** → `report` →
+`done`) → **four artefacts** including the **match table** → one `analyses` row → the api's
+`/result` returns the **16-key payload** and the row's payload is **identical** to it → the
+api's `/download` returns **200 text/markdown** → the admin view shows the analysis **summary**
+only (id, score, band, created_at — not the payload) → **3** model calls (profile, requirements,
+**narrative**) → the **leak sweep: 0 hits** for the CV's and the JD's text in any row (the evidence
+lives in `payload` only). The score: **62.5, moderate**, with the gaps ordered by importance
+(kubernetes 0.9, rust 0.75), each carrying the JD's span, and the narrative consistent with the
+numbers.
+
+### The defect: a report computed from nothing says "strong"
+
+**What the manager did:** the brief's own `## Done when` says *"downgrade base → upgrade head"*. The
+manager ran it. **`downgrade base` drops the `skill_catalog` table and the seed is a separate
+script**, so the catalogue came back **empty** (350 rows → 0).
+
+The end-to-end against that empty catalogue produced a job that finished `done` with:
+
+```
+score 90.0   band "strong"   matched: []   missing: []   excess: []
+fit_summary: "This is a strong match … Python, PostgreSQL, Kubernetes, and Rust are listed as
+              unmapped requirements, so their relevance remains a question rather than a confirmed gap."
+```
+
+Every requirement was unmapped, the denominator was empty, the coverage was 1.0 by the documented
+rule, the gate was 1.0 (no required certs to miss) and the experience fit was 1.0 — so **90 points
+and "strong"** for a job the system evaluated **not at all**. **A user would believe that.** It is
+the worst failure this product can have.
+
+**Nothing is wrong with the worker's code** — with the catalogue seeded, the manager's very next
+run produced 62.5 / moderate with the right gaps, evidence and order. The defect is that **the
+pipeline has no defence against a catalogue it cannot use**.
+
+### The fix list (in the task file)
+
+1. **The pipeline refuses an empty catalogue** — the job fails with a fixed operational message and
+   **no report is written**. A deployment fault must never become a report.
+2. **The scorer refuses a vacuous coverage** — if the JD named at least one requirement and
+   **none** could be resolved, the score is not computable: the scorer **raises** and the job fails
+   with a fixed, user-safe sentence. A JD that names **no** requirements still scores (coverage 1.0
+   — the documented rule); a JD with **some** resolvable requirements still scores.
+3. **The band is never `strong` when nothing was evaluated** — a direct test.
+4. Everything else stands — the report builder, the certifications, the narrative and its fallback,
+   the title ladder, the store, the migration, the wiring and the endpoints are accepted as they are.
+
+### The brief's own line that was wrong (the manager's error, corrected)
+
+The brief said *"`certs_required` and `certs_missing` are **disjoint**"*. The contract's own example
+(`docs/API.md` §4) puts a `held: false` entry **inside** `certs_required`, so the lists cannot be
+disjoint by name. The worker followed the contract and enforced the meaningful invariant instead —
+every named cert is in `certs_required`, `certs_missing` is exactly the not-held subset, and no
+entry is both held and missing. **Accepted — the brief was wrong, the contract wins.**
+
+### A trap in the brief itself, now recorded
+
+*"downgrade base → upgrade head"* **destroys the seeded catalogue**, and nothing re-seeds it. A
+worker following the brief lands on an empty catalogue — and, before the guards above, on a false
+"strong match". The manager corrected the line to say so; the **seed belongs to the deploy routine**
+(T-045).
 
 ## Error log
 

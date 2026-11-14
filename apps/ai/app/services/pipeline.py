@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from langchain_core.documents import Document
+from sqlalchemy import select
 
 from app.agents.manager import apply_decision, verify_task
 from app.agents.schemas import (
@@ -24,12 +25,23 @@ from app.agents.schemas import (
     SelfCheck,
     TaskReport,
 )
+from app.analysis import (
+    build_report,
+    catalogue_certs,
+    certification_report,
+    seniority_delta,
+    write_analysis,
+    write_narrative,
+)
+from app.catalog.models import SkillCatalog
 from app.chains.profile import extract_profile
 from app.chains.requirements import extract_requirements
+from app.chains.support import pages_from_documents
 from app.core.config import get_settings
 from app.db.models import Task
 from app.db.models import TaskReport as TaskReportRow
 from app.llm.registry import model_for
+from app.matching import Canonicaliser, build_match_table
 from app.parsers import (
     DOCX_MIME,
     PDF_MIME,
@@ -37,6 +49,7 @@ from app.parsers import (
     parse_document,
 )
 from app.queue.models import Job
+from app.scoring import score_match_table
 from app.services.artifacts import ArtifactWriter
 
 TEXT_MIME = "text/plain"
@@ -97,6 +110,7 @@ async def run_analysis_pipeline(
     data_dir: str | Path | None = None,
     profile_model=None,
     requirements_model=None,
+    narrative_model=None,
 ) -> None:
     settings = get_settings()
     root = Path(data_dir or settings.data_dir)
@@ -203,6 +217,99 @@ async def run_analysis_pipeline(
         payload={"skills": len(requirements.skills)},
     )
 
+    # --- match (T-031) -----------------------------------------------------------------
+    await context.emit(step="match", status="started", message="Matching the skills.", payload={})
+    await _progress(context, step="match", percent=75)
+
+    catalogue_rows = [
+        {
+            "skill": row.skill,
+            "display_name": row.display_name,
+            "aliases": list(row.aliases or []),
+            "importance": float(row.importance),
+            "certs": list(row.certs or []),
+            "courses": list(row.courses or []),
+        }
+        for row in await context.db.scalars(select(SkillCatalog).order_by(SkillCatalog.skill))
+    ]
+    match_table = build_match_table(
+        profile=profile,
+        requirements=requirements,
+        canonicaliser=Canonicaliser(catalogue_rows),
+    )
+    match_artifact = writer.write(
+        job.id,
+        kind="match-table",
+        name="match-table",
+        attempt=attempt,
+        payload=match_table.model_dump(mode="json"),
+    )
+    await context.emit(
+        step="match",
+        status="ok",
+        message="Skills matched.",
+        payload={
+            "matched": len(match_table.matched),
+            "missing": len(match_table.missing),
+            "unmapped": sum(1 for row in match_table.unmapped if row.side == "requirement"),
+        },
+    )
+
+    # --- score (T-032) -----------------------------------------------------------------
+    await context.emit(step="score", status="started", message="Scoring the match.", payload={})
+    await _progress(context, step="score", percent=85)
+
+    cv_text = pages_from_documents(parsed.documents)[1]
+    jd_text = pages_from_documents(jd_documents)[1]
+    scored = score_match_table(
+        match_table,
+        years_required=requirements.min_years.value if requirements.min_years else None,
+        years_evidence=profile.years.value,
+        seniority_delta=seniority_delta(jd_text, profile),
+        required_certifications=[
+            cert.name for cert in requirements.certifications if cert.required
+        ],
+        held_certifications=[cert.name for cert in profile.certifications],
+    )
+
+    worker_model = getattr(model_for("worker"), "model_name", "")
+    manager_model = getattr(model_for("manager"), "model_name", "")
+    certifications = certification_report(
+        requirements=requirements,
+        profile=profile,
+        catalogue=catalogue_certs(catalogue_rows),
+        jd_text=jd_text,
+    )
+    narrative = await write_narrative(
+        context.db,
+        job_id=job.id,
+        score=scored.score,
+        band=scored.band,
+        factors=scored.factors.model_dump(),
+        gaps=[row.display_name for row in match_table.missing if row.required],
+        unmapped=[row.text for row in match_table.unmapped if row.side == "requirement"],
+        certifications=certifications.entries,
+        model=narrative_model,
+    )
+    payload = build_report(
+        job_id=job.id,
+        table=match_table,
+        score=scored,
+        certification=certifications,
+        narrative=narrative,
+        catalogue_rows=catalogue_rows,
+        cv_text=cv_text,
+        jd_text=jd_text,
+        models={"manager": str(manager_model), "worker": str(worker_model)},
+    )
+    await write_analysis(context.db, job_id=job.id, payload=payload)
+    await context.emit(
+        step="score",
+        status="ok",
+        message="Score computed.",
+        payload={"score": scored.score, "band": scored.band},
+    )
+
     claims = [
         Claim(
             text=skill.name,
@@ -212,15 +319,22 @@ async def run_analysis_pipeline(
     ]
     artifacts = [
         ReportArtifact(kind=item.kind, path=item.path, sha256=item.sha256)
-        for item in (parsed_artifact, profile_artifact, requirements_artifact)
+        for item in (
+            parsed_artifact,
+            profile_artifact,
+            requirements_artifact,
+            match_artifact,
+        )
     ]
     report = TaskReport(
         status="done",
-        summary="Profile and requirements extracted.",
+        summary="Profile, requirements, match and score produced.",
         findings=[
             f"pages: {parsed.quality.page_count}",
             f"profile skills: {len(profile.skills)}",
             f"required skills: {sum(1 for skill in requirements.skills if skill.required)}",
+            f"score: {scored.score} ({scored.band})",
+            f"gaps: {len(match_table.missing)}",
         ],
         claims=claims,
         artifacts=artifacts,
@@ -243,6 +357,7 @@ async def run_analysis_pipeline(
             output=BriefOutput(path="extracted-profile.json", schema_path="profile"),
             acceptance=[
                 "The parsed text, profile and requirements artefacts exist and hash-verify.",
+                "The match table exists and the report row is written.",
                 "Every claim has evidence.",
             ],
             allowed_tools=[],
@@ -250,6 +365,7 @@ async def run_analysis_pipeline(
         ).model_dump(by_alias=True),
         acceptance=[
             "The parsed text, profile and requirements artefacts exist and hash-verify.",
+            "The match table exists and the report row is written.",
             "Every claim has evidence.",
         ],
         allowed_tools=[],
@@ -271,8 +387,6 @@ async def run_analysis_pipeline(
         )
     )
 
-    worker_model = getattr(model_for("worker"), "model_name", "")
-    manager_model = getattr(model_for("manager"), "model_name", "")
     job.model_worker = str(worker_model)
     job.model_manager = str(manager_model)
     job.prompt_versions = {
@@ -281,7 +395,7 @@ async def run_analysis_pipeline(
         **requirements.prompt_versions,
     }
     job.step = "report"
-    job.progress_pct = 90
+    job.progress_pct = 95
     await context.db.commit()
     await context.db.refresh(task)
 
@@ -292,5 +406,5 @@ async def run_analysis_pipeline(
         step="report",
         status="ok",
         message="Report ready.",
-        payload={"artifacts": len(artifacts)},
+        payload={"score": scored.score, "band": scored.band, "artifacts": len(artifacts)},
     )

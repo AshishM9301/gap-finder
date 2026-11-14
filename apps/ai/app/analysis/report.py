@@ -1,0 +1,150 @@
+"""Build the report payload in exactly the shape `docs/API.md` §4 fixes.
+
+Everything numeric is copied from T-032's `ScoreResult` — the builder never recomputes a score,
+a band or a factor. Every row carries the evidence the chains resolved, as the literal text of the
+span, because a gap without evidence fails the gate (T-035).
+"""
+
+from datetime import UTC, datetime
+from typing import Any
+
+from app.analysis.certs import CertificationReport
+from app.analysis.narrative import Narrative
+from app.matching.models import MatchTable
+from app.matching.models import RequirementRow as MatchRow
+from app.scoring.models import ScoreResult
+
+#: `docs/API.md` §4, the contract. The test asserts the payload has exactly these keys.
+REPORT_KEYS = {
+    "job_id",
+    "score",
+    "band",
+    "factors",
+    "matched",
+    "missing",
+    "excess",
+    "certs_required",
+    "certs_missing",
+    "learning_plan",
+    "tips",
+    "fit_summary",
+    "low_confidence",
+    "failed_checks",
+    "models",
+    "created_at",
+}
+
+
+def span_text(full_text: str, evidence: Any) -> str:
+    """The literal text behind an evidence span (clamped, so a bad offset cannot crash)."""
+    start = max(0, min(len(full_text), int(evidence.char_start)))
+    end = max(start, min(len(full_text), int(evidence.char_end)))
+    return full_text[start:end]
+
+
+def _courses_for(skill: str, courses: dict[str, list[dict[str, Any]]]) -> list[dict[str, Any]]:
+    return [
+        {
+            "name": course["name"],
+            "provider": course["provider"],
+            "url": course["url"],
+            "hours": course["hours"],
+            "price_usd": course["price_usd"],
+            "free": course["free"],
+        }
+        for course in courses.get(skill, [])
+    ]
+
+
+def _certs_for(skill: str, certs: dict[str, list[dict[str, Any]]]) -> list[dict[str, Any]]:
+    return [
+        {
+            "name": cert["name"],
+            "issuer": cert["issuer"],
+            "required": False,
+            "url": cert["url"],
+        }
+        for cert in certs.get(skill, [])
+    ]
+
+
+def _matched_entry(row: MatchRow, cv_text: str, jd_text: str) -> dict[str, Any]:
+    return {
+        "skill": row.canonical,
+        "jd_evidence": span_text(jd_text, row.jd_evidence),
+        "doc_evidence": (
+            span_text(cv_text, row.profile_evidence) if row.profile_evidence else None
+        ),
+    }
+
+
+def _missing_entry(
+    row: MatchRow,
+    *,
+    jd_text: str,
+    importance: dict[str, float],
+    courses: dict[str, list[dict[str, Any]]],
+    certs: dict[str, list[dict[str, Any]]],
+) -> dict[str, Any]:
+    return {
+        "skill": row.canonical,
+        "importance": importance.get(row.canonical, 0.5),
+        "required": row.required,
+        "jd_evidence": span_text(jd_text, row.jd_evidence),
+        "doc_evidence": None,
+        "courses": _courses_for(row.canonical, courses),
+        "certs": _certs_for(row.canonical, certs),
+    }
+
+
+def build_report(
+    *,
+    job_id: Any,
+    table: MatchTable,
+    score: ScoreResult,
+    certification: CertificationReport,
+    narrative: Narrative,
+    catalogue_rows: list[dict[str, Any]],
+    cv_text: str,
+    jd_text: str,
+    models: dict[str, str],
+    created_at: datetime | None = None,
+) -> dict[str, Any]:
+    """The payload. `score`, `band` and `factors` come from the scorer untouched."""
+    importance = {row["skill"]: float(row["importance"]) for row in catalogue_rows}
+    courses = {row["skill"]: list(row.get("courses") or []) for row in catalogue_rows}
+    certs = {row["skill"]: list(row.get("certs") or []) for row in catalogue_rows}
+
+    matched = [_matched_entry(row, cv_text, jd_text) for row in table.matched]
+
+    missing = [
+        _missing_entry(
+            row,
+            jd_text=jd_text,
+            importance=importance,
+            courses=courses,
+            certs=certs,
+        )
+        for row in table.missing
+    ]
+    # Most important first; ties by canonical name so the order is deterministic.
+    missing.sort(key=lambda entry: (-entry["importance"], entry["skill"]))
+
+    return {
+        "job_id": str(job_id),
+        "score": score.score,
+        "band": score.band,
+        "factors": score.factors.model_dump(),
+        "matched": matched,
+        "missing": missing,
+        "excess": [{"skill": row.canonical} for row in table.excess],
+        "certs_required": certification.entries,
+        "certs_missing": certification.missing,
+        "learning_plan": [],
+        "tips": narrative.tips,
+        "fit_summary": narrative.fit_summary,
+        "low_confidence": False,
+        "failed_checks": [],
+        "models": models,
+        "created_at": (created_at or datetime.now(UTC)).isoformat(),
+    }

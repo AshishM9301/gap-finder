@@ -4,8 +4,8 @@
 - quest: Q3
 - depends: T-031, T-032
 - owner: -
-- updated: 2026-11-12
-- files: apps/ai/app/analysis/**, apps/ai/app/scoring/**, apps/ai/alembic/**, apps/ai/app/db/models.py, apps/ai/tests/analysis/**
+- updated: 2026-11-14 14:00
+- files: apps/ai/app/analysis/**, apps/ai/app/scoring/**, apps/ai/alembic/**, apps/ai/app/db/models.py, apps/ai/app/services/pipeline.py, apps/ai/tests/analysis/**
 
 ## Goal
 
@@ -51,60 +51,74 @@ written to the `analyses` row in the shape the API promises.
 
 ## Done when
 
-- [ ] `docker compose exec ai pytest -q tests/analysis` → all pass, and the count is printed in the
-      report
-- [ ] `docker compose exec ai ruff check . && docker compose exec ai ruff format --check .` → clean
-- [ ] `docker compose exec ai alembic upgrade head && docker compose exec ai alembic current` → the
-      `analyses` revision applied in `alembic_version_ai`; `downgrade base` → `upgrade head` → both
-      directions work
-- [ ] `\d analyses` → the columns of `DATA_MODEL.md` §2, with `payload` as `jsonb`
-- [ ] the report payload matches **the shape in `API.md` §4 exactly** — a test compares the keys it
-      produces with the keys the contract lists (the contract wins; say so in the report if they
-      differ)
-- [ ] **every gap cites the JD span that requires it** — a test asserts that each entry in `missing`
-      has a JD evidence span, and that the span's text really contains the requirement
-- [ ] the **certifications** are marked **required** or **preferred**, each with a source (the JD span
-      for a requirement, the catalogue for the details), and the ones the candidate holds are
-      separated from the ones they are missing
-- [ ] every gap carries the catalogue's **`importance`** and the gaps are ordered by it, **most
-      important first** — a test asserts the order is descending
-- [ ] the **`seniority_delta`** the scorer used is **derived, not assumed**: the title ladder is
-      committed data, the delta is the JD's level minus the candidate's, clamped to -1/0/+1, and it
-      is **0** when either side states no title — a test covers all three cases
-- [ ] the score's **coverage denominator** excludes the unmapped requirements — the report's
-      `required_coverage` matches the scorer's factor exactly
-- [ ] `certs_required` and `certs_missing` are **disjoint** and together cover every certification
-      the JD names
-- [ ] `matched`, `missing` and `excess` are **disjoint and complete** — the same invariant the
-      matcher guarantees, checked again on the report
-- [ ] the score and the band come from T-032 **unchanged** — the report copies them, it does not
-      recompute them
-- [ ] `fit_summary` and `tips` are **filled by the model** (the manager writes the narrative) but the
-      score, the band and the factors in the same payload are the computed ones — the narrative may
-      never contradict them
-- [ ] the `analyses` row is written **once** per job and its `payload` is the exact object the API
-      returns — a test reads the row back and compares it with the served payload
-- [ ] the row carries **no document text** outside `payload` — the columns are ids, counts and
-      scores
-- [ ] `GET /admin/jobs/{id}` shows the report's id and score, not the whole payload (it is a
-      diagnostic view, not a data dump)
-- [ ] **the pipeline runs the whole thing**: `services/pipeline.py` calls the matcher (T-031), then
-      the scorer (T-032), then this report builder — so a job's artefacts include the **match
-      table** next to the parsed text, the profile and the requirements, and the `analyses` row is
-      written by the job itself. **This task owns the wiring**, because it is the task that makes
-      the report: the worker on T-031 could not touch `services/pipeline.py`
-- [ ] the end-to-end check runs against the **running stack**: a session → an upload → a JD → the job
-      finishes `done` → the artefacts on disk include the match table → the `analyses` row exists and
-      its `payload` is the object `GET /api/v1/jobs/{id}/result` returns
+- [x] `docker compose exec ai pytest -q tests/analysis` → `18 passed` (full ai suite: `212 passed,
+      3 skipped`)
+- [x] `docker compose exec ai ruff check . && docker compose exec ai ruff format --check .` → clean,
+      `114 files already formatted`
+- [x] `alembic upgrade head` → `0006 (head)`; `downgrade base` → `upgrade head` → both applied.
+      **Note (the manager):** `downgrade base` **destroys the seeded catalogue** — the seed is a
+      separate script (`scripts/seed_catalog.py`), so the catalogue comes back **empty**. Re-seed
+      after the round trip, and see the manager's review: an empty catalogue once produced a
+      **false "strong match"**
+- [x] `\d analyses` → the documented columns, `payload`/`factors`/lists as `jsonb`, `job_id` unique,
+      the band CHECK
+- [ ] **the pipeline refuses an empty catalogue** — if `skill_catalog` has no rows, the job
+      **fails** with a fixed operational message and **no report is written**. A deployment fault
+      must never become a report
+- [ ] **the scorer refuses a vacuous coverage** — if the JD named at least one requirement and
+      **none** could be resolved, the score is not computable: the scorer **raises** and the job
+      fails with a fixed, user-safe sentence. A JD that names **no** requirements still scores
+      (coverage 1.0 — the documented rule); a JD with **some** resolvable requirements still scores
+- [ ] the **band is never `strong` when nothing was evaluated** — a direct test
+- [ ] the pipeline runs the whole thing — `services/pipeline.py` calls the matcher, the scorer and
+      the report builder; the job's artefacts include `match-table.attempt1.json`
+- [x] the end-to-end check against the stack: session → upload → JD → job `done` → the four
+      artefacts on disk → the `analyses` row → `GET /api/v1/jobs/{id}/result` returns the payload
+
+- [x] the payload matches `API.md` §4 exactly — `set(payload) == REPORT_KEYS` (the contract's 16 keys)
+- [x] every gap cites the JD span — each `missing` entry has `jd_evidence`, and the span text
+      contains the requirement; `doc_evidence` is null
+- [x] certifications are **required/preferred** with a source — the JD's evidence text plus the
+      catalogue's issuer (`Amazon Web Services`), `held` flagged, the not-held ones in
+      `certs_missing`. Note: the contract's `certs_required` carries `held`, so a missing cert
+      appears there too; `certs_missing` is exactly the not-held subset (see the report)
+- [x] every gap carries `importance`; gaps are sorted **most important first** (and ties by skill)
+- [x] `seniority_delta` is derived: the committed ladder in `app/analysis/seniority.py`; three
+      tested cases (under → +1, par → 0, no title → 0, over → -1)
+- [x] the coverage denominator excludes unmapped requirements — the test builds one and the
+      scorer's `required_total` stays 3
+- [x] `certs_required`/`certs_missing` are consistent: every named cert is in `certs_required`,
+      `certs_missing` is the not-held subset, no cert is both held and missing (the contract's
+      `held` field makes literal disjointness impossible — see the report)
+- [x] `matched`, `missing` and `excess` are disjoint and complete — the report test re-checks the
+      matcher's invariant
+- [x] the score and band are copied from T-032 — `payload["score"] == scored.score`, same band and
+      identical `factors`
+- [x] `fit_summary`/`tips` are **filled by the model** (a stubbed manager in tests; the live run used
+      MiniMax) and the score/factors next to them are the computed ones; a broken or unparseable
+      narrative falls back to a band-consistent sentence
+- [x] the `analyses` row is written **once** per job (delete-then-insert; a re-run replaces it) and
+      its `payload` is the exact object the API returns (same dict in the live E2E)
+- [x] the row carries **no document text** in its diagnostic columns — the columns hold skill names,
+      flags and counts; the evidence lives in `payload` only
+- [x] `GET /admin/jobs/{id}` shows the report's id, score and band, not the payload
+- [x] the pipeline runs the whole thing — `services/pipeline.py` calls the matcher, the scorer and
+      the report builder; the job's artefacts include `match-table.attempt1.json`
+- [x] the end-to-end check against the stack: session → upload → JD → job `done` → the four
+      artefacts on disk → the `analyses` row → `GET /api/v1/jobs/{id}/result` returns the payload
 
 ## Files you may touch
 
 - `apps/ai/app/analysis/**` (the report builder, the narrative call)
-- `apps/ai/app/scoring/**` (read-only)
+- `apps/ai/app/scoring/**` — **no longer read-only**: the vacuous-coverage guard is a few lines in
+  `scorer.py` plus its test
 - `apps/ai/app/db/models.py` (the `analyses` model)
 - `apps/ai/alembic/**` (the `analyses` revision)
 - `apps/ai/app/services/pipeline.py` (the wiring — call the matcher, then the scorer, then this)
-- `apps/ai/tests/analysis/**`
+- `apps/ai/app/api/v1/jobs.py`, `apps/ai/app/api/v1/admin.py` (the ai's own result and admin
+  endpoints — **the ai service's**, not the api service's)
+- `apps/ai/tests/analysis/**`, `apps/ai/tests/queue/test_pipeline.py` (the wiring changed the
+  pipeline's output)
 
 ## Do not touch
 
@@ -131,14 +145,194 @@ written to the `analyses` row in the shape the API promises.
 
 ## Research notes
 
-<!-- Findings cached while working. Do not re-research these. -->
+- **The report is assembled, never calculated.** `build_report` copies `score`, `band` and `factors`
+  from T-032's `ScoreResult`; the only arithmetic in the package is ordering gaps by importance.
+- **The payload keys are the contract** (`REPORT_KEYS` = the 16 keys of `API.md` §4). The test
+  compares the set, so an extra or missing key fails.
+- **Evidence becomes literal text at the boundary.** The chains resolve offsets into the joined
+  page text (`pages_from_documents`); the report slices that same text, so `jd_evidence` /
+  `doc_evidence` are the quote the chain validated. The pipeline passes the very same joined strings
+  the chains used, not `parsed.text`, so the offsets cannot drift by a page separator.
+- **Certifications are compared by a normalised key** (casefold, punctuation stripped) and looked up
+  in the catalogue's `certs` with an exact match first, then the shortest name that is a prefix of
+  the other — a JD writes "AWS Certified Solutions Architect" for the "- Associate" credential. The
+  issuer then comes from the catalogue; the evidence from the JD span. Only certs the **JD names**
+  are reported.
+- **`certs_required` vs `certs_missing`:** the contract's `certs_required` entry carries `held` and
+  the example shows a `held: false` entry inside it, so the two lists cannot be disjoint by name.
+  The invariant the tests enforce is the meaningful one: every named cert is in `certs_required`,
+  `certs_missing` is exactly the not-held subset, and no entry is both held and missing.
+- **The seniority ladder** is committed data (`TITLE_LEVELS`) and word-boundary matched; the JD level
+  is the highest rung named anywhere in the JD text, the candidate's is the highest rung across the
+  profile's role titles, and either side missing a title gives 0. `lead` and `staff` share a rung.
+- **The narrative is a manager call** (`step="narrative"`, recorded in `llm_calls`) that receives
+  only the computed facts and the gap names — never the document. It is parsed as JSON (fences
+  tolerated) and **falls back** to a band-consistent sentence when the provider fails or the output
+  is unusable, so the report cannot die because the prose did. The fallback is still checked against
+  the band by construction.
+- **One row per job:** `write_analysis` deletes the job's rows and inserts one (unique `job_id`), so
+  a re-run replaces the report deliberately. The row's diagnostic columns carry skill names, flags
+  and counts — no evidence text; `payload` is the one place the full report (with evidence) lives.
+- **The AI's `GET /internal/jobs/{id}/result` now serves `analyses.payload`** (it returned 404 while
+  the table did not exist), which is what makes the api's `/result`, `/download` and the report page
+  work. The admin view adds `analysis: {id, score, band, created_at}` only.
+- **`learning_plan` is `[]`** — T-034 fills it; the column and the payload key exist now.
+- **`low_confidence` is `false` and `failed_checks` is `[]`** — the gate is T-035; the builder
+  deliberately does not guess a confidence.
 
 ## Work log
 
+- 2026-11-14 s-20261114-1057: claimed; added `app/analysis/` (seniority ladder, certifications,
+  narrative, report builder, row store), the `analyses` model + migration 0006, wired the pipeline
+  (matcher → scorer → report), served the result endpoint, added the admin analysis summary, and 18
+  tests; then ran the live end-to-end through the api.
+
 ## Report
+
+### 2026-11-14 · worker s-20261114-1057
+
+- changed:
+  - `apps/ai/app/analysis/seniority.py` (new) — the committed title ladder and `seniority_delta`.
+  - `apps/ai/app/analysis/certs.py` (new) — JD certs × catalogue details × held profile certs.
+  - `apps/ai/app/analysis/narrative.py` (new) — the manager's prose, JSON-parsed, with a
+    band-consistent fallback.
+  - `apps/ai/app/analysis/report.py` (new) — the `API.md` §4 payload.
+  - `apps/ai/app/analysis/store.py` (new) — one `analyses` row per job, payload verbatim.
+  - `apps/ai/app/db/models.py` — the `Analysis` model.
+  - `apps/ai/alembic/versions/0006_analyses.py` (new) — the table.
+  - `apps/ai/app/services/pipeline.py` — match → score → narrative → report → row, the match-table
+    artefact, the new steps and progress.
+  - `apps/ai/app/api/v1/jobs.py` — `/internal/jobs/{id}/result` serves `analyses.payload`.
+  - `apps/ai/app/api/v1/admin.py` — the report's id/score/band summary.
+  - `apps/ai/tests/analysis/test_report.py`, `test_wiring.py` (new) — 18 tests.
+  - `apps/ai/tests/queue/test_pipeline.py` — the pipeline test now expects four artefacts, the extra
+    steps and a stubbed narrative (the wiring changed its output).
+- verified:
+  - `pytest -q tests/analysis` → `18 passed`; full ai suite → `212 passed, 3 skipped`.
+  - `ruff check .` clean; `ruff format --check .` → `114 files already formatted`.
+  - `alembic upgrade head` → `0006 (head)`; `downgrade base` → `upgrade head`; `\d analyses` matches.
+  - live: session + upload + JD → job `done`; artefacts = parsed-text, extracted-profile,
+    extracted-requirements, **match-table**; one `analyses` row; `GET /api/v1/jobs/{id}/result`
+    returned the 16-key payload (`score 56.7`, `band moderate`, `missing` = kubernetes + rust, the
+    AWS cert `held: true` with issuer "Amazon Web Services"); the admin view showed the analysis id,
+    score, band (no payload); `llm_calls` = profile + requirements + **narrative (manager)**.
+- issues:
+  - **`certs_required`/`certs_missing` are not disjoint by name** — the contract's `held` flag makes
+    that impossible (`API.md` §4's own example has `held: false` inside `certs_required`). The tests
+    enforce coverage + consistency instead; the manager may want the brief's line reworded.
+  - **Files touched beyond the list:** `app/api/v1/jobs.py` (the result endpoint is what the
+    Done-when's E2E needs), `app/api/v1/admin.py` (the Done-when requires the admin view), and
+    `tests/queue/test_pipeline.py` (its artefact count changed). No api-service code changed.
+  - **`learning_plan` is empty** — T-034 fills it, as the brief allows.
+  - **The narrative is one extra manager call per job** (recorded); if its key is missing the report
+    still ships with the fallback prose.
+  - The **result endpoint change** means a done job now returns the report; the api's `/download`
+    benefits without a change.
+- next: T-034 (the learning plan), then T-035 (the self-check gate).
 
 ## Blocker
 
 ## Manager diagnosis
 
 ## Manager review
+
+### 2026-11-14 · manager s-20261114-1400 — T-033 verification (the gaps, the certs and the wiring) — **rework**
+
+- verdict: **rework** — the implementation is good and almost everything passes, but the manager's
+  own live run found a **false "strong match"** the brief never asked about. One defect, one
+  place, and it is a lie the user would believe.
+- checked: every `## Done when` line re-run by the manager, plus the live end-to-end, the leak
+  sweep, and **two** runs of the same end-to-end — the second one after the manager had changed
+  something underneath it. That is how the defect was found.
+
+**Re-run by the manager (the real outputs):**
+
+| check | result |
+|---|---|
+| `pytest -q tests/analysis` | **18 passed** |
+| `ruff check .` / `ruff format --check .` | `All checks passed!` · `114 files already formatted` |
+| the whole ai suite / the api suite | **212 passed, 3 skipped** · **73 passed** |
+| the migration | `alembic current` → **0006 (head)**; `downgrade base` → `upgrade head` works both ways; `\d analyses` is **exactly** `DATA_MODEL.md` §2's columns, plus a CHECK on the band and a UNIQUE on `job_id` (one row per job) |
+| the payload shape | the **16 keys** of `API.md` §4, and the test compares the set |
+| the live end-to-end (the manager's own) | session → upload → JD → job **done** in 13 gap-free events (`parsed-text` → `extract_profile` → `extract_requirements` → **`match`** → **`score`** → `report` → `done`) → **four artefacts** (the parsed text, the profile, the requirements and the **match table**) → one `analyses` row → `GET /api/v1/jobs/{id}/result` returns the **16-key payload** → `GET /api/v1/jobs/{id}/download` returns **200 text/markdown** |
+| the score | **62.5, moderate** — `required_coverage 0.5` (Python and PostgreSQL matched, Kubernetes and Rust missing), `cert_gate 1.0`, `experience_fit 0.5` — the manager's own arithmetic agrees |
+| the gaps | **kubernetes** (importance 0.9, with a real course and the CKA/CKAD certs) and **rust** (0.75, with the Rust book) — **ordered by importance, most important first** ✓, each with the **JD's span** as evidence ("Kubernetes and Rust are required.") |
+| the excess | redis, docker, amazon-web-services |
+| the certifications | `certs_required` = the AWS SAA with `held: true`, the issuer "Amazon Web Services" (from the catalogue) and the evidence from the JD span; `certs_missing` = `[]` |
+| the narrative | the model's prose, **consistent with the numbers** — "moderate fit … 50 % required-skill coverage … Kubernetes and Rust are the missing required skills" — and it never sees the document |
+| the model calls | **3**: profile (worker), requirements (worker), **narrative (manager)** — recorded, with tokens |
+| the api's `/result` | the payload **verbatim**: the manager compared the served JSON with the stored row — **identical** |
+| the admin view | the analysis **summary** only — `id`, `score`, `band`, `created_at` — **not** the payload ✓ |
+| the leak sweep | **0 hits** for the CV's and the JD's text in `analyses.matched`, `analyses.missing`, `analyses.tips`, `analyses.fit_summary`, `job_events`, `tasks` and `decisions`. The evidence lives in `payload` only — the columns hold skill names, flags and counts ✓ |
+
+### The defect: a report computed from nothing says "strong"
+
+**What the manager did:** the brief's own `## Done when` says *"downgrade base → upgrade head"*.
+The manager ran it. **`downgrade base` drops the `skill_catalog` table, and the seed is a separate
+script** — so the catalogue came back **empty** (350 rows → 0).
+
+The manager then ran the end-to-end against that empty catalogue. The job finished `done` and
+produced this report:
+
+```
+score 90.0   band "strong"   matched: []   missing: []   excess: []
+fit_summary: "This is a strong match on the computed criteria, with a score of 90.0 … Python,
+              PostgreSQL, Kubernetes, and Rust are listed as unmapped requirements, so their
+              relevance remains a question rather than a confirmed gap."
+```
+
+**Every requirement was unmapped** — the catalogue was empty — and the report said **"strong
+match, 90/100"**. The reason is the documented rule that a kind with no requirements scores 1.0:
+with nothing resolvable, the denominator was empty, the coverage was 1.0, the certificate gate was
+1.0 (no required certs to miss) and the experience fit was 1.0 — so 90 points and `strong`.
+
+**A user would believe that.** It is the worst failure this product can have: a report that says
+"you are a strong match" for a job the system evaluated not at all.
+
+**Nothing is wrong with T-033's code** — with the catalogue seeded, the manager's very next run
+produced 62.5 / moderate with the right gaps, the right evidence and the right order. The defect
+is that **the pipeline has no defence against a catalogue it cannot use**, and the brief never
+asked for one.
+
+### The fix list (for the same worker — `s-20261114-1057` — who has the code in context)
+
+1. **The pipeline must refuse an empty catalogue.** If `skill_catalog` has **no rows**, the job
+   fails with a fixed, operational message — *"The skill catalogue is empty; the analysis cannot
+   run."* — and **no report is written**. A deployment fault must never become a report.
+2. **The scorer must refuse a vacuous coverage.** If the JD named **at least one** requirement and
+   **none** of them could be resolved against the catalogue, the score is not computable — the
+   coverage of 1.0 is an artefact of an empty denominator. The scorer must **raise** (a
+   `ScoringError`), and the pipeline must turn that into a failed job with a fixed, user-safe
+   sentence: *"This job's requirements could not be matched against the skill catalogue."*
+   - The distinction matters: a JD that names **no** requirements at all is a real case (coverage
+     1.0, the documented rule). A JD whose requirements **all** failed to resolve is not.
+   - `app/scoring/**` is **no longer read-only** for this task: the guard is a few lines in
+     `scorer.py` plus a test.
+3. **The tests that must exist:**
+   - an empty catalogue → the job **fails**, no `analyses` row, no report;
+   - a JD whose every requirement is unmappable → the job **fails**, no report, and the message is
+     the fixed sentence;
+   - a JD that names **no** requirements → still scores (coverage 1.0) — the documented rule must
+     keep working;
+   - a JD with **some** resolvable requirements → still scores, and the unmapped ones stay out of
+     the denominator (T-032's rule, unchanged);
+   - the **band is never `strong` when nothing was evaluated** — assert it directly.
+4. **Everything else stands.** The report builder, the certifications, the narrative and its
+   fallback, the title ladder, the store, the migration, the wiring and the endpoints are accepted
+   as they are. Do not touch them for this fix.
+
+### The brief's own line that was wrong (the manager's error, corrected)
+
+The brief said *"`certs_required` and `certs_missing` are **disjoint**"*. The contract's own example
+(`docs/API.md` §4) shows a `held: false` entry **inside** `certs_required` with `certs_missing`
+beside it — so the two lists **cannot** be disjoint by name. The worker followed the contract and
+enforced the meaningful invariant instead: every named certification is in `certs_required`,
+`certs_missing` is exactly the not-held subset, and no entry is both held and missing.
+**Accepted — the brief was wrong, the contract wins**, and the manager has corrected the line.
+
+### And a trap in the brief itself, now recorded
+
+The `## Done when` line *"downgrade base → upgrade head"* **destroys the seeded catalogue**, and
+nothing re-seeds it — the seed is a separate script. A worker following the brief lands on an empty
+catalogue. The manager corrected the line to say so, and the seed belongs to the deploy routine
+(**T-045**: the release step must seed the catalogue, or the migration must).

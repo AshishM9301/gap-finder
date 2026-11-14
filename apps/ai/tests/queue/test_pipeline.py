@@ -104,6 +104,19 @@ def _read(path: Path) -> tuple[bytes, str]:
     return body, hashlib.sha256(body).hexdigest()
 
 
+class _FakeNarrativeModel:
+    model_name = "fake-narrative"
+
+    async def ainvoke(self, _messages):
+        from langchain_core.messages import AIMessage
+
+        content = '{"fit_summary": "A computed read.", "tips": ["Close the gaps."]}'
+        return AIMessage(
+            content=content,
+            usage_metadata={"input_tokens": 5, "output_tokens": 5, "total_tokens": 10},
+        )
+
+
 async def test_the_pipeline_runs_the_real_steps(
     pipeline_job: Job,
     tmp_path: Path,
@@ -115,7 +128,11 @@ async def test_the_pipeline_runs_the_real_steps(
 
     await process_job(
         pipeline_job.id,
-        handler=partial(run_analysis_pipeline, data_dir=tmp_path),
+        handler=partial(
+            run_analysis_pipeline,
+            data_dir=tmp_path,
+            narrative_model=_FakeNarrativeModel(),
+        ),
     )
 
     async with async_session_factory() as session:
@@ -130,10 +147,20 @@ async def test_the_pipeline_runs_the_real_steps(
 
     events = await _events(pipeline_job.id)
     steps = [event.step for event in events]
-    for step in ("parsed-text", "extract_profile", "extract_requirements", "report", "done"):
+    for step in (
+        "parsed-text",
+        "extract_profile",
+        "extract_requirements",
+        "match",
+        "score",
+        "report",
+        "done",
+    ):
         assert step in steps
     assert steps.index("parsed-text") < steps.index("extract_profile")
     assert steps.index("extract_profile") < steps.index("extract_requirements")
+    assert steps.index("extract_requirements") < steps.index("match")
+    assert steps.index("match") < steps.index("score")
     assert [event.seq for event in events] == list(range(1, len(events) + 1))
     assert not any(MARKER in json.dumps(event.payload) for event in events if event.payload)
 
@@ -141,7 +168,8 @@ async def test_the_pipeline_runs_the_real_steps(
     parsed = artifacts / "parsed-text.attempt1.json"
     profile = artifacts / "extracted-profile.attempt1.json"
     requirements = artifacts / "extracted-requirements.attempt1.json"
-    for path in (parsed, profile, requirements):
+    match = artifacts / "match-table.attempt1.json"
+    for path in (parsed, profile, requirements, match):
         assert path.exists()
 
     async with async_session_factory() as session:
@@ -154,9 +182,9 @@ async def test_the_pipeline_runs_the_real_steps(
 
     assert task is not None and task.status == "done"
     assert report is not None
-    assert len(report.artifacts) == 3
+    assert len(report.artifacts) == 4
     stored = {artifact["kind"]: artifact["sha256"] for artifact in report.artifacts}
-    for path in (parsed, profile, requirements):
+    for path in (parsed, profile, requirements, match):
         _, digest = _read(path)
         assert digest in stored.values()
     assert verification is not None and verification.decision == "accept"

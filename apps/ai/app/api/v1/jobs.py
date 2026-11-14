@@ -10,6 +10,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db.models import Analysis
 from app.db.session import get_session
 from app.events.sse import event_stream
 from app.queue.jobs import create_job, enqueue_job
@@ -135,8 +136,11 @@ async def result(job_id: UUID, db: AsyncSession = Depends(get_session)) -> dict[
     job = await _get_job(db, job_id)
     if job.status != "done":
         raise HTTPException(status_code=409, detail="The job is not finished.")
-    # `analyses` arrives with the pipeline (T-026). Until then a done job has no result.
-    raise HTTPException(status_code=404, detail="No result is available yet.")
+
+    analysis = await db.scalar(select(Analysis).where(Analysis.job_id == job_id))
+    if analysis is None:
+        raise HTTPException(status_code=404, detail="No result is available yet.")
+    return analysis.payload
 
 
 @router.get("/{job_id}/stream")

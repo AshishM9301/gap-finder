@@ -9,7 +9,14 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import Decision, LLMCall, Task, TaskReport, TaskVerification
+from app.db.models import (
+    Analysis,
+    Decision,
+    LLMCall,
+    Task,
+    TaskReport,
+    TaskVerification,
+)
 from app.db.session import get_session
 from app.queue.models import Job
 
@@ -39,6 +46,7 @@ async def job_run(job_id: UUID, db: AsyncSession = Depends(get_session)) -> dict
     )
     decisions = list(await db.scalars(select(Decision).where(Decision.job_id == job_id)))
     calls = list(await db.scalars(select(LLMCall).where(LLMCall.job_id == job_id)))
+    analysis = await db.scalar(select(Analysis).where(Analysis.job_id == job_id))
 
     return {
         "job": {
@@ -50,6 +58,16 @@ async def job_run(job_id: UUID, db: AsyncSession = Depends(get_session)) -> dict
             "created_at": job.created_at,
             "finished_at": job.finished_at,
         },
+        "analysis": (
+            {
+                "id": str(analysis.id),
+                "score": analysis.score,
+                "band": analysis.band,
+                "created_at": analysis.created_at,
+            }
+            if analysis is not None
+            else None
+        ),
         "tasks": [
             {
                 "id": str(task.id),

@@ -21,6 +21,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     Uuid,
+    false,
     func,
     true,
 )
@@ -154,6 +155,38 @@ class Decision(Base):
     decision: Mapped[str] = mapped_column(String(16), nullable=False)
     rationale: Mapped[str] = mapped_column(Text, nullable=False)
     next_task: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class Analysis(Base):
+    """The report row: one per job, the payload the API serves verbatim (T-033)."""
+
+    __tablename__ = "analyses"
+    __table_args__ = (
+        UniqueConstraint("job_id", name="uq_analyses_job_id"),
+        CheckConstraint("band in ('strong', 'moderate', 'weak')", name="ck_analyses_band"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    job_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    score: Mapped[float] = mapped_column(nullable=False)
+    band: Mapped[str] = mapped_column(String(16), nullable=False)
+    factors: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    matched: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False, default=list)
+    missing: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False, default=list)
+    excess: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False, default=list)
+    certs_required: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB, nullable=False, default=list
+    )
+    certs_missing: Mapped[list[Any]] = mapped_column(JSONB, nullable=False, default=list)
+    learning_plan: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False, default=list)
+    tips: Mapped[list[Any]] = mapped_column(JSONB, nullable=False, default=list)
+    fit_summary: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    low_confidence: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=false())
+    failed_checks: Mapped[list[Any]] = mapped_column(JSONB, nullable=False, default=list)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

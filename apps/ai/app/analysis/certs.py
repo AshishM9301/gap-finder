@@ -1,0 +1,108 @@
+"""Certifications: what the JD names, what the catalogue knows, what the candidate holds.
+
+Only a certification the **JD** names is a requirement — the catalogue carrying one is not enough.
+Each entry says `required` or `preferred`, carries the JD's evidence text, and the catalogue's
+issuer when the name is known.
+"""
+
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Any
+
+from app.schemas.profile import CandidateProfile
+from app.schemas.requirements import Requirements
+
+_NOISE = re.compile(r"[^a-z0-9]+")
+
+
+def cert_key(name: str) -> str:
+    """Casefolded, punctuation and whitespace stripped — how cert names are compared."""
+    return _NOISE.sub("", name.casefold())
+
+
+@dataclass(frozen=True)
+class CatalogueCert:
+    issuer: str | None
+    url: str | None
+
+
+def catalogue_certs(rows: Sequence[Mapping[str, Any]]) -> dict[str, CatalogueCert]:
+    """Every certification the catalogue knows, keyed by `cert_key`."""
+    found: dict[str, CatalogueCert] = {}
+    for row in rows:
+        for cert in row.get("certs") or []:
+            name = str(cert.get("name") or "")
+            if name:
+                found.setdefault(
+                    cert_key(name),
+                    CatalogueCert(issuer=cert.get("issuer"), url=cert.get("url")),
+                )
+    return found
+
+
+@dataclass
+class CertificationReport:
+    entries: list[dict[str, Any]] = field(default_factory=list)
+    missing: list[str] = field(default_factory=list)
+
+    @property
+    def held(self) -> set[str]:
+        return {cert_key(entry["name"]) for entry in self.entries if entry["held"]}
+
+    @property
+    def all_named(self) -> set[str]:
+        return {cert_key(entry["name"]) for entry in self.entries}
+
+
+def find_catalogue_cert(catalogue: Mapping[str, CatalogueCert], key: str) -> CatalogueCert | None:
+    """The exact name, else the closest catalogue name that is a prefix of the other.
+
+    A JD often writes "AWS Certified Solutions Architect" for the "- Associate" credential; the
+    shortest matching catalogue name wins, so the choice is deterministic.
+    """
+    if key in catalogue:
+        return catalogue[key]
+    candidates = sorted(name for name in catalogue if name.startswith(key) or key.startswith(name))
+    return catalogue[candidates[0]] if candidates else None
+
+
+def certification_report(
+    *,
+    requirements: Requirements,
+    profile: CandidateProfile,
+    catalogue: Mapping[str, CatalogueCert],
+    jd_text: str,
+) -> CertificationReport:
+    """One entry per certification the JD names — required or preferred, held or missing."""
+    held_profile = {cert_key(name) for name in (cert.name for cert in profile.certifications)}
+    report = CertificationReport()
+    seen: set[str] = set()
+
+    for requirement in requirements.certifications:
+        key = cert_key(requirement.name)
+        if key in seen:
+            continue
+        seen.add(key)
+
+        known = find_catalogue_cert(catalogue, key)
+        held = key in held_profile
+        report.entries.append(
+            {
+                "name": requirement.name,
+                "issuer": known.issuer if known else None,
+                "required": requirement.required,
+                "held": held,
+                "evidence": _evidence_text(jd_text, requirement.evidence),
+            }
+        )
+        if not held:
+            report.missing.append(requirement.name)
+
+    return report
+
+
+def _evidence_text(full_text: str, evidence: Any) -> str:
+    start = max(0, int(evidence.char_start))
+    end = min(len(full_text), int(evidence.char_end))
+    return full_text[start:end]

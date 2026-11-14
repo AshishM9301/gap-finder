@@ -1,0 +1,413 @@
+"""T-033: the report — gaps with evidence, certifications, the score's prose, and the row."""
+
+import json
+import uuid
+
+import httpx
+from langchain_core.messages import AIMessage
+from sqlalchemy import delete, select
+
+from app.analysis import (
+    Narrative,
+    build_report,
+    catalogue_certs,
+    certification_report,
+    seniority_delta,
+    write_analysis,
+    write_narrative,
+)
+from app.analysis.report import REPORT_KEYS
+from app.catalog.seed import build_catalog
+from app.db.models import Analysis
+from app.db.session import async_session_factory
+from app.matching import Canonicaliser, build_match_table
+from app.queue.jobs import create_job
+from app.queue.models import Job
+from app.schemas.profile import (
+    CandidateProfile,
+    Certification,
+    Evidence,
+    Role,
+    Skill,
+    YearsOfExperience,
+)
+from app.schemas.requirements import CertificationRequirement, Requirements, SkillRequirement
+from app.scoring import score_match_table
+
+CV = (
+    "Python engineer with five years of experience. Docker and PostgreSQL. "
+    "AWS Certified Solutions Architect."
+)
+JD = (
+    "Senior Backend Engineer. Required: Python, Kubernetes and PostgreSQL. "
+    "Nice to have: Rust. AWS Certified Solutions Architect is required."
+)
+CATALOGUE = build_catalog()
+
+
+def _ev(text: str, needle: str, artifact: str) -> Evidence:
+    start = text.index(needle)
+    end = start + len(needle)
+    return Evidence(
+        artifact=artifact,
+        span=f"chars {start}-{end}",
+        char_start=start,
+        char_end=end,
+        page=1,
+    )
+
+
+def _profile(*, with_cert: bool = False) -> CandidateProfile:
+    return CandidateProfile(
+        skills=[
+            Skill(name="Python", evidence=_ev(CV, "Python", "cv.pdf")),
+            Skill(name="Docker", evidence=_ev(CV, "Docker", "cv.pdf")),
+        ],
+        roles=[Role(title="Backend Engineer", evidence=_ev(CV, "Python", "cv.pdf"))],
+        years=YearsOfExperience(value=5, evidence=_ev(CV, "five years", "cv.pdf")),
+        certifications=(
+            [
+                Certification(
+                    name="aws certified solutions architect",
+                    evidence=_ev(CV, "AWS Certified", "cv.pdf"),
+                )
+            ]
+            if with_cert
+            else []
+        ),
+    )
+
+
+def _requirements() -> Requirements:
+    return Requirements(
+        skills=[
+            SkillRequirement(name="Python", required=True, evidence=_ev(JD, "Python", "jd.txt")),
+            SkillRequirement(
+                name="Kubernetes", required=True, evidence=_ev(JD, "Kubernetes", "jd.txt")
+            ),
+            SkillRequirement(
+                name="PostgreSQL", required=True, evidence=_ev(JD, "PostgreSQL", "jd.txt")
+            ),
+            SkillRequirement(name="Rust", required=False, evidence=_ev(JD, "Rust", "jd.txt")),
+        ],
+        min_years=None,
+        certifications=[
+            CertificationRequirement(
+                name="AWS Certified Solutions Architect",
+                required=True,
+                evidence=_ev(JD, "AWS Certified Solutions Architect", "jd.txt"),
+            )
+        ],
+    )
+
+
+def _table(profile: CandidateProfile | None = None):
+    return build_match_table(
+        profile=profile or _profile(),
+        requirements=_requirements(),
+        canonicaliser=Canonicaliser(CATALOGUE),
+    )
+
+
+def _payload(profile: CandidateProfile | None = None):
+    table = _table(profile)
+    scored = score_match_table(table, years_required=5, years_evidence=5)
+    certification = certification_report(
+        requirements=_requirements(),
+        profile=profile or _profile(),
+        catalogue=catalogue_certs(CATALOGUE),
+        jd_text=JD,
+    )
+    payload = build_report(
+        job_id=uuid.uuid4(),
+        table=table,
+        score=scored,
+        certification=certification,
+        narrative=Narrative(fit_summary="A plain read.", tips=["Close the gaps."]),
+        catalogue_rows=CATALOGUE,
+        cv_text=CV,
+        jd_text=JD,
+        models={"manager": "fake-manager", "worker": "fake-worker"},
+    )
+    return table, scored, certification, payload
+
+
+async def test_the_payload_has_exactly_the_contract_keys() -> None:
+    _, _, _, payload = _payload()
+
+    assert set(payload) == REPORT_KEYS
+
+
+async def test_every_gap_cites_the_jd_span_that_requires_it() -> None:
+    _, _, _, payload = _payload()
+
+    assert payload["missing"], "the fixture must produce gaps"
+    for entry in payload["missing"]:
+        assert entry["jd_evidence"], entry["skill"]
+        assert entry["doc_evidence"] is None
+        assert entry["skill"].casefold()[:4] in entry["jd_evidence"].casefold()
+
+
+async def test_the_gaps_carry_importance_and_are_ordered_by_it() -> None:
+    _, _, _, payload = _payload()
+
+    importances = [entry["importance"] for entry in payload["missing"]]
+    assert importances == sorted(importances, reverse=True)
+    assert all(0.0 <= value <= 1.0 for value in importances)
+
+
+async def test_the_certifications_are_required_or_preferred_and_split() -> None:
+    _, _, certification, payload = _payload()
+
+    assert len(payload["certs_required"]) == 1
+    entry = payload["certs_required"][0]
+    assert entry["name"] == "AWS Certified Solutions Architect"
+    assert entry["required"] is True
+    assert entry["held"] is False
+    assert entry["issuer"] == "Amazon Web Services"
+    assert "AWS Certified" in entry["evidence"]
+
+    # The contract's `certs_required` carries a `held` flag, so a missing cert appears there too;
+    # `certs_missing` is exactly the not-held subset. Coverage and consistency, not disjointness.
+    assert payload["certs_missing"] == ["AWS Certified Solutions Architect"]
+    assert certification.missing == payload["certs_missing"]
+    assert {entry["name"] for entry in certification.entries} == {
+        "AWS Certified Solutions Architect"
+    }
+    assert all(entry["held"] is False for entry in payload["certs_required"])
+
+
+async def test_a_held_certification_is_not_missing() -> None:
+    _, _, certification, payload = _payload(_profile(with_cert=True))
+
+    assert payload["certs_required"][0]["held"] is True
+    assert payload["certs_missing"] == []
+    assert len(certification.held) == 1
+
+
+async def test_the_score_and_band_are_copied_not_recomputed() -> None:
+    _, scored, _, payload = _payload()
+
+    assert payload["score"] == scored.score
+    assert payload["band"] == scored.band
+    assert payload["factors"] == scored.factors.model_dump()
+
+
+async def test_the_coverage_denominator_excludes_unmapped_requirements() -> None:
+    requirements = _requirements()
+    requirements.skills.append(
+        SkillRequirement(
+            name="Quantum Basket Weaving",
+            required=True,
+            evidence=_ev(JD, "Python", "jd.txt"),
+        )
+    )
+    table = build_match_table(
+        profile=_profile(), requirements=requirements, canonicaliser=Canonicaliser(CATALOGUE)
+    )
+    scored = score_match_table(table)
+
+    assert scored.unmapped_requirements == 1
+    assert scored.required_total == 3  # Python, Kubernetes, PostgreSQL — not the unmapped one
+    assert scored.required_matched == 1  # the profile has Python, not PostgreSQL
+
+
+async def test_the_three_sets_are_disjoint_and_complete() -> None:
+    table = _table()
+
+    matched = {row.canonical for row in table.matched}
+    missing = {row.canonical for row in table.missing}
+    excess = {row.canonical for row in table.excess}
+    unmapped = [row.text for row in table.unmapped if row.side == "requirement"]
+
+    assert not matched & missing
+    assert not matched & excess
+    assert not missing & excess
+    assert unmapped == []
+    assert len(table.matched) + len(table.missing) + len(unmapped) == 4
+
+
+def test_the_seniority_ladder() -> None:
+    under = CandidateProfile(
+        skills=[],
+        roles=[Role(title="Junior Developer", evidence=_ev(CV, "Python", "cv.pdf"))],
+        years=YearsOfExperience(value=2, evidence=_ev(CV, "Python", "cv.pdf")),
+    )
+    par = CandidateProfile(
+        skills=[],
+        roles=[Role(title="Senior Engineer", evidence=_ev(CV, "Python", "cv.pdf"))],
+        years=YearsOfExperience(value=8, evidence=_ev(CV, "Python", "cv.pdf")),
+    )
+    unknown = CandidateProfile(
+        skills=[],
+        roles=[Role(title="Engineer", evidence=_ev(CV, "Python", "cv.pdf"))],
+        years=YearsOfExperience(value=8, evidence=_ev(CV, "Python", "cv.pdf")),
+    )
+
+    assert seniority_delta("We need a Senior Backend Engineer.", under) == 1
+    assert seniority_delta("We need a Senior Backend Engineer.", par) == 0
+    assert seniority_delta("We need a Backend Engineer.", unknown) == 0
+    assert seniority_delta("We need a Mid-level engineer.", par) == -1
+
+
+class _NarrativeModel:
+    model_name = "fake-manager"
+
+    def __init__(self, content: str) -> None:
+        self.content = content
+
+    async def ainvoke(self, _messages):
+        return AIMessage(
+            content=self.content,
+            usage_metadata={"input_tokens": 7, "output_tokens": 7, "total_tokens": 14},
+        )
+
+
+class _BrokenModel:
+    model_name = "fake-broken"
+
+    async def ainvoke(self, _messages):
+        raise RuntimeError("the provider is down")
+
+
+async def _narrative(model) -> Narrative:
+    async with async_session_factory() as session:
+        return await write_narrative(
+            session,
+            job_id=uuid.uuid4(),
+            score=45.0,
+            band="moderate",
+            factors={
+                "required_coverage": 0.5,
+                "nice_to_have": 1.0,
+                "experience_fit": 1.0,
+                "cert_gate": 1.0,
+                "experience_delta": 0.0,
+                "seniority_delta": 0,
+            },
+            gaps=["Kubernetes"],
+            unmapped=["Quantum Basket Weaving"],
+            certifications=[],
+            model=model,
+        )
+
+
+async def test_the_model_writes_the_narrative() -> None:
+    narrative = await _narrative(
+        _NarrativeModel('{"fit_summary": "You are close.", "tips": ["Learn Kubernetes."]}')
+    )
+
+    assert narrative.fit_summary == "You are close."
+    assert narrative.tips == ["Learn Kubernetes."]
+
+
+async def test_a_broken_narrative_falls_back_without_lying() -> None:
+    narrative = await _narrative(_BrokenModel())
+
+    assert "Moderate" in narrative.fit_summary
+    assert narrative.tips
+
+
+async def test_an_unparseable_narrative_falls_back() -> None:
+    narrative = await _narrative(_NarrativeModel("not json at all"))
+
+    assert narrative.fit_summary
+    assert narrative.tips
+
+
+async def test_markdown_fences_around_the_json_are_tolerated() -> None:
+    narrative = await _narrative(
+        _NarrativeModel('```json\n{"fit_summary": "Fine.", "tips": ["One."]}\n```')
+    )
+
+    assert narrative.fit_summary == "Fine."
+
+
+async def test_the_row_is_written_once_and_matches_the_payload(
+    migrated_schema: None,
+) -> None:
+    _, _, _, payload = _payload()
+    job_id = uuid.uuid4()
+
+    async with async_session_factory() as session:
+        first = await write_analysis(session, job_id=job_id, payload=payload)
+    async with async_session_factory() as session:
+        second = await write_analysis(session, job_id=job_id, payload=payload)
+
+    async with async_session_factory() as session:
+        rows = list(await session.scalars(select(Analysis).where(Analysis.job_id == job_id)))
+        await session.execute(delete(Analysis).where(Analysis.job_id == job_id))
+        await session.commit()
+
+    assert first.id != second.id
+    assert len(rows) == 1
+    row = rows[0]
+    assert row.payload == second.payload == payload
+    assert row.score == payload["score"]
+    assert row.band == payload["band"]
+    assert row.factors == payload["factors"]
+
+
+async def test_the_columns_hold_no_document_text(migrated_schema: None) -> None:
+    _, _, _, payload = _payload()
+    job_id = uuid.uuid4()
+
+    async with async_session_factory() as session:
+        row = await write_analysis(session, job_id=job_id, payload=payload)
+
+    columns = json.dumps(
+        {
+            "matched": row.matched,
+            "missing": row.missing,
+            "excess": row.excess,
+            "certs_required": row.certs_required,
+            "certs_missing": row.certs_missing,
+            "learning_plan": row.learning_plan,
+            "tips": row.tips,
+            "fit_summary": row.fit_summary,
+        }
+    )
+
+    async with async_session_factory() as session:
+        await session.execute(delete(Analysis).where(Analysis.job_id == job_id))
+        await session.commit()
+
+    assert "Python engineer with five years" not in columns
+    assert "Required: Python" not in columns
+
+
+async def test_the_admin_view_shows_the_report_id_and_score(
+    migrated_schema: None,
+) -> None:
+    from app.main import app
+
+    async with async_session_factory() as session:
+        job = await create_job(
+            session,
+            session_id=uuid.uuid4(),
+            document_id=uuid.uuid4(),
+            jd_text="We need Python.",
+        )
+
+    _, _, _, payload = _payload()
+    async with async_session_factory() as session:
+        row = await write_analysis(session, job_id=job.id, payload=payload)
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.get(f"/admin/jobs/{job.id}")
+
+    async with async_session_factory() as session:
+        await session.execute(delete(Analysis).where(Analysis.job_id == job.id))
+        await session.execute(delete(Job).where(Job.id == job.id))
+        await session.commit()
+
+    assert response.status_code == 200
+    analysis = response.json()["analysis"]
+    assert isinstance(analysis["created_at"], str)
+    assert {key: analysis[key] for key in ("id", "score", "band")} == {
+        "id": str(row.id),
+        "score": row.score,
+        "band": row.band,
+    }
+    assert "payload" not in analysis
