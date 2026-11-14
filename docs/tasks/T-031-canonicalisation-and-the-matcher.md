@@ -1,10 +1,10 @@
 # T-031 · Canonicalisation + the matcher
 
-- status: ready
+- status: done
 - quest: Q3
 - depends: T-022, T-030
-- owner: -
-- updated: 2026-11-13 14:00
+- owner: s-20261113-0956
+- updated: 2026-11-13 17:00
 - files: apps/ai/app/matching/**, apps/ai/app/catalog/**, apps/ai/tests/matching/**, apps/ai/app/retrieval/**
 
 ## Goal
@@ -27,9 +27,9 @@ with the span that proves it.
 
 ## Done when
 
-- [x] `docker compose exec ai pytest -q tests/matching` → `21 passed`
+- [x] `docker compose exec ai pytest -q tests/matching` → `25 passed` (4 more after the rework)
 - [x] `docker compose exec ai ruff check . && docker compose exec ai ruff format --check .` → clean,
-      `99 files already formatted` (full ai suite: `171 passed, 2 skipped`)
+      `100 files already formatted` (full ai suite: `178 passed, 2 skipped`)
 - [x] canonicalisation maps free text to a canonical skill: exact (`postgresql`), alias
       (`psql` → `postgresql`), normalised (`PostgreSQL 16`, `PostgreSQL`, `postgresql` → the same)
 - [x] free text with **no** catalogue entry is **not** invented — `Quantum Basket Weaving` is
@@ -90,10 +90,14 @@ with the span that proves it.
   `&` → `and`, `.`/`-`/`_`/`/` and other punctuation → space, whitespace collapse, trailing
   version `v?N(.N)*` folded). The alias that did the work is recorded on the row
   (`profile_alias`), so a match is explainable.
-- **Version folding is deliberately narrow:** only a trailing number is dropped, so `postgresql 16`
-  and `python 3.11` fold, but `c++`, `k8s`, `oauth2`, `s3` and `vue 3` stay distinct keys. Skills
-  whose canonical ends in a digit (`s3`, `ec2`) still match exactly first; the folded key is only a
-  fallback.
+- **Version folding runs on the raw text, then normalise:** `_key(text) = normalise(fold_version(text))`.
+  The order is the whole point — `normalise()` flattens `.` to a space, so folding afterwards turned
+  `python 3.11` into `python 3 11`, stripped only `11`, and kept a stray `3` (the manager's rework).
+  Folding first keeps `3.11` as one token and removes it whole, which is also how the catalogue's
+  `python 3` alias folds — so the free text and the alias meet on the key `python`.
+- **The fold stays narrow:** the version must be a separate trailing token (`\s+v?\d+(\.\d+)*$`), so
+  `s3`, `ec2`, `k8s`, `oauth2` and `c++` are never mistaken for a name plus a version. A digit inside
+  a word is part of the name.
 - **A normalised alias that shadows a *different* skill raises `CatalogueError`** at construction —
   the index refuses to be ambiguous rather than picking a winner silently. The same check covers
   duplicate aliases and canonical names that collide after normalisation.
@@ -124,10 +128,37 @@ with the span that proves it.
 - 2026-11-13 s-20261113-1205: claimed; added `app/matching/` (canonicaliser, match-table models,
   builder, artefact writer) and 21 tests across canonicalisation and matching; ran the matching
   suite and the full ai suite.
+- 2026-11-13 s-20261113-0956: rework from the manager's review — folded the trailing version from the
+  raw text before normalising (`python 3.11` → `python`), added the dotted-version, same-key,
+  narrow-fold and manager-sweep tests (25 in total), corrected the research note.
 
 ## Report
 
-### 2026-11-13 · worker s-20261113-1205
+### 2026-11-13 · worker s-20261113-0956 — the rework (the dotted version)
+
+- changed:
+  - `apps/ai/app/matching/canonicalise.py` — `_key()` is now `normalise(fold_version(text))`: the
+    version is folded from the raw text before punctuation is flattened. `fold_version`'s docstring
+    now spells out the narrow rule. Nothing else in the module moved.
+  - `apps/ai/tests/matching/test_canonicalise.py` — four new tests: the dotted version, the
+    free-text/alias same-key proof, the narrow fold (`s3`, `ec2`, `k8s`, `c++`, `oauth2`), and the
+    manager's full name+version sweep (18 pairs, including Node.js/.NET from T-030c).
+- verified:
+  - `pytest -q tests/matching` → `25 passed`; full ai suite → `178 passed, 2 skipped`.
+  - `ruff check .` clean; `ruff format --check .` → `100 files already formatted`.
+  - the manager's two lines, before/after:
+    `'python 3' → key 'python'` and `'python 3.11' → key 'python'` (they used to be `python` and
+    `python 3`); `django 4.2` → `django`; `spring boot 2.7` → `spring boot`.
+  - the narrow cases did not move: `s3 → s3`, `ec2 → ec2`, `k8s → k8s`, `oauth2 → oauth2`,
+    `c++ → cpp` (alias).
+- issues:
+  - The first report claimed the dotted version folded; it did not. The note is corrected above and
+    the code now matches it.
+  - Node.js / .NET in the manager's sweep resolve because T-030c added those rows — the fix alone
+    did not add them.
+- next: the manager's re-verification of T-031, then T-032.
+
+### 2026-11-13 · worker s-20261113-1205 — the first pass
 
 - changed:
   - `apps/ai/app/matching/canonicalise.py` (new) — exact → alias → normalised canonicalisation with
@@ -269,4 +300,52 @@ fuzzy matcher doing its job). A wider sweep of the whole ecosystem lands at **11
 `express` and `nestjs` are there. The matcher behaved correctly in every case: it reported them as
 unmapped rather than inventing a match. **The manager wrote T-030c** for the catalogue's missing
 skills, so this is a first-class piece of work rather than a surprise inside T-032.
+
+### 2026-11-13 · manager s-20261113-1700 — T-031 verification, the rework (the dotted version) — **accepted**
+
+- verdict: **accepted** — the defect is fixed, the rest of the task stands, and the four-bucket
+  model is unchanged.
+- checked: the fix list, item by item, re-run by the manager; plus the manager's own two sweeps
+  (the CV-word sweep and the name+version sweep) re-measured after the fix.
+
+**The fix is one line, and it is the right one.** `_key()` is now `normalise(fold_version(text))` —
+the trailing version is folded from the **raw** text, before the punctuation is flattened, so "3.11"
+stays one token and is removed whole. Nothing else in the module moved.
+
+**The manager's two lines, before and after:**
+
+| | before | after |
+|---|---|---|
+| `_key("python 3")` | `python` | `python` |
+| `_key("python 3.11")` | `python 3` ✗ | **`python`** ✓ |
+
+The two now **meet on the same key**, which is the whole proof: the catalogue's own alias "python 3"
+and the free text "python 3.11" land on the same skill.
+
+**Re-run by the manager (the real outputs):**
+
+| check | result |
+|---|---|
+| `pytest -q tests/matching` | **25 passed** (21 + the worker's 4 new ones) |
+| `ruff check .` / `ruff format --check .` | `All checks passed!` · `100 files already formatted` |
+| the whole ai suite / the api suite | **179 passed, 1 skipped** · **73 passed** |
+| the fix list, item 1 — fold the raw version first | ✓ every dotted version now folds: `python 3.11`, `python 3.9`, `python 3.12`, `django 4.2`, `spring boot 2.7`, `kubernetes 1.29`, `go 1.21`, `rust 1.75`, `terraform 1.5` |
+| item 2 — the free text and the alias meet | ✓ `_key("python 3") == _key("python 3.11") == "python"`, and both canonicalise to `python` |
+| item 3 — the tests exist | ✓ the dotted-version test, the same-key proof, the narrow-fold test, and the manager's whole name+version sweep as a test |
+| **item 3 — the narrow fold did not move** | ✓ `s3 → s3`, `ec2 → ec2`, `oauth2 → oauth2`, `k8s → kubernetes` (alias), `c++ → cpp` (alias) — a digit inside a word is still not a version |
+| item 4 — the research note | ✓ corrected: it now states that the fold runs on the raw text and records the defect that caused it |
+| item 5 — everything else stands | ✓ the diff touches **only** `canonicalise.py` and the one test file — the matcher, the models, the four-bucket partition, the artefact and the no-model-call guarantee are untouched |
+| **the manager's name+version sweep** | **25 of 25 resolve** — before the rework, 15 of 34 realistic strings failed |
+| **the manager's CV-word sweep** | **178 of 196 resolve (91 %)** — 177 before the rework (T-030c's batch) and 112 of 192 (58 %) before that. The 18 that still miss are the **16 pinned deliberate misses** and two *phrases* that are not separate skills ("Next.js SSR", "Django REST") |
+
+**One thing the manager had to fix in the briefs, and it matters.** The worker reported that *the
+pipeline does not call the matcher yet* — `services/pipeline.py` still stops after the requirements
+artefact, and that file was outside this task's list. Nothing would have produced a match table, a
+score or a report end to end. **The manager gave the wiring to T-033** (the task that makes the
+report): `services/pipeline.py` is now in its file list, and it must call the matcher, then the
+scorer, then the report builder — with an end-to-end check against the running stack.
+
+**Accepted.** The canonicaliser folds what it claims to fold, the matcher is unchanged, and the
+match table is ready for the score.
+
 

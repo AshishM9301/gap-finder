@@ -58,7 +58,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 | T-030 | The skill catalogue: ~300 alias-rich skills, seeded and versioned | [x] | s-20261112-1135 | T-004 | [T-030](T-030-skill-catalogue-seed.md) |
 | T-030b | The course and certification coverage (the catalogue's long tail) | [x] | s-20261113-1020 | T-030 | [T-030b](T-030b-course-and-certification-coverage.md) |
 | T-030c | The catalogue's missing common skills (Node.js and the rest) | [x] | s-20261113-1350 | T-030, T-030b | [T-030c](T-030c-the-catalogue-s-missing-common-skills.md) |
-| T-031 | Canonicalisation + the matcher (exact → alias → normalised, no model) | [ ] | - | T-022, T-030 | [T-031](T-031-canonicalisation-and-the-matcher.md) |
+| T-031 | Canonicalisation + the matcher (exact → alias → normalised, no model) | [x] | s-20261113-0956 | T-022, T-030 | [T-031](T-031-canonicalisation-and-the-matcher.md) |
 | T-032 | The score: the formula, the factors, the bands (code, never the model) | [ ] | - | T-031 | [T-032](T-032-the-score-formula-and-bands.md) |
 | T-033 | The gaps + the required-vs-preferred certs + the `analyses` row | [ ] | - | T-031, T-032 | [T-033](T-033-gaps-and-certifications.md) |
 | T-034 | The learning plan: courses, order, prerequisites, hours, cost | [ ] | - | T-030, T-033 | [T-034](T-034-the-learning-plan.md) |
@@ -84,11 +84,11 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
   the manager. **Q3's briefs are written** (T-030 … T-035) and the quest is open; **Q4 is still
   planned** — the manager writes those files when the quest opens. **Do not start a planned task
   without a file.**
-- **The next task is T-031** — canonicalisation + the matcher, back at `ready` after the manager's
-  verification found one defect (a dotted version like `python 3.11` never folded, so a skill the
-  candidate plainly has was reported as unmapped); the fix list is in its task file. The catalogue
-  is ready for it: **350 skills**, and the manager's own sweep of ~280 CV words now resolves
-  **177 of 196** (it was 112 of 192).
+- **The next task is T-032** — the score: the formula, the factors, the bands, computed in code.
+  The match table is ready for it (T-031, after a rework), and the catalogue underneath it is
+  settled: **350 skills**, and the manager's sweep of ~280 CV words now resolves **178 of 196**.
+- **T-033 owns the wiring**: `services/pipeline.py` calls the matcher, then the scorer, then the
+  report builder — until that lands, nothing produces a match table, a score or a report end to end.
 - New task files are created by the manager from [`_TEMPLATE.md`](_TEMPLATE.md).
 - Raw ideas go to [`../BACKLOG.md`](../BACKLOG.md), not here.
 - A task is **done** only after the manager re-runs its `## Done when` checks and appends a
@@ -1291,6 +1291,45 @@ Both are a true statement going stale — the matcher's code was not touched. **
   accidental.
 
 **Accepted.** The catalogue now covers the words a CV actually uses.
+
+### 2026-11-14 · manager s-20261113-1700 — T-031 verification, the rework (the dotted version) — **accepted**
+
+T-031 came back at `review` after the manager's rework (worker `s-20261113-0956`). **Verdict:
+accepted.**
+
+`pytest -q tests/matching` → **25 passed** · ruff clean, 100 files · the whole ai suite **179
+passed, 1 skipped** · the api suite **73 passed**.
+
+**The fix is one line and it is the right one:** `_key()` is now `normalise(fold_version(text))` —
+the trailing version is folded from the **raw** text, before the punctuation is flattened, so "3.11"
+stays one token and is removed whole. The diff touches **only** `canonicalise.py` and the one test
+file — the matcher, the models, the four-bucket partition, the artefact and the no-model-call
+guarantee are untouched.
+
+**The manager's two lines, before and after:** `_key("python 3")` was `python` and stays `python`;
+`_key("python 3.11")` was `python 3` ✗ and is now **`python`** ✓. The free text and the
+catalogue's own alias **meet on the same key** — which is the whole proof.
+
+**Every item of the fix list, re-run by the manager:** the dotted versions all fold (`python 3.11`,
+`python 3.9`, `django 4.2`, `spring boot 2.7`, `kubernetes 1.29`, `go 1.21`, `rust 1.75`,
+`terraform 1.5`) · the same-key proof holds · the four required tests exist · **the narrow fold did
+not move** (`s3 → s3`, `ec2 → ec2`, `oauth2 → oauth2`, `k8s → kubernetes`, `c++ → cpp`) · the
+research note is corrected and now records the defect that caused it.
+
+**The manager re-measured both sweeps:** the **name+version** sweep is now **25 of 25** (before the
+rework, 15 of 34 realistic strings failed) and the **CV-word** sweep is **178 of 196 (91 %)** — 177
+after T-030c and 112 of 192 (58 %) before that. The 18 that still miss are the **16 pinned
+deliberate misses** and two *phrases* that are not separate skills ("Next.js SSR", "Django REST").
+
+**One thing the manager had to fix in the briefs, and it matters.** The worker reported that *the
+pipeline does not call the matcher yet* — `services/pipeline.py` still stops after the requirements
+artefact, and that file was outside this task's list. Nothing would have produced a match table, a
+score or a report end to end. **The manager gave the wiring to T-033** (the task that makes the
+report): `services/pipeline.py` is now in its file list, and it must call the matcher, then the
+scorer, then the report builder — with an end-to-end check against the running stack.
+
+**Accepted.** The canonicaliser folds what it claims to fold, and the match table is ready for the
+score.
 
 ## Error log
 

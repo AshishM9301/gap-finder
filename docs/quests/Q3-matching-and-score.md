@@ -11,7 +11,7 @@
 | T-030 | The skill catalogue: ~300 alias-rich skills, seeded and versioned | done | T-004 |
 | T-030b | The course and certification coverage (the catalogue's long tail) | done | T-030 |
 | T-030c | The catalogue's missing common skills (Node.js and the rest) | done | T-030, T-030b |
-| T-031 | Canonicalisation + the matcher (exact → alias → normalised, no model) | ready | T-022, T-030 |
+| T-031 | Canonicalisation + the matcher (exact → alias → normalised, no model) | done | T-022, T-030 |
 | T-032 | The score: the formula, the factors, the bands (code, never the model) | ready | T-031 |
 | T-033 | The gaps + the required-vs-preferred certifications + the `analyses` row | ready | T-031, T-032 |
 | T-034 | The learning plan: courses, order, prerequisites, hours, cost | ready | T-030, T-033 |

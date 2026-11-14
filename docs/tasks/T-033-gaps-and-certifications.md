@@ -32,6 +32,11 @@ written to the `analyses` row in the shape the API promises.
   (the profile chain's certifications). The report says **required vs preferred**, with a source.
 - The learning plan (`learning_plan`) is T-034's — write the row with an empty plan and fill it in
   the next task, or land T-034 before T-033. **Say which you did.**
+- **The matcher (T-031) is ready but nothing calls it yet.** `services/pipeline.py` still stops
+  after the requirements artefact. **This task owns the wiring** — it is the task that makes the
+  report, so the pipeline is where the matcher, the scorer and the report builder meet.
+- **The score's coverage denominator counts the RESOLVABLE required requirements only** (T-032) — an
+  unmapped requirement is not a missing skill. The report shows the unmapped ones as a question.
 
 ## Done when
 
@@ -65,6 +70,14 @@ written to the `analyses` row in the shape the API promises.
       scores
 - [ ] `GET /admin/jobs/{id}` shows the report's id and score, not the whole payload (it is a
       diagnostic view, not a data dump)
+- [ ] **the pipeline runs the whole thing**: `services/pipeline.py` calls the matcher (T-031), then
+      the scorer (T-032), then this report builder — so a job's artefacts include the **match
+      table** next to the parsed text, the profile and the requirements, and the `analyses` row is
+      written by the job itself. **This task owns the wiring**, because it is the task that makes
+      the report: the worker on T-031 could not touch `services/pipeline.py`
+- [ ] the end-to-end check runs against the **running stack**: a session → an upload → a JD → the job
+      finishes `done` → the artefacts on disk include the match table → the `analyses` row exists and
+      its `payload` is the object `GET /api/v1/jobs/{id}/result` returns
 
 ## Files you may touch
 
@@ -72,6 +85,7 @@ written to the `analyses` row in the shape the API promises.
 - `apps/ai/app/scoring/**` (read-only)
 - `apps/ai/app/db/models.py` (the `analyses` model)
 - `apps/ai/alembic/**` (the `analyses` revision)
+- `apps/ai/app/services/pipeline.py` (the wiring — call the matcher, then the scorer, then this)
 - `apps/ai/tests/analysis/**`
 
 ## Do not touch

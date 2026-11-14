@@ -50,12 +50,23 @@ def normalise(text: str) -> str:
 
 
 def fold_version(text: str) -> str:
-    """`postgresql 16` → `postgresql`, `python 3.11` → `python`, `v2` → ``."""
+    """`postgresql 16` → `postgresql`, `python 3.11` → `python`, `v2` → ``.
+
+    Narrow on purpose: the version must be a separate trailing token, so `s3`, `ec2`, `k8s`,
+    `oauth2` and `c++` are never mistaken for a name plus a version.
+    """
     return _TRAILING_VERSION.sub("", text).strip()
 
 
 def _key(text: str) -> str:
-    return fold_version(normalise(text))
+    """Fold a trailing version from the **raw** text, then normalise what is left.
+
+    The order is the whole point: `normalise()` flattens punctuation, so running the version fold
+    after it would turn `python 3.11` into `python 3 11` and strip only the `11`, leaving a stray
+    `3`. Folding first keeps `3.11` as one token and removes it whole — which is also how the
+    catalogue's own `python 3` alias folds, so the two meet on the same key.
+    """
+    return normalise(fold_version(text))
 
 
 class Canonicaliser:

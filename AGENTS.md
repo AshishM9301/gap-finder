@@ -398,15 +398,17 @@ gap-finder/
 - **Q0, Q1 and Q2 are complete** (Q2 closed 2026-11-12 with **T-029b**, the worker's **real
   handler**, and **T-029c**, the chains' **one repair pass** — a live analysis no longer dies on a
   single bad model turn, and the chains' strictness does not move on the retry).
-  **Next: T-031** (canonicalisation + the matcher), which is back at `ready` after the manager found
-  a dotted version (`python 3.11`) that never folded. The catalogue is ready for it: **350 skills**,
-  and the manager's sweep of ~280 CV words now resolves **177 of 196**.
+  **Next: T-032** (the score) — the match table is ready for it (T-031, after a rework) and the
+  catalogue underneath is settled: **350 skills**, and the manager's sweep of ~280 CV words resolves
+  **178 of 196**. **T-033 owns the wiring**: `services/pipeline.py` calls the matcher, then the
+  scorer, then the report builder.
 - **Q3 · Matching & score is open** (`docs/quests/Q3-matching-and-score.md`) and its briefs are
   written: **T-030** (the skill catalogue — **done**) → **T-030b** (the course and certification
   coverage — **done**) → **T-030c** (the catalogue's missing common skills — **done**) → **T-031**
-  (canonicalisation + the matcher) → **T-032** (the score) → **T-033** (the gaps + the certs) →
-  **T-034** (the learning plan) → **T-035** (the self-check gate). **Q4 is still planned** — the
-  manager writes those briefs when the quest opens. **Do not start a planned task without a file.**
+  (canonicalisation + the matcher — **done**) → **T-032** (the score) → **T-033** (the gaps + the
+  certs + the wiring) → **T-034** (the learning plan) → **T-035** (the self-check gate). **Q4 is
+  still planned** — the manager writes those briefs when the quest opens.
+  **Do not start a planned task without a file.**
 - **The stack is decided:** Next.js (T3-style) + FastAPI + SQLAlchemy 2 async + Alembic +
   PostgreSQL 17 with **pgvector** + Redis 7 + LangChain v1 (`create_agent`, middleware) + Docker
   Compose. Local disk for files. No S3, no MinIO, no third-party observability.
