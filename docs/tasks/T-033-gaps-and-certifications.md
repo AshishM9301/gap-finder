@@ -37,6 +37,17 @@ written to the `analyses` row in the shape the API promises.
   report, so the pipeline is where the matcher, the scorer and the report builder meet.
 - **The score's coverage denominator counts the RESOLVABLE required requirements only** (T-032) — an
   unmapped requirement is not a missing skill. The report shows the unmapped ones as a question.
+- **`seniority_delta` has no producer yet.** T-032's scorer takes it as an input (-1 / 0 / +1) and
+  refuses anything else. **This task supplies it**: a small **committed title ladder in code** — a
+  table of the words a title uses (`intern`, `junior`, `mid`, `senior`, `staff`, `lead`,
+  `principal`, `head`, `director`) mapped to levels. The delta is the JD's required level minus the
+  candidate's highest role level, clamped to -1 / 0 / +1, and **0** when either side states no
+  title. It is a table, not a model call: the report must be able to say *why* the candidate is
+  under-level.
+- **The gaps carry the catalogue's `importance`** (`docs/API.md` §4 shows it on every `missing`
+  entry) and the gaps are ordered by it, **most important first**. That is what `importance` is
+  for — `docs/PLAN.md` §5's formula does **not** weigh it, so the score and the ordering are two
+  separate things.
 
 ## Done when
 
@@ -55,6 +66,13 @@ written to the `analyses` row in the shape the API promises.
 - [ ] the **certifications** are marked **required** or **preferred**, each with a source (the JD span
       for a requirement, the catalogue for the details), and the ones the candidate holds are
       separated from the ones they are missing
+- [ ] every gap carries the catalogue's **`importance`** and the gaps are ordered by it, **most
+      important first** — a test asserts the order is descending
+- [ ] the **`seniority_delta`** the scorer used is **derived, not assumed**: the title ladder is
+      committed data, the delta is the JD's level minus the candidate's, clamped to -1/0/+1, and it
+      is **0** when either side states no title — a test covers all three cases
+- [ ] the score's **coverage denominator** excludes the unmapped requirements — the report's
+      `required_coverage` matches the scorer's factor exactly
 - [ ] `certs_required` and `certs_missing` are **disjoint** and together cover every certification
       the JD names
 - [ ] `matched`, `missing` and `excess` are **disjoint and complete** — the same invariant the

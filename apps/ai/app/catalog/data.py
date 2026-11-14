@@ -5,8 +5,10 @@ is the pretty form. Aliases are every spelling a CV or a JD actually uses — wi
 (`AD-007b`) they are the whole fuzzy signal, so a skill without aliases can only be found by an
 exact string.
 
-`importance` is what the score weighs (T-032): rare, load-bearing skills sit near 0.9, broad
-context skills near 0.35. `prereqs` must name real rows; the learning plan (T-034) walks them.
+`importance` orders the report: rare, load-bearing skills sit near 0.9, broad context skills near
+0.35, and `docs/API.md` §4 shows it on every gap. It is **not** part of the score's arithmetic —
+`docs/PLAN.md` §5 weights coverage, nice-to-haves, experience and the certificate gate only, and
+the doc is the contract. `prereqs` must name real rows; the learning plan (T-034) walks them.
 Courses and certifications are only attached where a real one is known — an invented course is
 worse than no course.
 """

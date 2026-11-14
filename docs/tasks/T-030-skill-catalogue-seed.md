@@ -84,8 +84,11 @@ learning plan.
   web services`. `nodejs` → `node`, `node.js`, `node js`.
 - **Do not put a skill in the catalogue that you cannot match.** Every alias is a promise that a CV
   using that word will be found.
-- **`importance` feeds the score's weights** — it is how a rare skill counts more than a generic
-  one. The score (T-032) reads it; keep the values meaningful, not random.
+- **`importance` orders the report** — it is how a rare skill is shown above a generic one, and
+  `docs/API.md` §4 carries it on every gap. **It is not part of the score's arithmetic**: §5 of
+  the plan weights coverage, nice-to-haves, experience and the certificate gate only, and the plan
+  is the contract (corrected by the manager on 2026-11-14, after T-032 showed the contradiction).
+  Keep the values meaningful, not random.
 - The courses need **hours** and a **cost** (0 for free) — T-034 sums them for the plan.
 - A committed migration is frozen — the `skill_catalog` revision is a **new** one.
 
@@ -158,7 +161,8 @@ learning plan.
   - `POSTGRES`-side note: the `skill_catalog` table is AI-owned but, like the other AI tables, sits
     in the same database; the api does not read it.
   - The catalogue is not wired into the matcher yet — that is T-031.
-- next: T-031 (canonicalisation + the matcher), which reads `aliases` and `importance`.
+- next: T-031 (canonicalisation + the matcher), which reads the catalogue's `aliases` (the fuzzy
+  signal).
 
 ## Blocker
 

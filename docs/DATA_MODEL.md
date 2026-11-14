@@ -246,7 +246,7 @@ Indexes: `job_id`, `created_at`, `(role, model)`.
 | `display_name` | `text` | `PostgreSQL` |
 | `aliases` | `text[]` | `postgres`, `psql`, `postgre sql` |
 | `category` | `text` | `backend`, `data`, `cloud`, … |
-| `importance` | `float` | 0–1, used by the score weights |
+| `importance` | `float` | 0–1 — orders the report's gaps (`docs/API.md` §4 shows it per gap). It is **not** part of the score's arithmetic: `docs/PLAN.md` §5 weights coverage, nice-to-haves, experience and the certificate gate only |
 | `certs` | `jsonb` | `[{name, issuer, required_hint, url, validity_months}]` |
 | `courses` | `jsonb` | `[{name, provider, url, hours, price_usd, free, level}]` |
 | `prereqs` | `text[]` | for the learning-plan ordering |

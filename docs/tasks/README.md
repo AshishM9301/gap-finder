@@ -59,7 +59,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 | T-030b | The course and certification coverage (the catalogue's long tail) | [x] | s-20261113-1020 | T-030 | [T-030b](T-030b-course-and-certification-coverage.md) |
 | T-030c | The catalogue's missing common skills (Node.js and the rest) | [x] | s-20261113-1350 | T-030, T-030b | [T-030c](T-030c-the-catalogue-s-missing-common-skills.md) |
 | T-031 | Canonicalisation + the matcher (exact → alias → normalised, no model) | [x] | s-20261113-0956 | T-022, T-030 | [T-031](T-031-canonicalisation-and-the-matcher.md) |
-| T-032 | The score: the formula, the factors, the bands (code, never the model) | [ ] | - | T-031 | [T-032](T-032-the-score-formula-and-bands.md) |
+| T-032 | The score: the formula, the factors, the bands (code, never the model) | [x] | s-20261114-0952 | T-031 | [T-032](T-032-the-score-formula-and-bands.md) |
 | T-033 | The gaps + the required-vs-preferred certs + the `analyses` row | [ ] | - | T-031, T-032 | [T-033](T-033-gaps-and-certifications.md) |
 | T-034 | The learning plan: courses, order, prerequisites, hours, cost | [ ] | - | T-030, T-033 | [T-034](T-034-the-learning-plan.md) |
 | T-035 | The self-check gate: six checks + one repair pass + `low_confidence` | [ ] | - | T-026, T-033, T-034 | [T-035](T-035-the-self-check-gate.md) |
@@ -84,11 +84,14 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
   the manager. **Q3's briefs are written** (T-030 … T-035) and the quest is open; **Q4 is still
   planned** — the manager writes those files when the quest opens. **Do not start a planned task
   without a file.**
-- **The next task is T-032** — the score: the formula, the factors, the bands, computed in code.
-  The match table is ready for it (T-031, after a rework), and the catalogue underneath it is
-  settled: **350 skills**, and the manager's sweep of ~280 CV words now resolves **178 of 196**.
-- **T-033 owns the wiring**: `services/pipeline.py` calls the matcher, then the scorer, then the
-  report builder — until that lands, nothing produces a match table, a score or a report end to end.
+- **The next task is T-033** — the gaps, the certifications, **and the wiring**: `services/pipeline.py`
+  calls the matcher (T-031), then the scorer (T-032), then the report builder, and the job writes
+  the `analyses` row. Until that lands, nothing produces a match table, a score or a report end to
+  end. T-033 also derives the scorer's inputs (the title ladder for `seniority_delta`) and orders
+  the gaps by the catalogue's `importance`.
+- **The score is settled**: `PLAN.md` §5 in code, the weights in one versioned config
+  (`score-v1`), and the manager recomputed ten cases out of the **document's own formula** — the
+  scorer agrees on every one.
 - New task files are created by the manager from [`_TEMPLATE.md`](_TEMPLATE.md).
 - Raw ideas go to [`../BACKLOG.md`](../BACKLOG.md), not here.
 - A task is **done** only after the manager re-runs its `## Done when` checks and appends a
@@ -1330,6 +1333,51 @@ scorer, then the report builder — with an end-to-end check against the running
 
 **Accepted.** The canonicaliser folds what it claims to fold, and the match table is ready for the
 score.
+
+### 2026-11-14 · manager s-20261114-1200 — T-032 verification (the score) — **accepted**
+
+T-032 came back at `review` (worker `s-20261114-0952`). **Verdict: accepted.**
+
+`pytest -q tests/scoring` → **16 passed, 1 skipped** · ruff clean, 105 files · the whole ai suite
+**194 passed, 3 skipped** · the api suite **73 passed**.
+
+**The manager's own arithmetic check** — the one the brief did not ask for: the manager **parsed
+the formula out of `docs/PLAN.md` at run time** (not out of the code), recomputed ten cases by hand
+and compared them with the scorer. **They agree on every one**: everything perfect (100.0 strong) ·
+one required missing (72.5 moderate) · no required skills (85.0 strong) · no nice-to-haves (100.0
+strong) · a missing required cert (90.0 **moderate**) · one year short (90.0 strong) · one level
+under (90.0 strong) · over-qualified (100.0 strong, unchanged) · both short (80.0 strong). The six
+factors, the five-run determinism, the four edge cases, the single rounding and the no-model-call
+guarantee were all re-run too.
+
+**The doc check, run both ways:** the image ships `app/` and `tests/`, not `docs/` (the build
+context is `apps/ai`), so the test skips there — **the manager copied the real `docs/PLAN.md` into
+the container and ran it: it passes.** The check is real; it just cannot see the doc from inside
+the image. **T-043's CI gate will have to run from a checkout** for it to be live there.
+
+**The three things the worker raised, and the manager's decisions:**
+
+1. **The band — the manager's brief was wrong and the worker was right.** The brief said a missing
+   required certification takes the band to `weak`; `PLAN.md` §5 says a missing required cert
+   **caps** the band at `moderate` (it removes `strong` and costs 10 points, but cannot turn a 90
+   into a `weak`). The worker followed the **document**, corrected the brief's line in place, and
+   recorded the discrepancy instead of quietly changing the code. **Accepted** — the tests assert
+   both halves.
+2. **`importance` is not in the score — the document wins, and the manager fixed the stale claims.**
+   §5 has no importance term, so the scorer does not read it; inventing a weight would make the
+   score disagree with the documented formula. But that left **three files claiming the opposite**
+   (the catalogue's docstring, T-030's brief, `docs/DATA_MODEL.md`) and a column with no consumer.
+   **The manager corrected all three** — and found the consumer in the contract: **`docs/API.md` §4
+   already shows `importance` on every `missing` entry.** So `importance` **orders the report**, it
+   does not enter the arithmetic, and **T-033's brief now requires** the gaps to carry it and to be
+   ordered by it.
+3. **`seniority_delta` had no producer** — the scorer takes it as an input, so the score would have
+   shipped with a permanently-zero term. **The manager gave it to T-033**: a small **committed
+   title ladder in code** (intern → junior → mid → senior → staff → lead → principal → head →
+   director), the delta being the JD's level minus the candidate's, clamped, and **0** when either
+   side states no title. A table, not a model call — the report has to be able to say *why*.
+
+**Accepted.** The score is code, it is the documented formula, and the factors explain it.
 
 ## Error log
 

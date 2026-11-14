@@ -1,0 +1,150 @@
+"""The score, in code. No model call, no randomness, no clock.
+
+`PLAN.md` §5 (made total by `AD-011`):
+
+    required_coverage = matched(required skills) / total(required skills)
+    nice_to_have      = matched(nice-to-have skills) / total(nice-to-have skills)
+    experience_delta  = clamp(years_required - years_evidence, -1, +1)
+    seniority_delta   = -1 (over) | 0 (par) | +1 (under)
+    cert_gate         = 1.0 if every required cert is held else 0.0
+    experience_fit    = clamp(1 - (max(0, experience_delta) + max(0, seniority_delta)) / 2, 0, 1)
+    score = 100 * (0.55*required_coverage + 0.15*nice_to_have
+                   + 0.20*experience_fit + 0.10*cert_gate)
+
+Coverage counts **resolvable** requirements only: an `unmapped` requirement is a question about our
+catalogue, not a gap for the candidate, so it is not in the denominator (T-031's fourth bucket). A
+JD that lists the same required skill twice keeps two rows, so the denominator counts the JD's own
+repetition.
+"""
+
+import re
+from collections.abc import Mapping, Sequence
+
+from app.matching.models import MatchTable
+from app.scoring.config import SCORING, ScoringConfig
+from app.scoring.models import Band, CertificationCheck, ScoreFactors, ScoreResult
+
+_CERT_NOISE = re.compile(r"[^a-z0-9]+")
+
+
+def _clamp(value: float, low: float, high: float) -> float:
+    return max(low, min(high, value))
+
+
+def _ratio(matched: int, total: int) -> float:
+    """No requirement of this kind → nothing is missing, so the factor is 1.0 (not a zero)."""
+    if total == 0:
+        return 1.0
+    return matched / total
+
+
+def _cert_key(name: str) -> str:
+    return _CERT_NOISE.sub("", name.casefold())
+
+
+def band_for(
+    score: float,
+    *,
+    required_gap: bool,
+    cert_gate: float,
+    config: ScoringConfig = SCORING,
+) -> Band:
+    """The documented bands, in order. `strong` also needs no gap and the certificate gate."""
+    if score >= config.strong_score and not required_gap and cert_gate == 1.0:
+        return "strong"
+    if score >= config.moderate_score:
+        return "moderate"
+    return "weak"
+
+
+def score_match_table(
+    table: MatchTable,
+    *,
+    years_required: float | None = None,
+    years_evidence: float | None = None,
+    seniority_delta: int = 0,
+    required_certifications: Sequence[str] = (),
+    held_certifications: Sequence[str] = (),
+    config: ScoringConfig = SCORING,
+) -> ScoreResult:
+    """Compute the score from the match table and the experience/certificate inputs."""
+    if seniority_delta not in (-1, 0, 1):
+        raise ValueError("seniority_delta must be -1, 0 or +1")
+
+    required_rows = [row for row in table.matched + table.missing if row.required]
+    nice_rows = [row for row in table.matched + table.missing if not row.required]
+    required_matched = sum(1 for row in table.matched if row.required)
+    nice_matched = sum(1 for row in table.matched if not row.required)
+
+    required_coverage = _ratio(required_matched, len(required_rows))
+    nice_to_have = _ratio(nice_matched, len(nice_rows))
+
+    if years_required is None or years_evidence is None:
+        experience_delta = 0.0
+    else:
+        experience_delta = _clamp(float(years_required) - float(years_evidence), -1.0, 1.0)
+
+    experience_fit = _clamp(
+        1.0 - (max(0.0, experience_delta) + max(0.0, float(seniority_delta))) / 2.0,
+        0.0,
+        1.0,
+    )
+
+    held_keys = {_cert_key(name) for name in held_certifications}
+    checks = [
+        CertificationCheck(name=name, required=True, held=_cert_key(name) in held_keys)
+        for name in required_certifications
+    ]
+    cert_gate = 1.0 if all(check.held for check in checks) else 0.0
+
+    factors = ScoreFactors(
+        required_coverage=required_coverage,
+        nice_to_have=nice_to_have,
+        experience_fit=experience_fit,
+        cert_gate=cert_gate,
+        experience_delta=experience_delta,
+        seniority_delta=int(seniority_delta),
+    )
+
+    raw = 100.0 * (
+        config.required_coverage * required_coverage
+        + config.nice_to_have * nice_to_have
+        + config.experience_fit * experience_fit
+        + config.cert_gate * cert_gate
+    )
+    score = round(raw, 1)
+    required_gap = required_matched < len(required_rows)
+
+    return ScoreResult(
+        score=score,
+        band=band_for(score, required_gap=required_gap, cert_gate=cert_gate, config=config),
+        factors=factors,
+        weights_version=config.version,
+        required_total=len(required_rows),
+        required_matched=required_matched,
+        nice_total=len(nice_rows),
+        nice_matched=nice_matched,
+        unmapped_requirements=len([row for row in table.unmapped if row.side == "requirement"]),
+        required_gap=required_gap,
+        certifications=checks,
+    )
+
+
+def recompute_score(
+    factors: ScoreFactors | Mapping[str, float],
+    *,
+    config: ScoringConfig = SCORING,
+) -> float:
+    """The arithmetic check: the stored factors must reproduce the stored score exactly."""
+    values = (
+        factors.model_dump()
+        if isinstance(factors, ScoreFactors)
+        else ScoreFactors.model_validate(factors).model_dump()
+    )
+    raw = 100.0 * (
+        config.required_coverage * float(values["required_coverage"])
+        + config.nice_to_have * float(values["nice_to_have"])
+        + config.experience_fit * float(values["experience_fit"])
+        + config.cert_gate * float(values["cert_gate"])
+    )
+    return round(raw, 1)

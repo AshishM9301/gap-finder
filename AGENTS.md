@@ -398,16 +398,16 @@ gap-finder/
 - **Q0, Q1 and Q2 are complete** (Q2 closed 2026-11-12 with **T-029b**, the worker's **real
   handler**, and **T-029c**, the chains' **one repair pass** — a live analysis no longer dies on a
   single bad model turn, and the chains' strictness does not move on the retry).
-  **Next: T-032** (the score) — the match table is ready for it (T-031, after a rework) and the
-  catalogue underneath is settled: **350 skills**, and the manager's sweep of ~280 CV words resolves
-  **178 of 196**. **T-033 owns the wiring**: `services/pipeline.py` calls the matcher, then the
-  scorer, then the report builder.
+  **Next: T-033** — the gaps, the certifications, **and the wiring**: `services/pipeline.py` calls
+  the matcher (T-031), then the scorer (T-032), then the report builder. The score is settled:
+  `PLAN.md` §5 in code, the weights in one versioned config (`score-v1`), and the manager recomputed
+  ten cases out of the **document's own formula** — the scorer agrees on every one.
 - **Q3 · Matching & score is open** (`docs/quests/Q3-matching-and-score.md`) and its briefs are
   written: **T-030** (the skill catalogue — **done**) → **T-030b** (the course and certification
   coverage — **done**) → **T-030c** (the catalogue's missing common skills — **done**) → **T-031**
-  (canonicalisation + the matcher — **done**) → **T-032** (the score) → **T-033** (the gaps + the
-  certs + the wiring) → **T-034** (the learning plan) → **T-035** (the self-check gate). **Q4 is
-  still planned** — the manager writes those briefs when the quest opens.
+  (canonicalisation + the matcher — **done**) → **T-032** (the score — **done**) → **T-033** (the
+  gaps + the certs + the wiring) → **T-034** (the learning plan) → **T-035** (the self-check gate).
+  **Q4 is still planned** — the manager writes those briefs when the quest opens.
   **Do not start a planned task without a file.**
 - **The stack is decided:** Next.js (T3-style) + FastAPI + SQLAlchemy 2 async + Alembic +
   PostgreSQL 17 with **pgvector** + Redis 7 + LangChain v1 (`create_agent`, middleware) + Docker
