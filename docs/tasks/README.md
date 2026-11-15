@@ -62,7 +62,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 | T-032 | The score: the formula, the factors, the bands (code, never the model) | [x] | s-20261114-0952 | T-031 | [T-032](T-032-the-score-formula-and-bands.md) |
 | T-033 | The gaps + the required-vs-preferred certs + the `analyses` row + the wiring | [x] | s-20261114-1129 | T-031, T-032 | [T-033](T-033-gaps-and-certifications.md) |
 | T-034 | The learning plan: courses, order, prerequisites, hours, cost | [x] | s-20261114-1314 | T-030, T-033 | [T-034](T-034-the-learning-plan.md) |
-| T-035 | The self-check gate: six checks + one repair pass + `low_confidence` | [ ] | - | T-026, T-033, T-034 | [T-035](T-035-the-self-check-gate.md) |
+| T-035 | The self-check gate: six checks + one repair pass + `low_confidence` | [x] | s-20261115-1234 | T-026, T-033, T-034 | [T-035](T-035-the-self-check-gate.md) |
 
 ## Q4 · Report & polish — *goal: the report, the download, /ops, the CI gate, the server*
 
@@ -84,9 +84,17 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
   the manager. **Q3's briefs are written** (T-030 … T-035) and the quest is open; **Q4 is still
   planned** — the manager writes those files when the quest opens. **Do not start a planned task
   without a file.**
-- **The next task is T-035** — the self-check gate: six deterministic checks, **one** repair pass,
-  then the report ships with `low_confidence` and the failed check names. The report, the score and
-  the plan are all in place; the gate is the last piece of Q3.
+- **Q3 is complete** (2026-11-15): T-030 … T-035, every task verified by the manager. The
+  catalogue (350 skills, 203 courses, no dead links), the matcher, the score, the report row and
+  the learning plan, and the gate — six checks, **one** repair pass, and the doubt made visible.
+- **Next: T-043** (the golden eval and the CI gate) is not written yet; **Q4's briefs** are still
+  to come. **Do not start a planned task without a file.**
+- **One product note for the report page (Q4/T-040):** the **freshness** check fails when a
+  certification the report claims is held carries **no date**, so most reports that mention a
+  certification carry the badge. The contract stands (`ARCHITECTURE.md` §7 now records the
+  trade-off), the badge is specific (`failed_checks` names `freshness`), and the payload carries the
+  CV's span — so **the report page must show the certification's date status**, or the badge is
+  noise.
 - **A report computed from nothing can no longer ship** (T-033): an empty catalogue fails the job,
   and a JD the catalogue cannot resolve fails the job — both with a fixed sentence and **no**
   report row. The manager verified all three states live.
@@ -1472,6 +1480,57 @@ nice-to-have gaps after required ones with no `required` flag in the contract's 
 order is the only signal** — **T-035's gate** should check the order is the required-first one.
 
 **Accepted.** The plan is code, the courses are the catalogue's, and the plan and the gaps agree.
+
+### 2026-11-15 · manager s-20261115-1600 — T-035 verification (the self-check gate) — **accepted** — **Q3 closed**
+
+T-035 came back at `review` (worker `s-20261115-1234`). **Verdict: accepted**, with one product
+decision recorded and one requirement handed to Q4.
+
+`pytest -q tests/evaluation` → **31 passed** (the manager read every test's name against the
+brief's list) · the whole ai suite **262 passed, 2 skipped** · the api suite **73 passed** · ruff
+clean, 124 files.
+
+**The six checks** are `schema`, `evidence`, `coverage`, `arithmetic`, `catalogue`, `freshness` —
+the contract's names, in the contract's order, and **stable** (the test asserts the tuple). Each is
+tested by a report violating only that one, and a deliberately corrupted report (a gap with no
+evidence **and** a score that does not match its factors) is caught by **two** checks. The repair
+happens **exactly once** and only drops courses/certs the catalogue does not carry — it never
+rewrites a number and never invents evidence. The gate **never loops**, and two tests plant a
+marker and assert the report's content never reaches the gate's output or a log line. The critic
+runs only when the checks pass and only when a judge model is configured, sees the numbers and
+names and **never** the evidence text, and can only turn an `accept` into a `reject`; the test
+asserts the judge is a **different model** from the generator.
+
+**The manager's live gate, two states:**
+
+| the CV's certification | the result |
+|---|---|
+| "…obtained in 2023." | the job **done**, `low_confidence=false`, `failed_checks=[]` |
+| "…" (no date) | the job **done**, `low_confidence=true`, `failed_checks=["freshness"]` |
+
+**And the rule that matters most: the report still ships.** A failed check is not a blocked user —
+the job ends `done`, the row and the payload carry the same doubt, and `failed_checks` says which.
+The payload's top level is still the contract's **16 keys** (the manager counted them live); the
+two additive keys (`requirement`, `held_evidence`) live inside the entries.
+
+### The product decision: the freshness rule fires often, and that is now written down
+
+The worker flagged it exactly as it should: *"the **freshness** rule will fire on most CVs
+(certifications rarely carry a date) … the rule needs a manager decision."*
+
+**The manager's decision: the contract stands.** Three documents say it — `ARCHITECTURE.md` §7,
+`PLAN.md` and the brief — and the worker implemented it faithfully and raised the concern rather
+than quietly softening it. The badge is **specific** (`failed_checks` names `freshness`), the
+payload carries the CV's own span for the certification, and a rule that fires on 80 % of reports
+is a product decision to change **in the docs**, not a quiet code change. **The manager recorded
+the trade-off in `docs/ARCHITECTURE.md` §7**, where the rule lives.
+
+**And the half that makes the badge useful:** the manager handed **Q4's report page (T-040)** the
+requirement to **show the certification's date status** — the entry carries the CV's span, so the
+page can show *"held ✓ (no date in your CV)"*. A badge the user cannot act on is noise; a badge
+that says what is uncertain is information.
+
+**Q3 is complete.** T-030 … T-035, every task verified by the manager.
 
 ### 2026-11-14 · manager s-20261114-1400 — T-033 verification (the gaps, the certs and the wiring) — **rework**
 

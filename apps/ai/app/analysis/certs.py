@@ -73,9 +73,10 @@ def certification_report(
     profile: CandidateProfile,
     catalogue: Mapping[str, CatalogueCert],
     jd_text: str,
+    cv_text: str = "",
 ) -> CertificationReport:
     """One entry per certification the JD names — required or preferred, held or missing."""
-    held_profile = {cert_key(name) for name in (cert.name for cert in profile.certifications)}
+    held_profile = {cert_key(cert.name): cert for cert in profile.certifications}
     report = CertificationReport()
     seen: set[str] = set()
 
@@ -86,7 +87,8 @@ def certification_report(
         seen.add(key)
 
         known = find_catalogue_cert(catalogue, key)
-        held = key in held_profile
+        held_cert = held_profile.get(key)
+        held = held_cert is not None
         report.entries.append(
             {
                 "name": requirement.name,
@@ -94,6 +96,9 @@ def certification_report(
                 "required": requirement.required,
                 "held": held,
                 "evidence": _evidence_text(jd_text, requirement.evidence),
+                "held_evidence": (
+                    _evidence_text(cv_text, held_cert.evidence) if held_cert else None
+                ),
             }
         )
         if not held:

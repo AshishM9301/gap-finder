@@ -398,16 +398,16 @@ gap-finder/
 - **Q0, Q1 and Q2 are complete** (Q2 closed 2026-11-12 with **T-029b**, the worker's **real
   handler**, and **T-029c**, the chains' **one repair pass** — a live analysis no longer dies on a
   single bad model turn, and the chains' strictness does not move on the retry).
-  **Next: T-035** (the self-check gate) — the last piece of Q3: six deterministic checks, **one**
-  repair pass, then the report ships with `low_confidence` and the failed check names. The report,
-  the score and the learning plan are all in place.
-- **Q3 · Matching & score is open** (`docs/quests/Q3-matching-and-score.md`) and its briefs are
-  written: **T-030** (the skill catalogue — **done**) → **T-030b** (the course and certification
-  coverage — **done**) → **T-030c** (the catalogue's missing common skills — **done**) → **T-031**
-  (canonicalisation + the matcher — **done**) → **T-032** (the score — **done**) → **T-033** (the
-  gaps + the certs + the wiring — **done**) → **T-034** (the learning plan — **done**) → **T-035**
-  (the self-check gate). **Q4 is still planned** — the manager writes those briefs when the quest
-  opens. **Do not start a planned task without a file.**
+  **Q3 is complete** (2026-11-15): T-030 … T-035, every task verified by the manager — the
+  catalogue (350 skills, 203 courses, no dead links), the matcher, the score, the report row and
+  the learning plan, and the gate (six checks, **one** repair pass, the doubt made visible).
+  **Next: Q4's briefs** (the report page, the download, `/ops`, the golden eval, the prod compose)
+  — **T-043 and T-040 are not written yet; do not start a planned task without a file.**
+- **Q3 · Matching & score is complete** (`docs/quests/Q3-matching-and-score.md`): **T-030** (the
+  skill catalogue) → **T-030b** (the course and certification coverage) → **T-030c** (the missing
+  common skills) → **T-031** (canonicalisation + the matcher) → **T-032** (the score) → **T-033**
+  (the gaps + the certs + the wiring) → **T-034** (the learning plan) → **T-035** (the self-check
+  gate) — all **done**.
 - **The stack is decided:** Next.js (T3-style) + FastAPI + SQLAlchemy 2 async + Alembic +
   PostgreSQL 17 with **pgvector** + Redis 7 + LangChain v1 (`create_agent`, middleware) + Docker
   Compose. Local disk for files. No S3, no MinIO, no third-party observability.

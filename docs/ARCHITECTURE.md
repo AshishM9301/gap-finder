@@ -191,6 +191,15 @@ Then an **LLM critic** (a rubric + a structured verdict) on a cheap model, then 
 Still failing → the report ships with a **low-confidence** badge and the list of failed checks. Never
 an infinite judge loop; never a silently wrong report.
 
+> **The freshness rule fires often, and that is a product decision to revisit, not a bug.** A CV that
+> names a certification without a date fails check 6, so most reports that mention a certification
+> carry the badge. The rule is here on purpose (three documents say it, and the worker on T-035
+> implemented it faithfully and flagged the noise) — the badge is **specific** (`failed_checks` names
+> `freshness`) and the report carries the CV's own span for the certification, so the page can say
+> *why*. If the product wants a quieter badge, **the rule changes here and in `PLAN.md` — not in the
+> code**; a report page that shows the certification's date status is the other half of the answer.
+
+
 ## 8. Middleware stack (LangChain v1 built-ins)
 
 | Middleware | Why here |

@@ -6,6 +6,7 @@ The chains record their own `llm_calls` rows — this module never records a mod
 
 import uuid
 from dataclasses import asdict
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -41,6 +42,7 @@ from app.chains.support import pages_from_documents
 from app.core.config import get_settings
 from app.db.models import Task
 from app.db.models import TaskReport as TaskReportRow
+from app.evaluation import GateContext, critique, repair_catalogue, run_gate
 from app.llm.registry import model_for
 from app.matching import Canonicaliser, build_match_table
 from app.parsers import (
@@ -289,6 +291,7 @@ async def run_analysis_pipeline(
         profile=profile,
         catalogue=catalogue_certs(catalogue_rows),
         jd_text=jd_text,
+        cv_text=cv_text,
     )
     narrative = await write_narrative(
         context.db,
@@ -314,6 +317,22 @@ async def run_analysis_pipeline(
         models={"manager": str(manager_model), "worker": str(worker_model)},
         plan=plan,
     )
+
+    # The self-check gate: six checks, one repair, then the doubt made visible (T-035).
+    gate = await run_gate(
+        payload,
+        context=GateContext(catalogue_rows=catalogue_rows, table=match_table),
+        repair=partial(repair_catalogue, catalogue_rows=catalogue_rows),
+        critic=(
+            (lambda report: critique(context.db, job_id=job.id, report=report))
+            if settings.judge_is_configured
+            else None
+        ),
+    )
+    payload = dict(gate.report)
+    payload["low_confidence"] = gate.low_confidence
+    payload["failed_checks"] = gate.failed_checks
+
     await write_analysis(context.db, job_id=job.id, payload=payload)
     await context.emit(
         step="score",
@@ -418,5 +437,11 @@ async def run_analysis_pipeline(
         step="report",
         status="ok",
         message="Report ready.",
-        payload={"score": scored.score, "band": scored.band, "artifacts": len(artifacts)},
+        payload={
+            "score": scored.score,
+            "band": scored.band,
+            "low_confidence": gate.low_confidence,
+            "failed_checks": gate.failed_checks,
+            "artifacts": len(artifacts),
+        },
     )

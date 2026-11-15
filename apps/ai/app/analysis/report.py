@@ -77,6 +77,7 @@ def _certs_for(skill: str, certs: dict[str, list[dict[str, Any]]]) -> list[dict[
 def _matched_entry(row: MatchRow, cv_text: str, jd_text: str) -> dict[str, Any]:
     return {
         "skill": row.canonical,
+        "requirement": row.requirement,
         "jd_evidence": span_text(jd_text, row.jd_evidence),
         "doc_evidence": (
             span_text(cv_text, row.profile_evidence) if row.profile_evidence else None
@@ -95,6 +96,7 @@ def _missing_entry(
 ) -> dict[str, Any]:
     return {
         "skill": row.canonical,
+        "requirement": row.requirement,
         "importance": importance.get(row.canonical, 0.5),
         "required": row.required,
         "jd_evidence": span_text(jd_text, row.jd_evidence),

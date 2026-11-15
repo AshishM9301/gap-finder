@@ -15,7 +15,7 @@
 | T-032 | The score: the formula, the factors, the bands (code, never the model) | done | T-031 |
 | T-033 | The gaps + the required-vs-preferred certifications + the `analyses` row + the wiring | done | T-031, T-032 |
 | T-034 | The learning plan: courses, order, prerequisites, hours, cost | ready | T-030, T-033 |
-| T-035 | The self-check gate: six checks + one repair pass + `low_confidence` | ready | T-026, T-033, T-034 |
+| T-035 | The self-check gate: six checks + one repair pass + `low_confidence` | done | T-026, T-033, T-034 |
 
 Each task has a file with runnable `## Done when` checks: [`T-030`](../tasks/T-030-skill-catalogue-seed.md) ·
 [`T-030b`](../tasks/T-030b-course-and-certification-coverage.md) ·
@@ -41,6 +41,7 @@ Each task has a file with runnable `## Done when` checks: [`T-030`](../tasks/T-0
 - A deliberately corrupted report (a gap with no evidence, a score that does not match its factors)
   is **rejected** by the gate, gets one repair pass, and — if it still fails — ships with
   `low_confidence: true` and the failed check names.
+- **Q3 is complete** (2026-11-15): T-030 … T-035, every task verified by the manager.
 
 ## Notes
 
