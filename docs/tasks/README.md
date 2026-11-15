@@ -68,7 +68,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 
 | ID | Task | Status | Owner | Depends | Brief |
 |---|---|---|---|---|---|
-| T-040 | Report API + SSE progress UI + the report page | [ ] | - | T-023, T-035 | [T-040](T-040-the-report-page.md) |
+| T-040 | Report API + SSE progress UI + the report page | [x] | s-20261115-1547 | T-023, T-035 | [T-040](T-040-the-report-page.md) |
 | T-041 | Download the report (md + json) + end session | [ ] | - | T-040, T-012 | [T-041](T-041-download-and-end-session.md) |
 | T-042 | The `/ops` usage page | [ ] | - | T-020 | [T-042](T-042-the-ops-page.md) |
 | T-043 | The golden dataset + the pytest gate + CI | [ ] | - | T-035 | [T-043](T-043-the-golden-dataset-and-ci.md) |
@@ -82,11 +82,12 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 
 - **Q0, Q1 and Q2 are done**, and so is **Q3** (T-030 … T-035, every task verified by the
   manager). **Q4's briefs are written** (T-040 … T-046) and the quest is open.
-- **Next: T-040** (rework) — the report page is built and the whole flow works in a browser (the
-  Analyse button is live, the progress streams, the four tabs render, the SSE is **resumable**), but
-  the manager's **Lighthouse audit** found three **accessibility regressions** on it — the wizard
-  scores **1.00 with zero violations**, the report page **0.91** — and the first load logs a **404**
-  because the analyses list asks before a session exists. The fix list is in its task file.
+- **Next: T-041** — the download (**Markdown + JSON**) and **"End session"** on the report page.
+  Note the defect the manager found while writing the brief: **the download's `?format=json`
+  returns Markdown today** — a file that lies about its own type.
+- **The report page works and is accessible**: the wizard's **Analyse** button is live, the progress
+  streams, the four tabs render, the SSE is **resumable**, and both pages score **1.00 with zero
+  Lighthouse violations**.
 - **One product note for the report page (Q4/T-040):** the **freshness** check fails when a
   certification the report claims is held carries **no date**, so most reports that mention a
   certification carry the badge. The contract stands (`ARCHITECTURE.md` §7 now records the
@@ -1572,6 +1573,29 @@ to the analyses"* link would close the loop — **say what you do about it in th
 **Everything else stands** — the view model, the typed client, the four tabs, the evidence popovers,
 the date status, the badge, the resumable progress, the direct-to-origin SSE and the api's
 score/band on the list are accepted as they are.
+
+### 2026-11-13 · manager s-20261113-2100 — T-040 verification, the rework — **accepted**
+
+T-040 came back at `review` after the manager's rework (worker `s-20261115-1547`). **Verdict:
+accepted** — both findings are closed, verified in a real browser and by the audit that found them.
+
+`pnpm test` → **47 passed** · lint / typecheck / build → all exit 0 · the api suite **74 passed** ·
+the ai suite **262 passed, 3 skipped** · ruff clean on both.
+
+- **The Lighthouse audit on the report page: accessibility 1.00, best-practices 1.00, SEO 1.00,
+  ZERO violations** (it was 0.91 with three). The factor rows are a `<ul>`/`<li>` list now and each
+  panel starts with an `<h2>`, so the page is h1 → h2 → h3.
+- **The wizard still scores 1.00 / 1.00 / 1.00 with zero violations** — the baseline is intact.
+- **A fresh tab's first load: no console errors and no `GET /api/v1/jobs` request at all.** The
+  per-tab flag (`sessionStorage` + a change event) is set by the upload, by a successful report
+  load and cleared by "End session"; the list query is enabled only when a session exists.
+- The flow, again, from a fresh tab: upload → JD → Next → **"Ready to analyse."** → **Analyse** →
+  the live progress → the report.
+- **The analyses list shows "62.5 / 100 · moderate"** with the created time once the analysis
+  finished, and it links to the report.
+- **"Back to the analyses"** — the manager's observation — is there, navigates **client-side** (no
+  reload, so the session survives) and lands on the populated list.
+- The console is **clean** through the whole flow.
 
 ### 2026-11-15 · manager s-20261115-1700 — Q4's briefs written (seven files)
 

@@ -4,6 +4,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 
 import { ApiError, endSession } from "@/lib/api/client";
+import { clearSessionActive } from "@/lib/session/active";
 
 export function EndSession({ onEnded }: Readonly<{ onEnded: () => void }>) {
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -12,6 +13,7 @@ export function EndSession({ onEnded }: Readonly<{ onEnded: () => void }>) {
   const mutation = useMutation({
     mutationFn: () => endSession(),
     onSuccess: () => {
+      clearSessionActive();
       dialogRef.current?.close();
       onEnded();
     },

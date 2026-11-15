@@ -58,17 +58,17 @@ export function ScoreHeader({ report }: Readonly<{ report: JobReport }>) {
         </div>
       ) : null}
 
-      <dl className="mt-6 grid gap-3 text-sm sm:grid-cols-2">
+      <ul className="mt-6 grid gap-3 text-sm sm:grid-cols-2">
         {factorRows(report.factors).map((row) => (
-          <div key={row.label} className="rounded-xl border border-(--line) px-4 py-3">
+          <li key={row.label} className="rounded-xl border border-(--line) px-4 py-3">
             <div className="flex items-baseline justify-between gap-3">
-              <dt className="font-medium text-(--ink)">{row.label}</dt>
-              <dd className="font-mono text-(--ink)">{row.value}</dd>
+              <span className="font-medium text-(--ink)">{row.label}</span>
+              <span className="font-mono text-(--ink)">{row.value}</span>
             </div>
             <p className="mt-1 text-xs text-(--muted)">{row.detail}</p>
-          </div>
+          </li>
         ))}
-      </dl>
+      </ul>
     </section>
   );
 }

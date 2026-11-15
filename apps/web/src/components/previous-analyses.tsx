@@ -2,8 +2,10 @@
 
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
+import { useSyncExternalStore } from "react";
 
 import { listJobs } from "@/lib/api/client";
+import { hasActiveSession, onSessionActiveChange } from "@/lib/session/active";
 
 function statusLine(status: string): string {
   if (status === "done") return "done";
@@ -13,11 +15,24 @@ function statusLine(status: string): string {
 }
 
 export function PreviousAnalyses() {
+  // Nothing is asked until this tab has a session: a first load must be silent (the API answers
+  // 404 for every session-scoped route without one).
+  const active = useSyncExternalStore(
+    onSessionActiveChange,
+    hasActiveSession,
+    () => false,
+  );
+
   const { data, isPending } = useQuery({
     queryKey: ["jobs"],
     queryFn: () => listJobs(),
+    enabled: active,
     retry: false,
   });
+
+  if (!active) {
+    return null;
+  }
 
   return (
     <section className="rounded-2xl border border-(--line) bg-white/60 p-6">

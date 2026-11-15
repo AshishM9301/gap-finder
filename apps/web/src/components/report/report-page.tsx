@@ -16,6 +16,7 @@ import {
   jobPhase,
   type ProgressState,
 } from "@/lib/report/view";
+import { markSessionActive } from "@/lib/session/active";
 import { ReportTabs } from "./report-tabs";
 import { ScoreHeader } from "./score-header";
 
@@ -82,6 +83,7 @@ export function ReportPage({ jobId }: Readonly<{ jobId: string }>) {
         if (!active) {
           return;
         }
+        markSessionActive();
         setJob(current);
         if (current.status === "done") {
           finished.current = true;

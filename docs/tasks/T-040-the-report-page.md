@@ -1,10 +1,10 @@
 # T-040 · The report page: the score, the band, the tabs and the evidence
 
-- status: ready
+- status: done
 - quest: Q4
 - depends: T-023, T-035
-- owner: -
-- updated: 2026-11-13 18:00
+- owner: s-20261115-1547
+- updated: 2026-11-13 21:00
 - files: apps/web/src/app/analysis/**, apps/web/src/components/**, apps/web/src/lib/api/**, apps/web/src/lib/**, apps/api/app/api/v1/jobs.py, apps/api/app/schemas/job.py, apps/ai/app/api/v1/sessions_internal.py, apps/web/src/**/*.test.ts
 
 ## Goal
@@ -295,6 +295,88 @@ but a *"back to the analyses"* link would close the loop. **Say what you do abou
 **Everything else stands.** The view model, the typed client, the four tabs, the evidence popovers,
 the date status, the badge, the resumable progress, the direct-to-origin SSE and the api's
 score/band on the list are accepted as they are — do not touch them for these two fixes.
+
+## Work log (continued)
+
+- 2026-11-15 s-20261115-1547: rework from the manager's review — valid `<dl>`/heading markup on the
+  report page (accessibility 1.00 on both pages), the analyses list gated on a real session (a
+  first load is silent), and a "back to the analyses" link.
+
+## Report (continued)
+
+### 2026-11-15 · worker s-20261115-1547 — the rework (accessibility + the first-load 404)
+
+- changed:
+  - `apps/web/src/components/report/score-header.tsx` — the factor rows are a `<ul>`/`<li>` list,
+    not a `<dl>` with a `<p>` inside a `<div>` (the `definition-list`/`dlitem` violations).
+  - `apps/web/src/components/report/report-tabs.tsx` — each panel starts with an `<h2>` (the tab
+    name, visually hidden), so the page is h1 → h2 → h3 (the gap/plan/cert items).
+  - `apps/web/src/lib/session/active.ts` (new) — the per-tab "a session exists" flag
+    (`sessionStorage` + a change event), with `hasActiveSession` / `markSessionActive` /
+    `clearSessionActive` / `onSessionActiveChange`.
+  - `apps/web/src/components/previous-analyses.tsx` — `useSyncExternalStore` over that flag; the
+    query is `enabled` only when a session exists, and the section is not rendered before that.
+  - `apps/web/src/components/upload-zone.tsx` — the successful upload marks the session active.
+  - `apps/web/src/components/end-session.tsx` — ending the session clears the flag.
+  - `apps/web/src/components/report/report-page.tsx` — a successful load marks the session active
+    (a direct visit with a live cookie).
+  - `apps/web/src/app/analysis/[jobId]/page.tsx` — a "Back to the analyses" link (the manager's
+    observation).
+  - `apps/web/src/lib/session/active.test.ts` (new) — the flag is safe without a browser.
+- verified:
+  - `pnpm test` → **47 passed**; `pnpm lint` / `pnpm typecheck` / `pnpm build` → **0**.
+  - **Lighthouse accessibility**: `/analysis/[jobId]` → **1.00, zero failures**; `/` → **1.00, zero
+    failures** (best-practices and SEO are 1.00 on both too).
+  - **First load is silent**: a fresh tab produced **no console errors** and **no `/api/v1/jobs`
+    request**; after a real upload the list appeared with "46.7 / 100 · moderate" and one `GET
+    /api/v1/jobs` (200), still no console errors.
+  - the report page still renders: 46.7 / 100, Moderate fit, the factors, the four tabs and the
+    "Back to the analyses" link.
+- issues:
+  - The **session flag is per tab** (`sessionStorage`): a brand-new tab with a live cookie shows no
+    list until it loads a report or uploads. That is the "nothing outlives the tab" rule; the
+    report page marks the flag when it loads, so the link back is populated after that.
+  - The manager's observation about a way back is addressed with the header link (T-046's "New JD"
+    will add more).
+- next: the manager's re-verification of T-040, then T-041.
+
+## Manager review (continued)
+
+### 2026-11-13 · manager s-20261113-2100 — T-040 verification, the rework (accessibility + the first-load 404) — **accepted**
+
+- verdict: **accepted** — both findings are fixed, verified in a real browser and by the audit the
+  manager used to find them.
+- checked: the fix list item by item, plus the whole flow driven again from a **fresh tab**.
+
+**Re-run by the manager (the real outputs):**
+
+| check | result |
+|---|---|
+| `pnpm test` / `pnpm lint` / `pnpm typecheck` / `pnpm build` | **47 passed** · exit 0 · exit 0 · exit 0 (the route table still lists `ƒ /analysis/[jobId]`) |
+| the api suite / the ai suite | **74 passed** · **262 passed, 3 skipped** |
+| `ruff check .` (ai and api) | clean on both |
+| **the Lighthouse audit — the report page** | **accessibility 1.00, best-practices 1.00, SEO 1.00, ZERO violations** (it was 0.91 with three) |
+| **the Lighthouse audit — the wizard** | **1.00 / 1.00 / 1.00, zero violations** — the baseline is intact |
+| **a fresh tab's first load** | **no console errors** and **no `GET /api/v1/jobs` request at all** — the list is not even rendered before a session exists |
+| the flow, again, from a fresh tab | upload → the JD → Next → **"Ready to analyse."** → **Analyse** → the live progress → the report |
+| **the analyses list** | after the analysis finished, the list shows **"62.5 / 100 · moderate"** with the created time, and it links to the report ✓ |
+| **"Back to the analyses"** | the link is there, it navigates **client-side** (no reload → the session survives) and the list is there when the user arrives ✓ |
+| the console, through the whole flow | **clean** — no errors, no 404s |
+
+**Both findings are closed:**
+
+1. **The accessibility regressions are gone.** The factor rows are a `<ul>`/`<li>` list (no `<p>`
+   inside a `<dl>`) and each panel starts with an `<h2>`, so the page is **h1 → h2 → h3** with no
+   skipped level. The audit says **1.00 with zero violations** on both pages.
+2. **The first load is silent.** The per-tab flag (`sessionStorage` + a change event) is set by the
+   upload, by a successful report load and cleared by "End session"; the list query is `enabled`
+   only when a session exists. The manager measured it: **no console error and no request**.
+
+**The manager's observation is addressed too:** the report page now has a **"Back to the analyses"**
+link, and the manager verified it navigates client-side and lands on the populated list.
+
+**Accepted.** T-040 is done: the score, the band, the four tabs, the evidence popovers and the
+live progress — on a page that passes the audit the rest of the app passes.
 
 ## Blocker
 

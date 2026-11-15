@@ -227,6 +227,9 @@ export function ReportTabs({ report }: Readonly<{ report: JobReport }>) {
         aria-labelledby={`tab-${active}`}
         className="mt-4"
       >
+        <h2 className="sr-only">
+          {TABS.find((tab) => tab.id === active)?.label}
+        </h2>
         {active === "gaps" ? <Gaps report={report} /> : null}
         {active === "plan" ? <Plan report={report} /> : null}
         {active === "certs" ? <Certs report={report} /> : null}

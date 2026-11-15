@@ -3,13 +3,9 @@
 import { useMutation } from "@tanstack/react-query";
 import { useId, useState } from "react";
 
-import {
-  ApiError,
-  uploadDocument,
-  type DocumentKind,
-  type DocumentMetadata,
-} from "@/lib/api/client";
+import { ApiError, uploadDocument, type DocumentKind, type DocumentMetadata } from "@/lib/api/client";
 import { formatBytes, shortHash } from "@/lib/format";
+import { markSessionActive } from "@/lib/session/active";
 
 interface UploadZoneProps {
   kind: DocumentKind;
@@ -33,6 +29,8 @@ export function UploadZone({
   const mutation = useMutation({
     mutationFn: (file: File) => uploadDocument(file, kind),
     onSuccess: (document) => {
+      // The upload is what creates the session; the analyses list may ask from here on.
+      markSessionActive();
       setError(null);
       onUploaded(document);
     },
