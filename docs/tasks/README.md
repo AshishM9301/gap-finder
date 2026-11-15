@@ -61,7 +61,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 | T-031 | Canonicalisation + the matcher (exact → alias → normalised, no model) | [x] | s-20261113-0956 | T-022, T-030 | [T-031](T-031-canonicalisation-and-the-matcher.md) |
 | T-032 | The score: the formula, the factors, the bands (code, never the model) | [x] | s-20261114-0952 | T-031 | [T-032](T-032-the-score-formula-and-bands.md) |
 | T-033 | The gaps + the required-vs-preferred certs + the `analyses` row + the wiring | [x] | s-20261114-1129 | T-031, T-032 | [T-033](T-033-gaps-and-certifications.md) |
-| T-034 | The learning plan: courses, order, prerequisites, hours, cost | [ ] | - | T-030, T-033 | [T-034](T-034-the-learning-plan.md) |
+| T-034 | The learning plan: courses, order, prerequisites, hours, cost | [x] | s-20261114-1314 | T-030, T-033 | [T-034](T-034-the-learning-plan.md) |
 | T-035 | The self-check gate: six checks + one repair pass + `low_confidence` | [ ] | - | T-026, T-033, T-034 | [T-035](T-035-the-self-check-gate.md) |
 
 ## Q4 · Report & polish — *goal: the report, the download, /ops, the CI gate, the server*
@@ -84,9 +84,9 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
   the manager. **Q3's briefs are written** (T-030 … T-035) and the quest is open; **Q4 is still
   planned** — the manager writes those files when the quest opens. **Do not start a planned task
   without a file.**
-- **The next task is T-034** — the learning plan: the courses, their order, the hours and the
-  cost. The report exists (T-033), so the plan has somewhere to land: `learning_plan` is still
-  `[]`.
+- **The next task is T-035** — the self-check gate: six deterministic checks, **one** repair pass,
+  then the report ships with `low_confidence` and the failed check names. The report, the score and
+  the plan are all in place; the gate is the last piece of Q3.
 - **A report computed from nothing can no longer ship** (T-033): an empty catalogue fails the job,
   and a JD the catalogue cannot resolve fails the job — both with a fixed sentence and **no**
   report row. The manager verified all three states live.
@@ -1430,6 +1430,48 @@ fixed it properly:
    up**.
 
 **Accepted.** T-033 is done: the gaps, the certifications, the report row and the wiring.
+
+### 2026-11-15 · manager s-20261115-1000 — T-034 verification (the learning plan) — **accepted**
+
+T-034 came back at `review` (worker `s-20261114-1314`). **Verdict: accepted.**
+
+`pytest -q tests/analysis` → **32 passed** · the whole ai suite **231 passed, 2 skipped** · the api
+suite **73 passed** · the web suite **32 passed** · ruff clean, 116 files.
+
+**The manager's live end-to-end** (Kubernetes + Terraform + Rust gaps): the job **done**, and the
+plan came out **kubernetes (prereqs `["docker"]`, 40 h, free) → rust (20 h) → terraform (15 h,
+free)** — the order by importance, the canonical name breaking the tie, each gap carrying its
+catalogue course with the provider, the hours and the price. The **row's `learning_plan` and the
+payload's are byte-identical** after normalisation.
+
+**The plan is code:** `app/analysis/plan.py` imports nothing but the match table and the stdlib, and
+the test asserts the `llm_calls` count does not move while planning. The courses come from the
+catalogue (the test compares the name, the provider and the URL with the catalogue row); the order
+is Kahn's algorithm over the catalogue's `prereqs` restricted to the planned skills, and a
+prerequisite **outside** the plan is still listed on the step; `est_hours` is the **exact sum** of
+the gap's course hours; a step is `free` only when **every** course on it is free; five runs give
+one identical JSON.
+
+**And the long tail, verified live against the real catalogue:** a JD asking for **Dart** (a
+catalogue row with no course) produced `step 1: dart, est_hours=0, free=False` and **0 courses** —
+the gap is the fact, the courses are the help, and where there are none, there are none.
+
+**The brief's own line that needs rewording (the manager's error, corrected).** The brief said
+*"every missing skill with a catalogue entry maps to at least one course"*, and the worker marked it
+done because the test asserts a course per step. The test proves the **planner** does that — with a
+synthetic catalogue where every entry has a course. **The real catalogue has 147 rows with no
+course** (the long tail below importance 0.6 — T-030b's stated priority; the importance ≥ 0.6 set
+is at 100 %). So the acceptance line was a statement about the **data**, and the data does not meet
+it for the tail — the planner is not at fault. **The manager corrected the line and the quest's
+acceptance.**
+
+**Two things the worker flagged, and the manager's position:** `total_hours` / `total_cost_usd` are
+computed but not in the payload (`API.md` §4 has no totals field and the contract is fixed — so
+they stay a property of the plan object, and the gap courses carry the prices); and the plan lists
+nice-to-have gaps after required ones with no `required` flag in the contract's entry, so **the
+order is the only signal** — **T-035's gate** should check the order is the required-first one.
+
+**Accepted.** The plan is code, the courses are the catalogue's, and the plan and the gaps agree.
 
 ### 2026-11-14 · manager s-20261114-1400 — T-033 verification (the gaps, the certs and the wiring) — **rework**
 

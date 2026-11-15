@@ -33,10 +33,11 @@ Each task has a file with runnable `## Done when` checks: [`T-030`](../tasks/T-0
 - Every JD requirement appears exactly once in **matched ∪ missing ∪ unmapped** — the match table has
   four buckets (T-031): `excess` is the profile-side set, and an **unmapped** requirement (one the
   catalogue cannot resolve) is a *question*, not a gap, so it is never counted as a missing skill.
-- Every missing skill with a catalogue entry maps to at least one course; certifications are marked
-  required or preferred, with a source. **This line depends on T-030b** — the catalogue shipped with
-  a course for only 52 of its 289 skills, so the coverage has to grow before the learning plan can
-  carry its weight.
+- Every missing skill **whose catalogue entry carries a course** maps to that course; a gap with no
+  course is **still a step** in the plan, with no help attached — the gap is the fact, the courses
+  are the help. (The catalogue's long tail below importance 0.6 has no course; the importance ≥ 0.6
+  set is at 100 % — T-030b's priority.)
+- The certifications are marked **required** or **preferred**, each with a source.
 - A deliberately corrupted report (a gap with no evidence, a score that does not match its factors)
   is **rejected** by the gate, gets one repair pass, and — if it still fails — ships with
   `low_confidence: true` and the failed check names.

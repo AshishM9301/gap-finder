@@ -165,6 +165,12 @@ async def test_the_pipeline_writes_the_match_table_and_the_report(
     assert payload["missing"][0]["jd_evidence"] == "Kubernetes"
     assert payload["missing"][0]["doc_evidence"] is None
 
+    assert [step["skill"] for step in payload["learning_plan"]] == ["kubernetes"]
+    courses = payload["missing"][0]["courses"]
+    assert courses
+    assert payload["learning_plan"][0]["est_hours"] == sum(course["hours"] for course in courses)
+    assert payload["learning_plan"][0]["free"] is all(course["free"] for course in courses)
+
     artifacts = tmp_path / "artifacts" / str(pipeline_job.id)
     assert (artifacts / "match-table.attempt1.json").exists()
 

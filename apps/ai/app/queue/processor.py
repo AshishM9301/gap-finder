@@ -174,9 +174,7 @@ async def process_job(job_id: uuid.UUID, *, handler: Handler | None = None) -> N
 
                     # A later attempt (or the sweeper) may own the job now: a stale run must not
                     # overwrite a state it no longer owns.
-                    if await _finish_job(
-                        db, job_id, status="done", step="done", progress_pct=100
-                    ):
+                    if await _finish_job(db, job_id, status="done", step="done", progress_pct=100):
                         await context.emit(
                             step="done",
                             status="ok",

@@ -8,6 +8,7 @@ from app.analysis.certs import (
     certification_report,
 )
 from app.analysis.narrative import Narrative, facts_for_prompt, write_narrative
+from app.analysis.plan import LearningPlan, build_learning_plan, ordered_courses
 from app.analysis.report import REPORT_KEYS, build_report, span_text
 from app.analysis.seniority import (
     TITLE_LEVELS,
@@ -23,7 +24,9 @@ __all__ = [
     "TITLE_LEVELS",
     "CertificationReport",
     "CatalogueCert",
+    "LearningPlan",
     "Narrative",
+    "build_learning_plan",
     "build_report",
     "candidate_level",
     "catalogue_certs",
@@ -32,6 +35,7 @@ __all__ = [
     "facts_for_prompt",
     "jd_level",
     "level_for",
+    "ordered_courses",
     "seniority_delta",
     "span_text",
     "write_analysis",

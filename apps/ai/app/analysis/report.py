@@ -10,6 +10,7 @@ from typing import Any
 
 from app.analysis.certs import CertificationReport
 from app.analysis.narrative import Narrative
+from app.analysis.plan import LearningPlan, ordered_courses
 from app.matching.models import MatchTable
 from app.matching.models import RequirementRow as MatchRow
 from app.scoring.models import ScoreResult
@@ -42,7 +43,12 @@ def span_text(full_text: str, evidence: Any) -> str:
     return full_text[start:end]
 
 
-def _courses_for(skill: str, courses: dict[str, list[dict[str, Any]]]) -> list[dict[str, Any]]:
+def _courses_for(
+    skill: str, courses: dict[str, list[dict[str, Any]]], plan: LearningPlan | None = None
+) -> list[dict[str, Any]]:
+    chosen = (
+        plan.courses.get(skill, []) if plan is not None else ordered_courses(courses.get(skill, []))
+    )
     return [
         {
             "name": course["name"],
@@ -52,7 +58,7 @@ def _courses_for(skill: str, courses: dict[str, list[dict[str, Any]]]) -> list[d
             "price_usd": course["price_usd"],
             "free": course["free"],
         }
-        for course in courses.get(skill, [])
+        for course in chosen
     ]
 
 
@@ -85,6 +91,7 @@ def _missing_entry(
     importance: dict[str, float],
     courses: dict[str, list[dict[str, Any]]],
     certs: dict[str, list[dict[str, Any]]],
+    plan: LearningPlan | None = None,
 ) -> dict[str, Any]:
     return {
         "skill": row.canonical,
@@ -92,7 +99,7 @@ def _missing_entry(
         "required": row.required,
         "jd_evidence": span_text(jd_text, row.jd_evidence),
         "doc_evidence": None,
-        "courses": _courses_for(row.canonical, courses),
+        "courses": _courses_for(row.canonical, courses, plan),
         "certs": _certs_for(row.canonical, certs),
     }
 
@@ -108,6 +115,7 @@ def build_report(
     cv_text: str,
     jd_text: str,
     models: dict[str, str],
+    plan: LearningPlan | None = None,
     created_at: datetime | None = None,
 ) -> dict[str, Any]:
     """The payload. `score`, `band` and `factors` come from the scorer untouched."""
@@ -124,6 +132,7 @@ def build_report(
             importance=importance,
             courses=courses,
             certs=certs,
+            plan=plan,
         )
         for row in table.missing
     ]
@@ -140,7 +149,7 @@ def build_report(
         "excess": [{"skill": row.canonical} for row in table.excess],
         "certs_required": certification.entries,
         "certs_missing": certification.missing,
-        "learning_plan": [],
+        "learning_plan": list(plan.steps) if plan is not None else [],
         "tips": narrative.tips,
         "fit_summary": narrative.fit_summary,
         "low_confidence": False,

@@ -26,6 +26,7 @@ from app.agents.schemas import (
     TaskReport,
 )
 from app.analysis import (
+    build_learning_plan,
     build_report,
     catalogue_certs,
     certification_report,
@@ -229,6 +230,7 @@ async def run_analysis_pipeline(
             "importance": float(row.importance),
             "certs": list(row.certs or []),
             "courses": list(row.courses or []),
+            "prereqs": list(row.prereqs or []),
         }
         for row in await context.db.scalars(select(SkillCatalog).order_by(SkillCatalog.skill))
     ]
@@ -299,6 +301,7 @@ async def run_analysis_pipeline(
         certifications=certifications.entries,
         model=narrative_model,
     )
+    plan = build_learning_plan(table=match_table, catalogue_rows=catalogue_rows)
     payload = build_report(
         job_id=job.id,
         table=match_table,
@@ -309,6 +312,7 @@ async def run_analysis_pipeline(
         cv_text=cv_text,
         jd_text=jd_text,
         models={"manager": str(manager_model), "worker": str(worker_model)},
+        plan=plan,
     )
     await write_analysis(context.db, job_id=job.id, payload=payload)
     await context.emit(
