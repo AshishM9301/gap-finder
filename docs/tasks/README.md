@@ -68,13 +68,13 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 
 | ID | Task | Status | Owner | Depends | Brief |
 |---|---|---|---|---|---|
-| T-040 | Report API + SSE progress UI + the report page | [ ] | - | T-023, T-035 | not written |
-| T-041 | Download the report (md + json) + end session | [ ] | - | T-040, T-012 | not written |
-| T-042 | The `/ops` usage page | [ ] | - | T-020 | not written |
-| T-043 | The golden dataset + the pytest gate + CI | [ ] | - | T-035 | not written |
-| T-044 | Live course / cert search (needs a search key) | [ ] | - | T-034 | not written |
-| T-045 | Prod compose overlay + migration release step + backup runbook | [ ] | - | T-002 | not written |
-| T-046 | "New JD": analyse the same resume against another job description | [ ] | - | T-040 | not written — the design is in `docs/quests/Q4-report-and-polish.md` |
+| T-040 | Report API + SSE progress UI + the report page | [ ] | - | T-023, T-035 | [T-040](T-040-the-report-page.md) |
+| T-041 | Download the report (md + json) + end session | [ ] | - | T-040, T-012 | [T-041](T-041-download-and-end-session.md) |
+| T-042 | The `/ops` usage page | [ ] | - | T-020 | [T-042](T-042-the-ops-page.md) |
+| T-043 | The golden dataset + the pytest gate + CI | [ ] | - | T-035 | [T-043](T-043-the-golden-dataset-and-ci.md) |
+| T-044 | Live course / cert search (needs a search key) | [ ] | - | T-034 | [T-044](T-044-live-course-search.md) |
+| T-045 | Prod compose overlay + migration release step + backup runbook | [ ] | - | T-002 | [T-045](T-045-production-compose-and-runbook.md) |
+| T-046 | "New JD": analyse the same resume against another job description | [ ] | - | T-040 | [T-046](T-046-new-jd.md) |
 
 ---
 
@@ -1531,6 +1531,43 @@ page can show *"held ✓ (no date in your CV)"*. A badge the user cannot act on 
 that says what is uncertain is information.
 
 **Q3 is complete.** T-030 … T-035, every task verified by the manager.
+
+### 2026-11-15 · manager s-20261115-1700 — Q4's briefs written (seven files)
+
+The user asked for Q4's briefs. **Seven files**, each with runnable `## Done when` checks, a
+`files:` list a worker can respect, and the decisions frozen so they cannot be quietly chosen
+otherwise.
+
+| Task | What it delivers | Depends |
+|---|---|---|
+| **T-040** | The report page: the score, the band, the matched/missing/excess split, the **four tabs** (Gaps, Learning plan, Certifications, Resume tips & Fit) and the **evidence popovers** — plus the wizard's dead **Analyse** button and the live SSE progress. | T-023, T-035 |
+| **T-041** | The download (**Markdown + JSON**) and **"End session"** on the report page. | T-040, T-012 |
+| **T-042** | The `/ops` page: spend, latency and failures **per model and per step**, with a per-job drilldown. | T-020 |
+| **T-043** | The **golden dataset** (≥ 20 labelled pairs), the **offline** pytest gate and **CI**. | T-035 |
+| **T-044** | The live course/certification search — *optional*: the catalogue-only path must ship without it. | T-034 |
+| **T-045** | The **prod compose overlay**, migrations as a **release step**, and the backup/restore **runbook**. | T-002 |
+| **T-046** | **"New JD"**: the same resume against another job description, with the session's analyses list. | T-040 |
+
+**What the manager found while writing them** (each one is now a line in a brief):
+
+- **The download's `?format=json` returns Markdown** — a file that lies about its own type. Verified
+  live: 200, `text/markdown`, a `report.json` filename. **T-041 fixes it first.**
+- **The wizard's Analyse button is still disabled** and the review step still says *"analysis is not
+  wired yet"*. Both strings are false now.
+- **The session's analyses list has no score or band** (`JobSummary` carries only the id, the
+  status, the step, the progress and the created time) — T-040 adds them, T-046 shows them.
+- **There is no aggregate endpoint for `/ops`** — the ai service has the per-job view and a
+  per-session usage, but nothing across the sessions. T-042 adds it.
+- **The cost table is still `0`**, so `/ops` must show **tokens and calls** first and label the
+  spend as unknown — a "$0.00 spent" page reads as "we spend nothing", which is a different and
+  wrong claim.
+- **The catalogue is data, not a migration**: `alembic downgrade base` destroys it, and an empty
+  catalogue once produced a **false "strong match"**. So **T-045's release step must seed it.**
+- **The freshness badge needs the date status on the page** (T-040) — the manager's requirement from
+  T-035, now written into both briefs.
+- **One host**: the session cookie is host-only (`AD-010`), so the prod overlay must route `/api/*`
+  through a reverse proxy under the web app's host; a split-host deployment breaks the session
+  silently.
 
 ### 2026-11-14 · manager s-20261114-1400 — T-033 verification (the gaps, the certs and the wiring) — **rework**
 

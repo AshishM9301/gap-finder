@@ -401,13 +401,17 @@ gap-finder/
   **Q3 is complete** (2026-11-15): T-030 … T-035, every task verified by the manager — the
   catalogue (350 skills, 203 courses, no dead links), the matcher, the score, the report row and
   the learning plan, and the gate (six checks, **one** repair pass, the doubt made visible).
-  **Next: Q4's briefs** (the report page, the download, `/ops`, the golden eval, the prod compose)
-  — **T-043 and T-040 are not written yet; do not start a planned task without a file.**
+  **Next: Q4's briefs** — they are **written** (T-040 … T-046, seven files). **Next task: T-040**,
+  the report page. **Q4 · Report & polish is open.**
 - **Q3 · Matching & score is complete** (`docs/quests/Q3-matching-and-score.md`): **T-030** (the
   skill catalogue) → **T-030b** (the course and certification coverage) → **T-030c** (the missing
   common skills) → **T-031** (canonicalisation + the matcher) → **T-032** (the score) → **T-033**
   (the gaps + the certs + the wiring) → **T-034** (the learning plan) → **T-035** (the self-check
   gate) — all **done**.
+- **Q4 · Report & polish is open** (`docs/quests/Q4-report-and-polish.md`) and its briefs are
+  written: **T-040** (the report page) → **T-041** (the download + "End session") → **T-042** (the
+  `/ops` page) → **T-043** (the golden dataset + CI) → **T-044** (the live search — *optional*) →
+  **T-045** (the prod overlay + the runbook) → **T-046** ("New JD").
 - **The stack is decided:** Next.js (T3-style) + FastAPI + SQLAlchemy 2 async + Alembic +
   PostgreSQL 17 with **pgvector** + Redis 7 + LangChain v1 (`create_agent`, middleware) + Docker
   Compose. Local disk for files. No S3, no MinIO, no third-party observability.

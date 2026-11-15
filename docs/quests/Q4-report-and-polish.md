@@ -1,6 +1,6 @@
 # Q4 · Report & polish
 
-- **status:** planned
+- **status:** open
 - **goal:** the report page, the download, the `/ops` page, the golden-eval CI gate, and a
   production compose overlay.
 
@@ -8,12 +8,21 @@
 
 | ID | Task | Status | Depends |
 |---|---|---|---|
-| T-040 | The report API + the SSE progress UI + the report page (tabs, evidence popovers) | ready | T-023, T-035 |
+| T-040 | The report page: the score, the band, the tabs and the evidence | ready | T-023, T-035 |
 | T-041 | Download the report (md + json) + "End session" from the report page | ready | T-040, T-012 |
 | T-042 | The `/ops` page: spend, latency, failures, per-job drilldown | ready | T-020 |
 | T-043 | The golden dataset + the pytest gate + CI | ready | T-035 |
 | T-044 | Live course / certification search (needs a search API key) | ready | T-034 |
 | T-045 | Production compose overlay, migrations as a release step, backup runbook | ready | T-002 |
+| T-046 | "New JD": analyse the same resume against another job description | ready | T-040 |
+
+Each task has a file with runnable `## Done when` checks: [`T-040`](../tasks/T-040-the-report-page.md) ·
+[`T-041`](../tasks/T-041-download-and-end-session.md) ·
+[`T-042`](../tasks/T-042-the-ops-page.md) ·
+[`T-043`](../tasks/T-043-the-golden-dataset-and-ci.md) ·
+[`T-044`](../tasks/T-044-live-course-search.md) ·
+[`T-045`](../tasks/T-045-production-compose-and-runbook.md) ·
+[`T-046`](../tasks/T-046-new-jd.md)
 
 ## Acceptance
 
@@ -34,11 +43,29 @@
 - `/ops` reads the AI service's `/admin/*` endpoints. It is a local tool, not a public page.
 - The prod overlay keeps the same images and swaps the volume path and the env. Nothing else
   changes.
+- **The cost table is still `0` ("unknown")** — the prices are per **model**, not per role (the
+  flash model is ~40× cheaper than the pro one), and the user will price them later. **`/ops`
+  shows tokens and calls as the primary figures** and labels the spend as unknown until the prices
+  land. A page that shows "$0.00 spent" reads as "we spend nothing", which is a different and
+  wrong claim.
+- **The report page must show the certification's date status.** The **freshness** check fails when
+  a certification the report claims is held carries **no date**, so most reports that mention a
+  certification carry the badge — and a badge the user cannot act on is noise. The entry carries the
+  CV's span, so the page can say *"held ✓ (no date in your CV)"*. The rule itself is the contract
+  (`docs/ARCHITECTURE.md` §7, which records the trade-off).
+- **The download's `?format=json` returns Markdown today** — a file that lies about its own type.
+  T-041 fixes it; the JSON download is the payload, byte for byte.
+- **The wizard's "Analyse" button is still disabled** and the review step still says *"analysis is
+  not wired yet"*. Both strings are false now — T-040 replaces them.
+- **The session's analyses list has no score or band** (`JobSummary` carries only the id, the
+  status, the step, the progress and the created time). T-040 adds them, and T-046 shows them.
 - **T-045 must serve the API under the web app's host.** The session cookie is **host-only**
   (`AD-010`), so the API and the web app already have to share a host — and the upload posts
   straight to the API origin (`AD-013`). A reverse proxy that routes `/api/*` to the api service
   satisfies both at once. A split-host deployment (web on `app.example.com`, api on
   `api.example.com`) breaks the session cookie and would need a `Domain` on the cookie first.
+- **The catalogue is data, not a migration.** `alembic downgrade base` **destroys** it, and an
+  empty catalogue once produced a **false "strong match"** — so the release step must seed it.
 - **T-046 · "New JD"** — the flow, as designed with the user:
   1. the wizard ends at **Analyse** and the analysis/report view appears;
   2. at the **top of that view** there is a button — *"New JD"*;
