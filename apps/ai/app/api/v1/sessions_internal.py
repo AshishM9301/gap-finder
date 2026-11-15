@@ -7,14 +7,16 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
+from app.db.models import Analysis
 from app.db.session import get_session
+from app.queue.models import Job
 from app.services.session_endpoints import (
     purge_session_data,
     session_is_running,
-    session_jobs,
     session_usage,
 )
 
@@ -46,6 +48,8 @@ class SessionJob(BaseModel):
     status: str
     step: str
     progress_pct: int
+    score: float | None = None
+    band: str | None = None
     created_at: datetime
 
 
@@ -72,14 +76,21 @@ async def running(session_id: UUID, db: AsyncSession = Depends(get_session)) -> 
 
 @router.get("/{session_id}/jobs", response_model=list[SessionJob])
 async def jobs(session_id: UUID, db: AsyncSession = Depends(get_session)) -> list[SessionJob]:
-    rows = await session_jobs(db, session_id)
+    rows = await db.execute(
+        select(Job, Analysis.score, Analysis.band)
+        .outerjoin(Analysis, Analysis.job_id == Job.id)
+        .where(Job.session_id == session_id)
+        .order_by(Job.created_at.desc())
+    )
     return [
         SessionJob(
-            id=row.id,
-            status=row.status,
-            step=row.step,
-            progress_pct=row.progress_pct,
-            created_at=row.created_at,
+            id=job.id,
+            status=job.status,
+            step=job.step,
+            progress_pct=job.progress_pct,
+            score=score,
+            band=band,
+            created_at=job.created_at,
         )
-        for row in rows
+        for job, score, band in rows
     ]

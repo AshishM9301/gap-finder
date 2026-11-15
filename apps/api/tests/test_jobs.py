@@ -40,6 +40,8 @@ class FakeDispatch(JobDispatch):
         status: str = "running",
         events: list[dict[str, Any]] | None = None,
         result: dict[str, Any] | None = None,
+        score: float | None = None,
+        band: str | None = None,
     ) -> uuid.UUID:
         job_id = uuid.uuid4()
         self.jobs[str(job_id)] = {
@@ -48,6 +50,8 @@ class FakeDispatch(JobDispatch):
             "step": "extract_profile",
             "progress_pct": 50,
             "error": None,
+            "score": score,
+            "band": band,
             "created_at": datetime.now(UTC),
             "finished_at": None,
         }
@@ -107,6 +111,8 @@ class FakeDispatch(JobDispatch):
                 "status": job["status"],
                 "step": job["step"],
                 "progress_pct": job["progress_pct"],
+                "score": job.get("score"),
+                "band": job.get("band"),
                 "created_at": job["created_at"],
             }
             for job_id, job in self.jobs.items()
@@ -369,6 +375,19 @@ async def test_the_job_list_is_the_session_list(
 
     assert response.status_code == 200
     assert len(response.json()) == 1
+
+
+async def test_the_job_list_carries_the_score_and_band(
+    client: httpx.AsyncClient, dispatch: FakeDispatch
+) -> None:
+    session_id, _ = await _session_with_document(client)
+    dispatch.add_job(session_id=session_id, status="done", score=72.5, band="moderate")
+
+    response = await client.get("/api/v1/jobs")
+
+    [entry] = response.json()
+    assert entry["score"] == 72.5
+    assert entry["band"] == "moderate"
 
 
 async def test_the_logs_do_not_contain_the_jd(

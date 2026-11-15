@@ -9,7 +9,7 @@ import pytest
 from sqlalchemy import func, select
 
 from app.api.v1.sessions_internal import artifacts_root
-from app.db.models import Decision, LLMCall, Task, TaskReport, TaskVerification
+from app.db.models import Analysis, Decision, LLMCall, Task, TaskReport, TaskVerification
 from app.db.session import async_session_factory
 from app.main import app
 from app.queue.jobs import create_job
@@ -318,7 +318,50 @@ async def test_the_session_job_list_is_newest_first(
     assert response.status_code == 200
     rows = response.json()
     assert [row["id"] for row in rows] == [str(newer), str(older)]
-    assert set(rows[0]) == {"id", "status", "step", "progress_pct", "created_at"}
+    assert set(rows[0]) == {
+        "id",
+        "status",
+        "step",
+        "progress_pct",
+        "score",
+        "band",
+        "created_at",
+    }
+
+
+async def test_the_session_job_list_carries_the_score_and_band(
+    client: httpx.AsyncClient, sessions: tuple[uuid.UUID, uuid.UUID], tmp_path: Path
+) -> None:
+    first, _ = sessions
+    job_id = await _seed(first, tmp_path, status="done")
+    async with async_session_factory() as db:
+        db.add(
+            Analysis(
+                id=uuid.uuid4(),
+                job_id=job_id,
+                score=72.5,
+                band="moderate",
+                factors={"required_coverage": 0.5},
+                matched=[],
+                missing=[],
+                excess=[],
+                certs_required=[],
+                certs_missing=[],
+                learning_plan=[],
+                tips=[],
+                fit_summary="A read.",
+                low_confidence=False,
+                failed_checks=[],
+                payload={"score": 72.5, "band": "moderate"},
+            )
+        )
+        await db.commit()
+
+    response = await client.get(f"/internal/sessions/{first}/jobs")
+
+    entry = next(row for row in response.json() if row["id"] == str(job_id))
+    assert entry["score"] == 72.5
+    assert entry["band"] == "moderate"
 
 
 async def test_no_endpoint_returns_user_content(

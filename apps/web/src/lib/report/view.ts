@@ -1,0 +1,282 @@
+import type {
+  JobEvent,
+  JobReport,
+  JobStatusValue,
+  ReportCertification,
+  ReportFactors,
+  ReportMissing,
+  ReportPlanStep,
+} from "@/lib/api/client";
+
+/**
+ * The report's pure view model. The components render these values; the tests assert them.
+ * Nothing here fetches, and nothing invents data the payload does not carry.
+ */
+
+export interface AnalyseState {
+  enabled: boolean;
+  reason: string | null;
+}
+
+/** The wizard's Analyse button: both inputs must exist, and the reason is shown when they do not. */
+export function analyseState(hasResume: boolean, hasJd: boolean): AnalyseState {
+  if (!hasResume) {
+    return { enabled: false, reason: "Upload a document to continue." };
+  }
+  if (!hasJd) {
+    return { enabled: false, reason: "Add a job description to continue." };
+  }
+  return { enabled: true, reason: null };
+}
+
+export function bandLabel(band: JobReport["band"]): string {
+  if (band === "strong") return "Strong fit";
+  if (band === "moderate") return "Moderate fit";
+  return "Weak fit";
+}
+
+export function scoreLabel(report: JobReport): string {
+  return report.score.toFixed(1);
+}
+
+function percent(value: number): string {
+  return `${Math.round(value * 100)}%`;
+}
+
+function signed(value: number): string {
+  return value > 0 ? `+${value}` : `${value}`;
+}
+
+export interface FactorRow {
+  label: string;
+  value: string;
+  detail: string;
+}
+
+/** The six stored factors, in the order the contract documents them. */
+export function factorRows(factors: ReportFactors): FactorRow[] {
+  return [
+    {
+      label: "Required coverage",
+      value: percent(factors.required_coverage),
+      detail: "Of the required skills the catalogue could resolve.",
+    },
+    {
+      label: "Nice to have",
+      value: percent(factors.nice_to_have),
+      detail: "Of the preferred skills the catalogue could resolve.",
+    },
+    {
+      label: "Experience fit",
+      value: percent(factors.experience_fit),
+      detail: "1 when the years and level meet the job; shortfalls cost half each.",
+    },
+    {
+      label: "Certificate gate",
+      value: factors.cert_gate === 1 ? "met" : "missing",
+      detail: "Every required certification is held, or the gate closes.",
+    },
+    {
+      label: "Experience delta",
+      value: signed(factors.experience_delta),
+      detail: "Years required minus years evidenced, clamped to -1..+1.",
+    },
+    {
+      label: "Seniority delta",
+      value: signed(factors.seniority_delta),
+      detail: "The title ladder: +1 under the job's level, -1 over it.",
+    },
+  ];
+}
+
+export interface ReportCounts {
+  matched: number;
+  missing: number;
+  excess: number;
+}
+
+export function reportCounts(report: JobReport): ReportCounts {
+  return {
+    matched: report.matched.length,
+    missing: report.missing.length,
+    excess: report.excess.length,
+  };
+}
+
+export interface MatchedRow {
+  skill: string;
+  requirement: string;
+  jdEvidence: string;
+  docEvidence: string | null;
+}
+
+/** The skills the candidate already has — both quotes are in the payload. */
+export function matchedRows(report: JobReport): MatchedRow[] {
+  return report.matched.map((row) => ({
+    skill: row.skill,
+    requirement: row.requirement ?? row.skill,
+    jdEvidence: row.jd_evidence,
+    docEvidence: row.doc_evidence,
+  }));
+}
+
+export interface GapRow {
+  skill: string;
+  requirement: string;
+  required: boolean;
+  importance: string;
+  jdEvidence: string;
+  docEvidence: string | null;
+  courses: number;
+  noCourse: boolean;
+}
+
+/** The gaps in the payload's order — the report already sorts them by importance. */
+export function gapRows(report: JobReport): GapRow[] {
+  return report.missing.map((gap: ReportMissing) => ({
+    skill: gap.skill,
+    requirement: gap.requirement ?? gap.skill,
+    required: gap.required,
+    importance: gap.importance.toFixed(2),
+    jdEvidence: gap.jd_evidence,
+    docEvidence: gap.doc_evidence,
+    courses: gap.courses.length,
+    noCourse: gap.courses.length === 0,
+  }));
+}
+
+export interface PlanRow extends ReportPlanStep {
+  courses: number;
+  hoursLabel: string;
+  costLabel: string;
+  noCourse: boolean;
+}
+
+/** The learning plan in the payload's order — never re-sorted on the page. */
+export function planRows(report: JobReport): PlanRow[] {
+  return report.learning_plan.map((step) => {
+    const gap = report.missing.find((entry) => entry.skill === step.skill);
+    const courses = gap?.courses ?? [];
+    const cost = courses.reduce((total, course) => total + course.price_usd, 0);
+    return {
+      ...step,
+      courses: courses.length,
+      hoursLabel: step.est_hours > 0 ? `${step.est_hours} h` : "no estimate",
+      costLabel: cost === 0 ? "free" : `$${cost.toFixed(0)}`,
+      noCourse: courses.length === 0,
+    };
+  });
+}
+
+export type DateStatus = "not held" | "dated" | "no date in your CV";
+
+const YEAR = /\b(?:19|20)\d{2}\b/;
+
+/** A held certification must show whether the CV's own span carries a date. */
+export function dateStatus(cert: ReportCertification): DateStatus {
+  if (!cert.held) {
+    return "not held";
+  }
+  return YEAR.test(cert.held_evidence ?? "") ? "dated" : "no date in your CV";
+}
+
+export interface CertRow {
+  name: string;
+  issuer: string;
+  requirement: "required" | "preferred";
+  held: boolean;
+  dateStatus: DateStatus;
+  jdEvidence: string;
+  cvEvidence: string | null;
+}
+
+export function certRows(report: JobReport): CertRow[] {
+  return report.certs_required.map((cert) => ({
+    name: cert.name,
+    issuer: cert.issuer ?? "issuer not in the catalogue",
+    requirement: cert.required ? "required" : "preferred",
+    held: cert.held,
+    dateStatus: dateStatus(cert),
+    jdEvidence: cert.evidence,
+    cvEvidence: cert.held_evidence ?? null,
+  }));
+}
+
+export interface ConfidenceState {
+  visible: boolean;
+  checks: string[];
+}
+
+/** The badge and the failed check names — nothing when the gate passed. */
+export function confidenceState(report: JobReport): ConfidenceState {
+  return {
+    visible: report.low_confidence,
+    checks: report.low_confidence ? [...report.failed_checks] : [],
+  };
+}
+
+export type JobPhase = "empty" | JobStatusValue;
+
+export function jobPhase(status: JobStatusValue | null | undefined): JobPhase {
+  return status ?? "empty";
+}
+
+export interface ProgressStep {
+  seq: number;
+  step: string;
+  status: string;
+  message: string;
+}
+
+export interface ProgressState {
+  lastSeq: number;
+  steps: ProgressStep[];
+  percent: number;
+  phase: JobPhase;
+}
+
+export function initialProgress(): ProgressState {
+  return { lastSeq: 0, steps: [], percent: 0, phase: "queued" };
+}
+
+/**
+ * Fold one SSE event in. Events can replay after a reconnect (the browser sends `Last-Event-ID`
+ * and the api replays from there), so anything at or below `lastSeq` is ignored — the page never
+ * renders a step twice.
+ */
+export function applyEvent(state: ProgressState, event: JobEvent): ProgressState {
+  if (event.seq <= state.lastSeq) {
+    return state;
+  }
+  const payloadPercent =
+    typeof event.payload?.progress_pct === "number"
+      ? event.payload.progress_pct
+      : undefined;
+  const phase: JobPhase =
+    event.step === "done"
+      ? "done"
+      : event.status === "failed"
+        ? "failed"
+        : "running";
+  return {
+    lastSeq: event.seq,
+    steps: [
+      ...state.steps,
+      {
+        seq: event.seq,
+        step: event.step,
+        status: event.status,
+        message: event.message,
+      },
+    ],
+    percent: phase === "done" ? 100 : (payloadPercent ?? state.percent),
+    phase,
+  };
+}
+
+export function applyEvents(
+  state: ProgressState,
+  events: JobEvent[],
+): ProgressState {
+  return events.reduce(applyEvent, state);
+}

@@ -31,4 +31,6 @@ class JobSummary(BaseModel):
     status: str
     step: str
     progress_pct: int
+    score: float | None = None
+    band: str | None = None
     created_at: datetime

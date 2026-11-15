@@ -41,7 +41,102 @@ export interface JobStatus {
   finished_at?: string | null;
 }
 
-export type JobReport = JsonObject;
+/** `GET /api/v1/jobs` — the session's analyses, newest first. */
+export interface JobSummary {
+  id: string;
+  status: string;
+  step: string;
+  progress_pct: number;
+  score?: number | null;
+  band?: string | null;
+  created_at: string;
+}
+
+/** The report payload, exactly the 16 keys of `docs/API.md` §4. */
+export type Band = "strong" | "moderate" | "weak";
+
+export interface ReportFactors {
+  required_coverage: number;
+  nice_to_have: number;
+  experience_fit: number;
+  cert_gate: number;
+  experience_delta: number;
+  seniority_delta: number;
+}
+
+export interface ReportCourse {
+  name: string;
+  provider: string;
+  url: string;
+  hours: number;
+  price_usd: number;
+  free: boolean;
+}
+
+export interface ReportGapCert {
+  name: string;
+  issuer: string | null;
+  required: boolean;
+  url: string;
+}
+
+export interface ReportMatched {
+  skill: string;
+  requirement?: string;
+  jd_evidence: string;
+  doc_evidence: string | null;
+}
+
+export interface ReportMissing {
+  skill: string;
+  requirement?: string;
+  importance: number;
+  required: boolean;
+  jd_evidence: string;
+  doc_evidence: string | null;
+  courses: ReportCourse[];
+  certs: ReportGapCert[];
+}
+
+export interface ReportExcess {
+  skill: string;
+}
+
+export interface ReportCertification {
+  name: string;
+  issuer: string | null;
+  required: boolean;
+  held: boolean;
+  evidence: string;
+  held_evidence?: string | null;
+}
+
+export interface ReportPlanStep {
+  step: number;
+  skill: string;
+  prereqs: string[];
+  est_hours: number;
+  free: boolean;
+}
+
+export interface JobReport {
+  job_id: string;
+  score: number;
+  band: Band;
+  factors: ReportFactors;
+  matched: ReportMatched[];
+  missing: ReportMissing[];
+  excess: ReportExcess[];
+  certs_required: ReportCertification[];
+  certs_missing: string[];
+  learning_plan: ReportPlanStep[];
+  tips: string[];
+  fit_summary: string;
+  low_confidence: boolean;
+  failed_checks: string[];
+  models: Record<string, string>;
+  created_at: string;
+}
 
 export interface JobEvent {
   job_id: string;
@@ -265,6 +360,11 @@ export function getJob(jobId: string, options: RequestOptions = {}): Promise<Job
   return request<JobStatus>(`/api/v1/jobs/${encodeURIComponent(jobId)}`, options);
 }
 
+/** The session's analyses, newest first. */
+export function listJobs(options: RequestOptions = {}): Promise<JobSummary[]> {
+  return request<JobSummary[]>("/api/v1/jobs", options);
+}
+
 export function getJobResult(jobId: string, options: RequestOptions = {}): Promise<JobReport> {
   return request<JobReport>(`/api/v1/jobs/${encodeURIComponent(jobId)}/result`, options);
 }
@@ -289,13 +389,23 @@ export function downloadJob(
 
 /**
  * SSE wrapper for `GET /jobs/{id}/events`. `EventSource` is not `fetch`, but it lives here so the
- * whole API surface stays in one file. Same-origin, so the session cookie rides along.
+ * whole API surface stays in one file.
+ *
+ * **It goes to the API origin directly**, like uploads (`AD-013`): the Next rewrite buffers a
+ * streaming response and delivers every frame when the stream closes, so the live progress would
+ * arrive only at the end. Cross-origin `EventSource` sends the session cookie with
+ * `withCredentials`, and the API's CORS allows the web origin.
  */
 export function openJobEvents(
   jobId: string,
   handlers: { onEvent?: (event: JobEvent) => void } = {},
+  options: { baseUrl?: string } = {},
 ): EventSource {
-  const source = new EventSource(`/api/v1/jobs/${encodeURIComponent(jobId)}/events`);
+  const baseUrl = options.baseUrl ?? resolveBrowserApiUrl();
+  const source = new EventSource(
+    `${baseUrl}/api/v1/jobs/${encodeURIComponent(jobId)}/events`,
+    { withCredentials: true },
+  );
 
   const dispatch = (message: MessageEvent<string>) => {
     handlers.onEvent?.(JSON.parse(message.data) as JobEvent);

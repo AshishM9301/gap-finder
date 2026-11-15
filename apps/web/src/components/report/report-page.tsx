@@ -1,0 +1,210 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
+
+import {
+  getJob,
+  getJobResult,
+  openJobEvents,
+  type JobReport,
+  type JobStatus,
+} from "@/lib/api/client";
+import {
+  applyEvent,
+  initialProgress,
+  jobPhase,
+  type ProgressState,
+} from "@/lib/report/view";
+import { ReportTabs } from "./report-tabs";
+import { ScoreHeader } from "./score-header";
+
+const TERMINAL = new Set(["done", "failed", "cancelled"]);
+
+function Progress({ state }: Readonly<{ state: ProgressState }>) {
+  return (
+    <section className="rounded-2xl border border-(--line) bg-white/60 p-6">
+      <div className="flex flex-wrap items-baseline justify-between gap-3">
+        <h2 className="text-sm font-semibold uppercase tracking-[0.15em] text-(--muted)">
+          Analysis
+        </h2>
+        <span className="font-mono text-sm text-(--ink)">{state.percent}%</span>
+      </div>
+      <progress className="mt-3 h-2 w-full" value={state.percent} max={100}>
+        {state.percent}%
+      </progress>
+      {state.steps.length > 0 ? (
+        <ol className="mt-4 space-y-2 text-sm">
+          {state.steps.map((step) => (
+            <li key={step.seq} className="flex flex-wrap items-baseline gap-2">
+              <span className="font-mono text-xs text-(--muted)">{step.step}</span>
+              <span className="text-(--muted)">{step.message}</span>
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <p className="mt-4 text-sm text-(--muted)">Waiting for the worker…</p>
+      )}
+    </section>
+  );
+}
+
+export function ReportPage({ jobId }: Readonly<{ jobId: string }>) {
+  const [job, setJob] = useState<JobStatus | null>(null);
+  const [progress, setProgress] = useState<ProgressState>(initialProgress);
+  const [report, setReport] = useState<JobReport | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const finished = useRef(false);
+
+  useEffect(() => {
+    let active = true;
+    let source: EventSource | null = null;
+
+    async function loadReport() {
+      try {
+        const result = await getJobResult(jobId);
+        if (active) {
+          setReport(result);
+        }
+      } catch {
+        if (active) {
+          setProblem("The report could not be loaded.");
+        }
+      }
+    }
+
+    async function refresh() {
+      if (finished.current) {
+        return;
+      }
+      try {
+        const current = await getJob(jobId);
+        if (!active) {
+          return;
+        }
+        setJob(current);
+        if (current.status === "done") {
+          finished.current = true;
+          source?.close();
+          await loadReport();
+        } else if (TERMINAL.has(current.status)) {
+          finished.current = true;
+          source?.close();
+        }
+      } catch {
+        if (active) {
+          setProblem("This analysis could not be loaded.");
+        }
+      }
+    }
+
+    async function start() {
+      await refresh();
+      if (!active || finished.current) {
+        return;
+      }
+      source = openJobEvents(jobId, {
+        onEvent: (event) => {
+          setProgress((state) => applyEvent(state, event));
+          if (event.step === "done" || event.status === "failed") {
+            source?.close();
+            void refresh();
+          }
+        },
+      });
+    }
+
+    void start();
+    const interval = window.setInterval(() => {
+      void refresh();
+    }, 1500);
+
+    return () => {
+      active = false;
+      finished.current = true;
+      source?.close();
+      window.clearInterval(interval);
+    };
+  }, [jobId]);
+
+  const phase = jobPhase(job?.status);
+
+  if (problem) {
+    return (
+      <section className="rounded-2xl border border-(--line) bg-white/60 p-6">
+        <h2 className="text-lg font-semibold text-(--ink)">Something went wrong</h2>
+        <p className="mt-2 text-sm text-(--muted)">{problem}</p>
+        <Link
+          className="mt-4 inline-block text-sm underline decoration-(--line) underline-offset-4"
+          href="/"
+        >
+          Start again
+        </Link>
+      </section>
+    );
+  }
+
+  if (!job) {
+    return <p className="text-sm text-(--muted)">Loading the analysis…</p>;
+  }
+
+  if (phase === "failed") {
+    return (
+      <section className="rounded-2xl border border-(--line) bg-white/60 p-6">
+        <h2 className="text-lg font-semibold text-(--ink)">The analysis failed</h2>
+        <p className="mt-2 text-sm text-(--muted)">
+          {job.error ?? "The analysis failed."}
+        </p>
+        <p className="mt-2 text-xs text-(--muted)">
+          Nothing was kept: your file and the job description are still deleted when the session
+          ends.
+        </p>
+        <Link
+          className="mt-4 inline-block text-sm underline decoration-(--line) underline-offset-4"
+          href="/"
+        >
+          Start again
+        </Link>
+      </section>
+    );
+  }
+
+  if (phase === "cancelled") {
+    return (
+      <section className="rounded-2xl border border-(--line) bg-white/60 p-6">
+        <h2 className="text-lg font-semibold text-(--ink)">Analysis cancelled</h2>
+        <p className="mt-2 text-sm text-(--muted)">You cancelled this run.</p>
+        <Link
+          className="mt-4 inline-block text-sm underline decoration-(--line) underline-offset-4"
+          href="/"
+        >
+          Start again
+        </Link>
+      </section>
+    );
+  }
+
+  if (phase === "done" && report) {
+    return (
+      <div className="space-y-6">
+        <ScoreHeader report={report} />
+        <ReportTabs report={report} />
+      </div>
+    );
+  }
+
+  if (phase === "done") {
+    return <p className="text-sm text-(--muted)">Loading the report…</p>;
+  }
+
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-(--muted)">
+        {phase === "queued"
+          ? "Queued — a worker will pick this up shortly."
+          : "Running — the report appears here when the analysis finishes."}
+      </p>
+      <Progress state={{ ...progress, percent: job.progress_pct }} />
+    </div>
+  );
+}

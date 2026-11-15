@@ -1,10 +1,12 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-import type { DocumentMetadata } from "@/lib/api/client";
+import { createJob, type DocumentMetadata } from "@/lib/api/client";
 import { buildJobRequest, type JdInput } from "@/lib/api/jobs";
 import { formatBytes, shortHash } from "@/lib/format";
+import { analyseState } from "@/lib/report/view";
 import { useSessionHeartbeat } from "@/lib/session/use-session-heartbeat";
 import { canAdvance, nextStep, previousStep, type WizardStep } from "@/lib/wizard";
 import { EndSession } from "./end-session";
@@ -47,10 +49,13 @@ function Stepper({ step }: Readonly<{ step: WizardStep }>) {
 }
 
 export function UploadWorkbench() {
+  const router = useRouter();
   const [step, setStep] = useState<WizardStep>(1);
   const [documents, setDocuments] = useState<DocumentMetadata[]>([]);
   const [jd, setJd] = useState<JdInput | null>(null);
   const [ended, setEnded] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const [startError, setStartError] = useState<string | null>(null);
 
   // Step 3 is the analysis view: being there counts as activity (AD-014).
   useSessionHeartbeat({ keepAlive: step === 3 });
@@ -61,6 +66,23 @@ export function UploadWorkbench() {
     jdReady: jd !== null,
   });
   const jobRequest = buildJobRequest(resume?.id ?? null, jd);
+  const analyse = analyseState(resume !== null, jd !== null);
+
+  async function startAnalysis() {
+    if (!jobRequest || starting) {
+      return;
+    }
+    setStarting(true);
+    setStartError(null);
+    try {
+      const created = await createJob(jobRequest);
+      router.push(`/analysis/${created.id}`);
+    } catch {
+      // The envelope message is already user-safe; anything else is a generic retry.
+      setStartError("The analysis could not be started. Please try again.");
+      setStarting(false);
+    }
+  }
 
   function reset() {
     setDocuments([]);
@@ -153,10 +175,9 @@ export function UploadWorkbench() {
             </div>
           </dl>
           <p className="mt-4 text-sm text-(--muted)">
-            {jobRequest
-              ? "Job request ready — analysis is not wired yet."
-              : "Add a document and a job description first."}
+            {jobRequest ? "Ready to analyse." : analyse.reason}
           </p>
+          {startError ? <p className="mt-2 text-sm text-red-700">{startError}</p> : null}
         </section>
       ) : null}
 
@@ -192,11 +213,12 @@ export function UploadWorkbench() {
         ) : (
           <button
             type="button"
-            disabled
-            title="The jobs endpoint arrives with the analysis pipeline."
-            className="rounded-full bg-(--pill) px-4 py-2 text-sm font-medium text-(--muted)"
+            disabled={!analyse.enabled || starting}
+            onClick={() => void startAnalysis()}
+            title={analyse.reason ?? undefined}
+            className="rounded-full bg-(--ink) px-4 py-2 text-sm font-medium text-(--paper) disabled:opacity-40"
           >
-            Analyse (coming soon)
+            {starting ? "Starting…" : "Analyse"}
           </button>
         )}
       </div>

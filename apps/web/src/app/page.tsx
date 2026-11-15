@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { PreviousAnalyses } from "@/components/previous-analyses";
 import { UploadWorkbench } from "@/components/upload-workbench";
 
 const docsUrl = `${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000"}/docs`;
@@ -20,8 +21,10 @@ export default function Home() {
 
       <UploadWorkbench />
 
+      <PreviousAnalyses />
+
       <footer className="flex flex-wrap items-center justify-between gap-4 border-t border-(--line) pt-6 text-sm text-(--muted)">
-        <span>Analysis, progress and the report arrive in the next milestones.</span>
+        <span>Everything is session-scoped — nothing outlives the tab.</span>
         <span className="flex flex-wrap items-center gap-4">
           <Link
             className="underline decoration-(--line) underline-offset-4 hover:text-(--ink)"

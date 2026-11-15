@@ -1,0 +1,74 @@
+import type { JobReport } from "@/lib/api/client";
+import {
+  bandLabel,
+  confidenceState,
+  factorRows,
+  reportCounts,
+  scoreLabel,
+} from "@/lib/report/view";
+
+function Count({ label, value }: Readonly<{ label: string; value: number }>) {
+  return (
+    <div className="rounded-xl bg-(--pill) px-4 py-3 text-center">
+      <dt className="text-[0.7rem] font-medium uppercase tracking-[0.15em] text-(--muted)">
+        {label}
+      </dt>
+      <dd className="text-2xl font-semibold text-(--ink)">{value}</dd>
+    </div>
+  );
+}
+
+export function ScoreHeader({ report }: Readonly<{ report: JobReport }>) {
+  const counts = reportCounts(report);
+  const confidence = confidenceState(report);
+
+  return (
+    <section className="rounded-2xl border border-(--line) bg-white/60 p-6">
+      <div className="flex flex-wrap items-end justify-between gap-6">
+        <div>
+          <p className="text-xs font-medium uppercase tracking-[0.2em] text-(--muted)">
+            Match score
+          </p>
+          <p className="mt-1 flex items-baseline gap-1">
+            <span className="text-5xl font-semibold tracking-tight text-(--ink)">
+              {scoreLabel(report)}
+            </span>
+            <span className="text-sm text-(--muted)">/ 100</span>
+          </p>
+          <p className="mt-2 text-sm font-medium text-(--ink)">{bandLabel(report.band)}</p>
+        </div>
+
+        <dl className="grid grid-cols-3 gap-2">
+          <Count label="Matched" value={counts.matched} />
+          <Count label="Gaps" value={counts.missing} />
+          <Count label="Extra" value={counts.excess} />
+        </dl>
+      </div>
+
+      {confidence.visible ? (
+        <div
+          role="status"
+          className="mt-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+        >
+          <p className="font-medium">Low confidence</p>
+          <p className="mt-1">
+            The self-check did not pass: {confidence.checks.join(", ")}. The numbers are still the
+            computed ones — treat the report with care.
+          </p>
+        </div>
+      ) : null}
+
+      <dl className="mt-6 grid gap-3 text-sm sm:grid-cols-2">
+        {factorRows(report.factors).map((row) => (
+          <div key={row.label} className="rounded-xl border border-(--line) px-4 py-3">
+            <div className="flex items-baseline justify-between gap-3">
+              <dt className="font-medium text-(--ink)">{row.label}</dt>
+              <dd className="font-mono text-(--ink)">{row.value}</dd>
+            </div>
+            <p className="mt-1 text-xs text-(--muted)">{row.detail}</p>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}

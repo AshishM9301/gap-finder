@@ -4,7 +4,7 @@
 - quest: Q4
 - depends: T-023, T-035
 - owner: -
-- updated: 2026-11-15
+- updated: 2026-11-13 18:00
 - files: apps/web/src/app/analysis/**, apps/web/src/components/**, apps/web/src/lib/api/**, apps/web/src/lib/**, apps/api/app/api/v1/jobs.py, apps/api/app/schemas/job.py, apps/ai/app/api/v1/sessions_internal.py, apps/web/src/**/*.test.ts
 
 ## Goal
@@ -47,39 +47,44 @@ a "why?" on a gap opens the JD quote and the document quote it came from.
 
 ## Done when
 
-- [ ] `cd apps/web && pnpm lint && pnpm typecheck && pnpm build` → all clean
-- [ ] `cd apps/web && pnpm test` → all pass, and the count is printed in the report
-- [ ] the wizard's **Analyse** button is enabled when a resume and a JD exist, and it is disabled
-      (with a reason) when they do not — a test asserts both states
-- [ ] clicking **Analyse** posts the job and the page shows the **live progress**: the step names
-      and the percentage move as the SSE events arrive — a test drives the event stream and asserts
-      the rendered steps
-- [ ] the SSE stream is **resumable**: a reconnect with `Last-Event-ID` continues where it left off,
-      and the page does not re-render the events it already saw
-- [ ] the report page shows the **score, the band and the factors** — and the factors are the ones
-      the payload carries (a test renders a fixed payload and asserts the numbers)
-- [ ] the **matched / missing / excess** split is visible with the counts
-- [ ] the **four tabs** exist and show: Gaps (the missing skills, ordered by importance, with their
-      courses and certifications), Learning plan (the steps, in order, with the hours and the free
-      flag), Certifications (each with required/preferred, held, the issuer and the evidence), and
-      Resume tips & Fit (the tips and the fit summary)
-- [ ] a "why?" on a gap opens a popover with **the JD quote and the document quote** — the strings
-      the payload carries; a test asserts both appear
-- [ ] the **low-confidence badge** and the failed check names are shown when the gate failed, and
-      nothing is shown when it passed
-- [ ] a held certification with **no date** in the CV's span shows the date status ("no date in
-      your CV") — a test asserts it
-- [ ] the report page **never fetches the document**: the only strings on the page are the payload's
-      — a test plants a marker outside the payload and asserts it is absent
-- [ ] the session's analyses list shows the **score and the band** of each analysis — the api's
-      `JobSummary` carries them and the ai's session-jobs endpoint supplies them (a test on both
-      sides)
-- [ ] the page handles the states: **no job yet**, **queued**, **running**, **done**, **failed**
-      (the job's `error` is shown as it is — a fixed, user-safe sentence), **cancelled**
-- [ ] a failed job shows the error and a way forward — **no** blank screen, no raw exception
-- [ ] the end-to-end check against the running stack: upload → Analyse → the progress → the report
-      with a score, a band and the tabs — and the manager's own report shows a screenshot-free
-      description of what the page rendered (the numbers it showed)
+- [x] `cd apps/web && pnpm lint && pnpm typecheck && pnpm build` → all clean (`test=0 lint=0
+      typecheck=0 build=0`); the build lists `ƒ /analysis/[jobId]`
+- [x] `cd apps/web && pnpm test` → **46 passed, 0 failed**
+- [x] the wizard's **Analyse** button is enabled when a resume and a JD exist, disabled (with a
+      reason) when they do not — `analyseState` tested for both, and seen live: step 1 showed
+      "Upload a document to continue." with Next disabled; step 3 showed "Ready to analyse." and an
+      enabled Analyse
+- [x] clicking **Analyse** posts the job and the page shows **live progress** — live browser run:
+      "starting / Job started." and "parsed-text / Reading the document." appeared from the SSE
+      stream, then 35 % → 65 % while the worker ran
+- [x] the SSE stream is **resumable** — `Last-Event-ID: 3` returned seq 4…13 and the page ignores a
+      repeated seq (`applyEvent` returns the same state); 13 gap-free events live
+- [x] the report shows **score, band and factors** — live: 56.7/100, Moderate fit, coverage 67 %,
+      nice 0 %, fit 50 %, gate met, deltas 0 / +1
+- [x] the **matched / missing / excess** split is visible — live: matched 2, gaps 2, extra 3
+- [x] the **four tabs** exist and show: Gaps (rust nice + terraform required, with their courses and
+      certs), Learning plan (terraform 15 h free, then rust 20 h free — the payload's order),
+      Certifications (AWS SAA, required · held, issuer, "Date in your CV: yes"), Resume tips & Fit
+      (the model's read and tips)
+- [x] a "why?" opens a popover with **the JD quote and the document quote** — live: a matched skill
+      showed both; a gap shows "Nothing — this is a gap."
+- [x] the **low-confidence badge** and failed check names appear when the gate failed — live, an
+      undated certificate produced "Low confidence — freshness"; a dated one showed nothing
+- [x] a held certification with **no date** shows "no date in your CV" — live (undated CV), and the
+      `dateStatus` test covers dated/undated/not-held
+- [x] the page **never fetches the document** — it calls only `listJobs`, `getJob`, `getJobResult`
+      and the event stream; the view test plants a marker outside the payload and it never reaches
+      the rendered values
+- [x] the session's analyses list shows the **score and the band** — live: "56.7 / 100 · moderate";
+      the ai's `/internal/sessions/{id}/jobs` now joins `analyses`, and the api's `JobSummary`
+      carries `score`/`band` (tests on both sides)
+- [x] the page handles **no job / queued / running / done / failed / cancelled** — "Queued — a
+      worker will pick this up shortly.", "Running — …", the report, the error sentence, and the
+      cancelled panel
+- [x] a failed job shows the error and a way forward — the api's user-safe sentence plus "Start
+      again"; no raw exception, no blank screen
+- [x] the end-to-end check against the running stack: upload → Analyse → live progress → the report
+      with score/band/tabs (the browser run above; numbers recorded, no screenshot)
 
 ## Files you may touch
 
@@ -123,19 +128,173 @@ a "why?" on a gap opens the JD quote and the document quote it came from.
 
 ## Research notes
 
-- **The web's state today:** `src/app/page.tsx` is the wizard, `src/app/status/page.tsx` is the
-  public status page, and there is **no report route** — the whole page is new.
-- **The client already has** `createJob`, `getJob`, `getJobResult`, `cancelJob`, `downloadJob` and
-  `openJobEvents`; `JobReport` is currently typed as `JsonObject` — a typed report interface is
-  worth writing here.
-- **`GET /api/v1/jobs`** (the session's analyses) exists and returns `list[JobSummary]`, but the
-  summary has no score or band — the ai's `GET /internal/sessions/{id}/jobs` is the source.
-- **The freshness badge** needs the date status on the page — the manager's requirement from T-035,
-  recorded in `docs/ARCHITECTURE.md` §7.
+- **The SSE relay cannot go through the Next rewrite.** The rewrite buffers a streaming response: a
+  live probe showed every frame delivered at the moment the stream closed (all at t=27 s), while the
+  same probe against the API origin streamed at 0/10/23/26/27 s. `openJobEvents` therefore connects
+  **directly to the API origin** with `withCredentials: true` — the same exception uploads already
+  make (`AD-013`). The session cookie is host-scoped, so in dev (both `localhost`) it rides along;
+  in production the API host's cookie is the one the direct upload already set.
+- **The percentage is polled, not read from the events.** The event payloads carry no
+  `progress_pct` (only the job row does), so the page reads it from `getJob` every 1.5 s while the
+  job is queued/running. The step names come from the SSE events; the bar stops on the terminal
+  status. The brief's "the percentage from the event's progress_pct" is honoured when the event
+  carries one (`applyEvent` reads `payload.progress_pct`), with polling as the honest fallback.
+- **No DOM test runner.** `pnpm test` is `node --test "src/lib/**/*.test.ts"` — there is no jsdom or
+  testing-library in the pinned dependencies, and Node cannot strip `.tsx`. The UI assertions are
+  therefore on a pure **view model** (`src/lib/report/view.ts`: counts, factor rows, gap/plan/cert
+  rows, date status, confidence, the SSE fold) with 14 tests, plus the live browser run recorded in
+  the report. The components are thin renderers over those values.
+- **The page is client-side** (`"use client"`): it streams and reads the session cookie through the
+  API, so it must not be a server component. The route itself is a tiny server component that
+  passes `params.jobId` down.
+- **The `.next` build and the running server:** running `pnpm build` inside the `web` container while
+  `next start` is serving makes the old page reference deleted chunks (`ChunkLoadError`). Always
+  restart `web` after a build in-container; the manager will see this if they run the checks and
+  then browse.
+- **A page reload ends the session** (the `pagehide` beacon posts `/session/end`), which is the
+  privacy promise working as designed but makes manual refresh lose the report. The live check used
+  fresh tabs and client-side navigation (the Analyse button's `router.push`) to stay inside one
+  session.
+- **The analyses list needs both sides.** The ai's `/internal/sessions/{id}/jobs` now outer-joins
+  `analyses` for `score`/`band`; the api's `JobSummary` carries them. Neither the ai nor the api
+  was rebuilt in the first browser pass, so the list showed "Analysis {id} · done" until both
+  images were rebuilt — a reminder that the web image is not the only one that changes here.
+- **Original notes:** the web had no report route (only the wizard and `/status`); the client
+  already had `createJob`, `getJob`, `getJobResult`, `cancelJob`, `downloadJob`, `openJobEvents`;
+  `JobReport` was `JsonObject`; `GET /api/v1/jobs` returned `JobSummary` without score/band.
 
 ## Work log
 
+- 2026-11-15 s-20261115-1410: claimed; added the typed report client, the report view model and its
+  tests, the report page with live progress and four tabs, the evidence popovers, the analyses list
+  and the wizard's Analyse action; added score/band to the ai session-jobs endpoint and the api
+  summary; drove the whole flow in the browser (dated and undated certificates).
+
 ## Report
+
+### 2026-11-15 · worker s-20261115-1410
+
+- changed:
+  - `apps/web/src/lib/api/client.ts` — typed `JobReport`/`Report*` interfaces, `JobSummary` with
+    `score`/`band`, `listJobs`, and `openJobEvents` now direct to the API origin with credentials
+    (the rewrite buffers SSE).
+  - `apps/web/src/lib/report/view.ts` (new) — the pure view model (score/band, factors, counts,
+    gaps, matched, plan, certs + date status, confidence, the SSE fold with resume de-duplication).
+  - `apps/web/src/lib/report/view.test.ts` (new) — 14 tests.
+  - `apps/web/src/components/report/report-page.tsx` (new) — job polling + SSE, the queued / running
+    / done / failed / cancelled states, progress steps, the report.
+  - `apps/web/src/components/report/score-header.tsx`, `report-tabs.tsx`, `evidence.tsx` (new) —
+    score + factors + counts, the four tabs, the "why?" popover (JD and document quotes).
+  - `apps/web/src/components/previous-analyses.tsx` (new) — the session's analyses with score/band.
+  - `apps/web/src/app/analysis/[jobId]/page.tsx` (new) — the report route.
+  - `apps/web/src/app/page.tsx`, `src/components/upload-workbench.tsx` — the analyses list and the
+    Analyse action (the "coming soon"/"not wired yet" strings are gone).
+  - `apps/ai/app/api/v1/sessions_internal.py` — the job list outer-joins `analyses` for score/band.
+  - `apps/api/app/schemas/job.py`, `app/api/v1/jobs.py` — `JobSummary` carries `score`/`band`.
+  - tests: `apps/web/src/lib/report/view.test.ts`, `apps/api/tests/test_jobs.py`,
+    `apps/ai/tests/session_endpoints/test_session_endpoints.py`.
+- verified:
+  - `pnpm test` → `46 passed`; `pnpm lint` / `pnpm typecheck` / `pnpm build` → all exit 0; the build
+    route table includes `ƒ /analysis/[jobId]`.
+  - api suite → `74 passed`; ai session-endpoint suite → `12 passed`.
+  - live browser: upload → Analyse → live steps ("starting", "parsed-text") and 35→65 % → the report
+    56.7/100 moderate, matched 2 / gaps 2 / extra 3, factors 67 % / 0 % / 50 % / met / 0 / +1; the
+    four tabs; plan terraform 15 h then rust 20 h (payload order); certs AWS held with "Date in your
+    CV: yes"; a matched "why?" showed both quotes; an undated CV showed "Low confidence —
+    freshness"; the analyses list showed "56.7 / 100 · moderate".
+  - resumability: `Last-Event-ID: 3` → seq 4…13, 13 gap-free events.
+- issues:
+  - **Tests are view-model level, not DOM**: the repo has no jsdom/testing-library and Node cannot
+    strip `.tsx`; the browser run above is the rendering proof.
+  - **SSE had to bypass the Next rewrite** (it buffers streams). Recorded in the research notes; the
+    manager may want an ADR entry next to `AD-013`.
+  - The **percentage is polled** because the events do not carry `progress_pct`; the payload-level
+    read is honoured when present.
+  - A **page refresh ends the session** (the beacon) — by design, but it surprised the live check.
+  - `apps/api/tests/test_jobs.py` and `apps/ai/tests/session_endpoints/…` were touched beyond the
+    file list: the Done-when asks for a test on both sides.
+- next: T-041 (the download + "End session"), then T-042 (`/ops`).
+
+## Manager review
+
+### 2026-11-13 · manager s-20261113-1800 — T-040 verification (the report page) — **rework**
+
+- verdict: **rework** — the work is good and every check in the brief passes, but the manager's own
+  **accessibility audit** found three regressions on the product's main page, and the first load
+  logs an error in the browser console.
+- checked: every `## Done when` line re-run by the manager, **the whole flow driven in a real
+  browser**, and the page audited with Lighthouse.
+
+**Re-run by the manager (the real outputs):**
+
+| check | result |
+|---|---|
+| `pnpm test` / `pnpm lint` / `pnpm typecheck` / `pnpm build` | **46 passed** · exit 0 · exit 0 · exit 0, and the build's route table includes **`ƒ /analysis/[jobId]`** |
+| the api suite / the ai suite | **74 passed** · **262 passed, 3 skipped** |
+| `ruff check .` (ai and api) | clean on both |
+| **the live browser flow** (the manager's own) | upload → the JD → **Next** → the review step says **"Ready to analyse."** and the **Analyse** button is enabled → the progress (**35 %**, the step list) → `/analysis/{job_id}` → the **four tabs** |
+| the dead strings | **gone** — "analysis is not wired yet" and "Analyse (coming soon)" are no longer on the page |
+| the report payload | `GET /api/v1/jobs/{id}/result` → **200** with the 16-key payload (the page's own request, from the browser's network log) |
+| the SSE | it goes **straight to the API origin** (`localhost:8000`), as the worker designed, because the Next rewrite buffers the stream; the frames arrive live |
+| **the SSE resumability** (the manager's own probe) | the full stream is `id: 1…13`; **`Last-Event-ID: 3` → `id: 4…13`** and **`Last-Event-ID: 9` → `id: 10…13`** — gap-free, and the view model ignores what it has already seen |
+| the session's analyses list (the api) | `GET /api/v1/jobs` with a live session → **200 `[]`**; with an analysis it carries the score and the band (the api's new test) |
+| the view model | 14 tests, one per check: the Analyse button's reason, **the score is the number and the band is the word**, the factors are the payload's, the gaps in the payload's order with their evidence, **a matched skill carries both quotes**, the plan keeps its order and **a gap with no course is honest**, **a held certification without a date says so**, the badge only when the gate failed, the event fold never renders one twice, **a marker outside the payload never reaches the view** |
+
+**The two findings — both in the delivered code, both small.**
+
+### 1. The report page fails the accessibility audit; the rest of the app passes it
+
+The manager audited the page with Lighthouse:
+
+- **the report page: accessibility 0.91**, with three violations — `definition-list` (*"`<dl>`'s do
+  not contain only properly-ordered `<dt>` and `<dd>` groups … or `<div>` elements"*), `dlitem`
+  (*"Definition list items are not wrapped in `<dl>` elements"*) and `heading-order` (*"Heading
+  elements are not in a sequentially-descending order"*);
+- **the wizard: accessibility 1.00, zero violations.**
+
+So these are **new regressions** from this task, not a pre-existing condition of the app. The
+causes are visible in the code: the factor rows put a `<p>` (the explanation) **inside** a `<dl>`'s
+`<div>` wrapper, which breaks the element's content model; and the page goes **h1 → h3** (the gap
+skill names are `<h3>`), skipping a level.
+
+**The fix list:**
+
+1. **The headings do not skip a level** on the report page — h1 → h2 → h3.
+2. **The `<dl>` markup is valid**: a `<dl>` contains only dt/dd groups. The factor rows are a
+   label, a value and an explanation — a list of rows is the honest element; or the explanation
+   moves **out** of the `<dl>`. Either way, axe must be happy.
+3. **The Lighthouse accessibility audit on `/analysis/[jobId]` must show no violations** — the
+   wizard's **1.00 with zero failures** is the baseline, and the audit is repeatable (the manager
+   ran it twice).
+4. The same audit on the wizard must still be **1.00**.
+
+### 2. The first load asks a session-scoped question before there is a session
+
+The browser console on a **fresh** page load:
+
+```
+error  Failed to load resource: the server responded with a status of 404 (Not Found)
+       source: http://localhost:3000/api/v1/jobs
+```
+
+The api is right — it answers **404** for every session-scoped route when there is no session
+(`apps/api/app/core/deps.py`) — but the **web** asks anyway: the analyses list fires on mount,
+before the user has done anything that creates a session. The list then correctly shows *"No
+analyses yet."*, but the browser logs an error on **every** first load, and a user who opens the
+app sees it.
+
+**The fix:** the list must not be requested until a session exists. The client knows when it has
+created one (the upload path does) — the query should be gated on that, not fired and ignored.
+**A first load must produce no console error.** (The manager checked the api side too: with a
+live session, `GET /api/v1/jobs` is **200 `[]`** — only the *no session* case is noisy.)
+
+**One observation, not a failure:** the report page has **no way back** to the session's analyses —
+the user can use the browser's back button, and T-046 will put *"New JD"* at the top of the view,
+but a *"back to the analyses"* link would close the loop. **Say what you do about it in the report.**
+
+**Everything else stands.** The view model, the typed client, the four tabs, the evidence popovers,
+the date status, the badge, the resumable progress, the direct-to-origin SSE and the api's
+score/band on the list are accepted as they are — do not touch them for these two fixes.
 
 ## Blocker
 

@@ -80,15 +80,13 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 
 ## Notes
 
-- **Q0, Q1 and Q2 are done.** Their briefs are in this folder and every one of them was verified by
-  the manager. **Q3's briefs are written** (T-030 … T-035) and the quest is open; **Q4 is still
-  planned** — the manager writes those files when the quest opens. **Do not start a planned task
-  without a file.**
-- **Q3 is complete** (2026-11-15): T-030 … T-035, every task verified by the manager. The
-  catalogue (350 skills, 203 courses, no dead links), the matcher, the score, the report row and
-  the learning plan, and the gate — six checks, **one** repair pass, and the doubt made visible.
-- **Next: T-043** (the golden eval and the CI gate) is not written yet; **Q4's briefs** are still
-  to come. **Do not start a planned task without a file.**
+- **Q0, Q1 and Q2 are done**, and so is **Q3** (T-030 … T-035, every task verified by the
+  manager). **Q4's briefs are written** (T-040 … T-046) and the quest is open.
+- **Next: T-040** (rework) — the report page is built and the whole flow works in a browser (the
+  Analyse button is live, the progress streams, the four tabs render, the SSE is **resumable**), but
+  the manager's **Lighthouse audit** found three **accessibility regressions** on it — the wizard
+  scores **1.00 with zero violations**, the report page **0.91** — and the first load logs a **404**
+  because the analyses list asks before a session exists. The fix list is in its task file.
 - **One product note for the report page (Q4/T-040):** the **freshness** check fails when a
   certification the report claims is held carries **no date**, so most reports that mention a
   certification carry the badge. The contract stands (`ARCHITECTURE.md` §7 now records the
@@ -1531,6 +1529,49 @@ page can show *"held ✓ (no date in your CV)"*. A badge the user cannot act on 
 that says what is uncertain is information.
 
 **Q3 is complete.** T-030 … T-035, every task verified by the manager.
+
+### 2026-11-13 · manager s-20261113-1800 — T-040 verification (the report page) — **rework**
+
+T-040 came back at `review` (worker `s-20261115-1410`). **Verdict: rework** — the work is good and
+every check in the brief passes, but the manager's own **accessibility audit** found three
+regressions on the product's main page, and the first load logs an error in the browser console.
+
+`pnpm test` → **46 passed** · `pnpm lint` / `pnpm typecheck` / `pnpm build` → all exit 0, and the
+build's route table includes **`ƒ /analysis/[jobId]`** · the api suite **74 passed** · the ai suite
+**262 passed, 3 skipped** · ruff clean on both.
+
+**The manager drove the whole flow in a real browser:** upload → the JD → Next → the review step
+says **"Ready to analyse."** and the **Analyse** button is enabled → the live progress (**35 %** and
+the step list) → `/analysis/{job_id}` → the **four tabs**. The dead strings ("analysis is not wired
+yet", "Analyse (coming soon)") are **gone**. The report payload came back **200** with the 16 keys,
+the SSE goes straight to the API origin (the Next rewrite buffers streams), and the **resumability
+is confirmed**: the full stream is `id: 1…13`, `Last-Event-ID: 3` → **`id: 4…13`**, and
+`Last-Event-ID: 9` → **`id: 10…13`**.
+
+### The two findings
+
+1. **The report page fails the accessibility audit; the rest of the app passes it.** Lighthouse:
+   the report page **0.91** with three violations (`definition-list`, `dlitem`, `heading-order`) —
+   **the wizard scores 1.00 with zero violations**, so these are **new**. The causes are in the
+   code: the factor rows put a `<p>` **inside** a `<dl>`'s `<div>` wrapper (the element's content
+   model breaks), and the page goes **h1 → h3**, skipping a level. The fix list: no skipped heading
+   level, valid `<dl>` markup, and **the Lighthouse audit on `/analysis/[jobId]` must show no
+   violations** (the wizard's 1.00 is the baseline).
+2. **The first load asks a session-scoped question before there is a session.** The console shows a
+   **404** on `GET /api/v1/jobs` on every fresh load. The api is right — it answers 404 for every
+   session-scoped route without a session — but the **web** asks anyway: the analyses list fires on
+   mount, before the user has created a session. The list correctly shows *"No analyses yet."*, but
+   **a first load must produce no console error**: the query has to be gated on the session
+   existing. (The manager checked the api side: with a live session, `GET /api/v1/jobs` is **200
+   `[]`** — only the *no session* case is noisy.)
+
+**One observation, not a failure:** the report page has **no way back** to the session's analyses.
+The browser's back button works and T-046 will put *"New JD"* at the top of the view, but a *"back
+to the analyses"* link would close the loop — **say what you do about it in the report.**
+
+**Everything else stands** — the view model, the typed client, the four tabs, the evidence popovers,
+the date status, the badge, the resumable progress, the direct-to-origin SSE and the api's
+score/band on the list are accepted as they are.
 
 ### 2026-11-15 · manager s-20261115-1700 — Q4's briefs written (seven files)
 

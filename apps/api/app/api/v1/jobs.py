@@ -189,6 +189,8 @@ async def list_jobs(
             status=job["status"],
             step=job["step"],
             progress_pct=job["progress_pct"],
+            score=job.get("score"),
+            band=job.get("band"),
             created_at=job["created_at"],
         )
         for job in jobs
