@@ -34,8 +34,10 @@ BUDGET_MESSAGE = "The analysis has used its model-call allowance."
 
 REPAIR_PROMPT = (
     "Your previous answer could not be used: {reason} "
-    "Answer again with the same schema. Copy every quote exactly from the document, and make sure "
-    "each quote contains the claim it supports."
+    "Answer again with the same schema. Copy every quote exactly from the document - and if a "
+    "quote does not contain the claim, change the CLAIM to what the quote actually says: never "
+    "invent, extend or rewrite a quote to fit a claim, and write every name exactly as the "
+    "document spells it."
 )
 
 
@@ -123,21 +125,86 @@ def tokens_from_message(message: AIMessage | None) -> tuple[int, int]:
 
 
 def resolve_evidence(quote: str, pages: list[Page], full_text: str) -> Evidence:
+    """Find the quote's real span in the document, and never guess beyond tolerance.
+
+    Three passes, in this order:
+
+    1. **exact** — the quote is a verbatim substring;
+    2. **case-insensitive** — the model changed the capitalisation;
+    3. **folded** — the quote differs only in **whitespace** (a PDF text layer wraps lines, so a
+       quote that reproduces a wrapped sentence on one line is still the document's own words) or in
+       **dash characters** (`Web Spiders — Kolkata` vs `Web Spiders - Kolkata`).
+
+    The folded pass searches a comparison form and maps the hit back through a per-character index,
+    so the returned offsets always point at the **original** text — the span the report shows is the
+    document's, not a normalised copy. A quote that is absent even then is rejected: the tolerance
+    must not become "accept anything".
+    """
     index = full_text.find(quote)
     if index == -1:
         index = full_text.lower().find(quote.lower())
-    if index == -1:
-        # The quote is document content: never echo it.
-        raise EvidenceError("The model cited evidence that is not in the document.")
+    if index != -1:
+        return _evidence(index, index + len(quote), pages)
 
-    end = index + len(quote)
+    folded_quote, _ = _folded(quote)
+    if folded_quote:
+        folded_text, origin = _folded(full_text)
+        found = folded_text.find(folded_quote)
+        if found != -1:
+            start = origin[found]
+            end = origin[found + len(folded_quote) - 1] + 1
+            return _evidence(start, end, pages)
+
+    # The quote is document content: never echo it.
+    raise EvidenceError("The model cited evidence that is not in the document.")
+
+
+#: Every dash a document might use, folded to a plain hyphen for comparison only.
+_DASHES = "\u2010\u2011\u2012\u2013\u2014\u2015\u2212\ufe58\ufe63\uff0d"
+
+
+def _fold_char(character: str) -> str:
+    if character in _DASHES:
+        return "-"
+    lowered = character.lower()
+    # `str.lower()` can expand (e.g. 'İ'); keep one character per input character so the index
+    # map stays 1:1 with the original text.
+    return lowered if len(lowered) == 1 else character
+
+
+def _folded(text: str) -> tuple[str, list[int]]:
+    """The comparison form of `text` and, per folded position, its index in the original.
+
+    Whitespace runs collapse to one space (mapped to the run's first character); dash variants
+    become `-`; letters are lower-cased one character at a time.
+    """
+    parts: list[str] = []
+    origin: list[int] = []
+    index = 0
+    length = len(text)
+    while index < length:
+        character = text[index]
+        if character.isspace():
+            start = index
+            while index < length and text[index].isspace():
+                index += 1
+            parts.append(" ")
+            origin.append(start)
+            continue
+        parts.append(_fold_char(character))
+        origin.append(index)
+        index += 1
+    return "".join(parts), origin
+
+
+def _evidence(start: int, end: int, pages: list[Page]) -> Evidence:
     page = next(
-        (candidate for candidate in pages if candidate.start <= index < candidate.end), None
+        (candidate for candidate in pages if candidate.start <= start < candidate.end), None
     )
     return Evidence(
         artifact=page.source if page else pages[0].source,
-        span=f"chars {index}-{end}",
-        char_start=index,
+        span=f"chars {start}-{end}",
+        char_start=start,
         char_end=end,
         page=page.number if page else None,
     )

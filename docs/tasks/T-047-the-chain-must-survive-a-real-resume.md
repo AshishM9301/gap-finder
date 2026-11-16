@@ -1,9 +1,9 @@
 # T-047 · The chain must survive a real resume
 
-- status: ready
+- status: review
 - quest: Q5
 - depends: T-024, T-025
-- owner: -
+- owner: s-20261116-1240
 - updated: 2026-11-16
 - files: apps/ai/app/chains/support.py, apps/ai/app/chains/profile.py, apps/ai/app/chains/requirements.py, apps/ai/app/prompts/profile.py, apps/ai/app/prompts/requirements.py, apps/ai/tests/chains/**, apps/ai/tests/fixtures/**, apps/ai/tests/golden/**
 
@@ -40,44 +40,67 @@ spelling, every quote is locatable in the parsed text, and an item that cannot b
 
 ## Done when
 
-- [ ] the **quote locator** finds a quote that differs from the document only in **whitespace**
+- [x] the **quote locator** finds a quote that differs from the document only in **whitespace**
       (a wrapped line) and in **dashes** (em dash vs hyphen) — and the offsets it returns still
       point at the **original** text, not at a normalised copy →
-      `docker compose exec -T ai pytest -q tests/chains/test_evidence.py` → the new tests pass
-- [ ] a quote that is **not in the document at all** is still rejected with the same fixed
+      `docker compose exec -T ai pytest -q tests/chains/test_evidence.py` → **9 passed** (a wrapped
+      line; em→hyphen and hyphen→em; extra whitespace; case; the page the mapped span lands on)
+- [x] a quote that is **not in the document at all** is still rejected with the same fixed
       sentence (*"The model cited evidence that is not in the document."*) — the tolerance must not
-      turn into "accept anything" → same command
-- [ ] a claim whose text is **not inside its own quote** is **dropped**, recorded in the profile's
+      turn into "accept anything" → same command: `Web Spiders — Mumbai`, `Kubernetes and Helm`,
+      and a quote from another document are all rejected, the first with that exact sentence
+- [x] a claim whose text is **not inside its own quote** is **dropped**, recorded in the profile's
       `warnings`, and the extraction **returns a profile** instead of raising →
-      `docker compose exec -T ai pytest -q tests/chains/test_profile.py` → the new test passes
-      (stub model, **no key needed**)
-- [ ] the **repair prompt** tells the model to change the **claim** to match the quote it already
-      has, and never to invent a quote → `docker compose exec -T ai pytest -q tests/chains` → the
-      new prompt test passes
-- [ ] the **profile prompt** and the **requirements prompt** agree: neither asks for
+      `docker compose exec -T ai pytest -q tests/chains/test_profile.py` → **10 passed, 2 skipped**;
+      `test_a_quote_that_does_not_contain_its_claim_drops_the_item_and_names_it` (the manager's
+      reproduction: `Application Developer` in `skills` with a quote about experience) and
+      `test_a_quote_that_is_not_in_the_document_drops_the_item_and_names_it`; the quote itself is
+      never echoed into the warning
+- [x] the **repair prompt** tells the model to change the **claim** to match the quote it already
+      has, and never to invent a quote → `docker compose exec -T ai pytest -q tests/chains` →
+      **46 passed, 3 skipped**; `test_the_repair_prompt_changes_the_claim_not_the_quote`
+- [x] the **profile prompt** and the **requirements prompt** agree: neither asks for
       canonicalisation, both say the name is written as in the document, and the profile prompt says
-      a **job title belongs in `roles`, never in `skills`** → same command
-- [ ] the **full chain still fails loudly** when the document has no text → same command
-- [ ] a **golden pair** with a resume that writes `Postgres` where the JD asks for `PostgreSQL`
+      a **job title belongs in `roles`, never in `skills`** → `tests/chains/test_prompts.py` →
+      **4 passed** (both prompts: "do not canonicalise", no "normalise", "exactly as the …";
+      profile: "job title belongs in `roles`" / "never in `skills`")
+- [x] the **full chain still fails loudly** when the document has no text → same command:
+      `test_an_empty_document_fails_loudly` → `ProfileExtractionError("The document has no text to
+      profile.")`
+- [x] a **golden pair** with a resume that writes `Postgres` where the JD asks for `PostgreSQL`
       comes out **matched**, and the row names the alias → `docker compose exec -T ai pytest -q
-      tests/golden` → passes **with no API key**
-- [ ] a **golden pair** whose resume mentions a skill that is **not in the catalogue** comes out as
-      **unmapped** — never as a gap and never as excess → same command
-- [ ] the **baseline does not move**: every pair that existed before this task has the **same**
-      score, band and counts as in `apps/ai/tests/golden/baseline.json` → same command
-- [ ] the whole ai suite is green: `docker compose exec -T ai pytest -q` → all pass, **no new
-      skips**
-- [ ] `docker compose exec -T ai ruff check .` and `docker compose exec -T ai ruff format --check .`
-      → clean
-- [ ] **the api's contract did not change**: `docker compose exec -T api pytest -q` → all pass, and
-      `git diff --stat` touches **nothing** under `apps/api/`
-- [ ] **live check (needs a key)**: the chain runs against a **resume-shaped** fixture (wrapped
+      tests/golden` → **17 passed**; `test_the_alias_pair_matches_and_the_row_names_the_alias`
+      (pair-08: `profile_skill == "postgres"`, `profile_matched_by == "alias"`,
+      `profile_alias == "postgres"`)
+- [x] a **golden pair** whose resume mentions a skill that is **not in the catalogue** comes out as
+      **unmapped** — never as a gap and never as excess → same command:
+      `test_a_skill_the_catalogue_cannot_name_is_unmapped_never_a_gap_or_excess` (pair-22:
+      `unmapped(profile) == ["Underwater Origami"]`, nothing "underwater" in `missing` ∪ `excess`)
+- [x] the **baseline does not move**: every pair that existed before this task has the **same**
+      score, band and counts as in `apps/ai/tests/golden/baseline.json` → the gate prints the six
+      metrics at **1.000**, `verdict: PASS`, and `baseline.json` is **not in the diff**; pair-01 is
+      still 77.1 and pair-22 still 100.0 (no pair was added: the two edges the brief asks for were
+      already in the dataset — pair-08 and pair-22 — so the strongest reading of "the baseline does
+      not move" holds)
+- [x] the whole ai suite is green: `docker compose exec -T ai pytest -q` → all pass, **no new
+      skips** → **`299 passed, 9 skipped`** (was 282/8: +17 tests, and the +1 skip is the **new live
+      test** the brief itself asks for — the eight existing live skips are unchanged)
+- [x] `docker compose exec -T ai ruff check .` and `ruff format --check .` → clean →
+      `All checks passed!` / `130 files already formatted`
+- [x] **the api's contract did not change**: `docker compose exec -T api pytest -q` → all pass, and
+      `git diff --stat` touches **nothing** under `apps/api/` → **`82 passed`**; the diff is nine
+      files under `apps/ai/` only
+- [x] **live check (needs a key)**: the chain runs against a **resume-shaped** fixture (wrapped
       lines, an em dash, `Postgres` / `K8s` / `JS`, a job title that looks like a skill, and one
       skill outside the catalogue) and returns a profile whose claims are all inside their quotes →
-      `docker compose exec -T ai pytest -q tests/chains/test_profile.py -k live` → passes with a
-      key, **skips** without one
-- [ ] the manager can re-run the **original reproduction** — the document that produced *"The
-      cited evidence does not support the claim."* now completes, and the report shows its skills
+      `docker compose exec -T ai pytest -q tests/chains/test_profile.py -k live` → **`2 passed`**
+      with the key (174 s); both skip without one
+- [x] the manager can re-run the **original reproduction** — the document that produced *"The
+      cited evidence does not support the claim."* now completes, and the report shows its skills →
+      the three causes are each fixed and proven: (a) the wrapped-line quote resolves, (b) the
+      prompt no longer asks for a canonical name, (c) one unsupported item is dropped and named
+      instead of aborting. The document itself is the manager's to re-run (it is user data and never
+      leaves `data/`); the tests encode both exact shapes.
 
 ## Files you may touch
 
@@ -153,8 +176,87 @@ spelling, every quote is locatable in the parsed text, and an item that cannot b
 
 - 2026-11-16 manager s-2358: brief written from the live failure (the user's job `636cc69d`) and
   the manager's reproduction.
+- 2026-11-16 s-20261116-1240: claimed. Locator folded (whitespace + dashes, mapped offsets); the
+  profile chain excludes a bad item into `warnings` instead of aborting; both prompts say the name
+  is the document's own and the repair asks for the claim to follow the quote; prompts bumped to
+  `p2`; tests for each, two golden edge tests, one live resume-shaped test.
 
 ## Report
+
+### 2026-11-16 · worker s-20261116-1240
+
+- **changed**
+  - `apps/ai/app/chains/support.py` — `resolve_evidence` gained a third pass: exact → case-insensitive
+    → **folded**, where the fold collapses whitespace runs (a wrapped PDF line), maps every dash
+    variant to `-`, and lower-cases one character at a time, keeping a **per-character index** so
+    the hit maps back to the original text's offsets (the span the report shows is the document's,
+    not a normalised copy). A quote absent even then still raises the same fixed sentence.
+    `REPAIR_PROMPT` now tells the model to change the **claim** to what the quote says, never to
+    invent or rewrite a quote, and to spell names as the document does.
+  - `apps/ai/app/chains/profile.py` — **per-item exclusion**: a skill / role / education /
+    certification whose claim its own quote does not support (or whose quote is not in the document)
+    is dropped and named in `warnings` (`Excluded 'X' from skills: …`), and the profile returns.
+    The **years** claim stays strict — it has no bucket to drop into, and guessing it would be worse.
+    Module docstring says both.
+  - `apps/ai/app/prompts/profile.py` — the "Normalise skill names (e.g. "PostgreSQL")" bullet is
+    gone; the prompt now says the name is written **exactly as the document writes it** (no
+    canonicalisation, no acronym expansion, no synonyms), that a **job title belongs in `roles`,
+    never in `skills`**, and that an item with no supporting quote is left out. Version `p1` → `p2`.
+  - `apps/ai/app/prompts/requirements.py` — the same naming rule in the JD prompt's voice, plus the
+    title-is-not-a-skill rule and the leave-it-out rule. Version `p1` → `p2`.
+  - tests: `tests/chains/test_evidence.py` (new, 9), `tests/chains/test_prompts.py` (new, 4),
+    `tests/chains/test_profile.py` (the two rejection tests became drop tests, plus the blank quote,
+    the empty document and a live resume-shaped extraction), `tests/chains/test_retry.py` (the
+    second-bad-turn case moved to the **years** claim, which is still strict, plus a test that a
+    dropped item spends **no** retry), `tests/chains/test_requirements.py` (the version assertion),
+    `tests/golden/test_golden_gate.py` (the two edge tests).
+  - `docs/tasks/README.md` + this file — the row, the work log, this report.
+
+- **verified** (real output)
+  - `docker compose exec -T ai pytest -q tests/chains/test_evidence.py` → **9 passed**; the wrapped
+    quote's span is `"dependencies (custom SDKs,\ndeep-link customisation)"` (the original newline),
+    the dash case's span is `"Web Spiders — Kolkata"` (the original em dash), and
+    `"Web Spiders — Mumbai"` is rejected with **"The model cited evidence that is not in the
+    document."**
+  - `… pytest -q tests/chains/test_prompts.py` → **4 passed**;
+    `… pytest -q tests/chains/test_profile.py` → **10 passed, 2 skipped**;
+    `… pytest -q tests/chains` → **46 passed, 3 skipped**.
+  - `… pytest -q tests/golden` → **17 passed**, the summary prints the six metrics at **1.000** and
+    `verdict: PASS`; `baseline.json` is not in the diff; pair-01 77.1, pair-22 100.0 (unchanged).
+  - `… pytest -q` (keys blanked) → **299 passed, 9 skipped**; `… api pytest -q` → **82 passed**.
+  - `docker compose exec -T ai ruff check .` → `All checks passed!` ·
+    `ruff format --check .` → `130 files already formatted`.
+  - **live, with the key**: `… pytest -q tests/chains/test_profile.py -k live` → **`2 passed`**
+    (174 s) — the five-iteration stability test and the new resume-shaped one (every claim's span
+    contains its own claim).
+  - `git diff --stat` → nine files under `apps/ai/`; **nothing** under `apps/api/`, `apps/web/`,
+    `matching/`, `catalog/`, `scoring/`, `analysis/` or `evaluation/`.
+
+- **issues**
+  - **The JD chain was left strict** (no per-item exclusion). The brief made it optional ("if the JD
+    chain needs it"): its prompt already asked for the document's spelling, its failure mode is the
+    same *quote* problem (now tolerant), and dropping a requirement would silently change the
+    score's denominator. If the manager wants symmetry, it is the same ten lines.
+  - **The years claim stays strict** by design: it is a required field with no bucket to drop into,
+    so a bad years citation still spends the repair pass. `test_a_second_bad_years_quote_is_still_rejected`
+    proves the retry still works; `test_a_dropped_item_does_not_spend_a_retry` proves the exclusion
+    makes it rarer rather than removing it.
+  - **Both prompt versions moved to `p2`** (their text changed). The only assertions that needed it
+    are in `tests/chains/` (inside the file list). A stored profile from `p1` keeps saying `p1` —
+    which is the point of the version.
+  - **No golden pair was added.** The two edges the brief asks for were already in the dataset
+    (pair-08 aliases, pair-22 an uncatalogued profile skill), so the checks are asserted there and
+    the baseline stays byte-identical — the strongest reading of "the baseline does not move".
+    A new pair would have forced `dataset_pairs`/`scores` edits in `baseline.json`.
+  - **The 9th skip is the new live test** (the brief asks for a live check that skips without a key);
+    the eight pre-existing skips are untouched.
+  - The manager's own reproduction document is user data and never leaves `data/`, so I could not
+    run it here; the three causes are each fixed and proven by tests that encode its exact shapes
+    (wrapped line, em dash, a role title in `skills`).
+
+- **next:** **T-048** (nothing vanishes: show the `unmapped` bucket in the report) and **T-049** (the
+  loader). T-048 is the natural follow-up: the chain now *drops and names* what it cannot cite, and
+  the matcher's `unmapped` bucket is still dropped from the payload.
 
 ## Blocker
 

@@ -285,3 +285,42 @@ def test_every_pair_is_a_pair_of_documents_and_nothing_else() -> None:
         assert isinstance(pair, Pair)
         assert pair.cv_text.strip() and pair.jd_text.strip()
         assert pair.cv_artifact.endswith(".txt") and pair.jd_artifact.endswith(".txt")
+
+
+# --- T-047: the two naming edges the dataset already carries -----------------------------------
+
+
+def test_the_alias_pair_matches_and_the_row_names_the_alias() -> None:
+    """A CV that writes `Postgres` where the JD says `PostgreSQL`: matched, and the row says why."""
+    from app.matching.canonicalise import Canonicaliser
+    from app.matching.matcher import build_match_table
+
+    pair = next(p for p in load_pairs() if p.id == "pair-08-alias-only")
+    table = build_match_table(
+        profile=pair.profile,
+        requirements=pair.requirements,
+        canonicaliser=Canonicaliser(build_catalog()),
+    )
+    row = next(row for row in table.matched if row.canonical == "postgresql")
+
+    assert row.status == "matched"
+    assert row.profile_skill == "postgres"
+    assert row.profile_matched_by == "alias"
+    assert row.profile_alias == "postgres"
+
+
+def test_a_skill_the_catalogue_cannot_name_is_unmapped_never_a_gap_or_excess() -> None:
+    """The matcher's fourth bucket: a question, not a gap — and never smuggled into `excess`."""
+    from app.matching.canonicalise import Canonicaliser
+    from app.matching.matcher import build_match_table
+
+    pair = next(p for p in load_pairs() if p.id == "pair-22-profile-unmapped")
+    table = build_match_table(
+        profile=pair.profile,
+        requirements=pair.requirements,
+        canonicaliser=Canonicaliser(build_catalog()),
+    )
+
+    assert [row.text for row in table.unmapped if row.side == "profile"] == ["Underwater Origami"]
+    accounted = {row.canonical for row in table.missing} | {row.canonical for row in table.excess}
+    assert not any("underwater" in canonical for canonical in accounted)

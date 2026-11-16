@@ -2,7 +2,7 @@
 
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 
-REQUIREMENTS_PROMPT_VERSION = "p1"
+REQUIREMENTS_PROMPT_VERSION = "p2"
 
 REQUIREMENTS_SYSTEM_PROMPT = """You extract hiring requirements from a job description.
 
@@ -15,7 +15,12 @@ Return the structured object only. Rules:
 - The overall `min_years` only when the JD states an explicit overall experience minimum.
 - Every item must carry a short verbatim quote (5-200 characters) copied exactly from the JD
   that contains the claim. Never quote anything outside the JD.
-- Keep skill names as written. Do not canonicalise, expand acronyms or add synonyms.
+- Write every name exactly as the JD writes it: do not canonicalise, expand acronyms or add
+  synonyms. Matching against a catalogue happens later.
+- A job title is the role being hired, not a skill requirement: put skills and technologies in the
+  list, not the job's title.
+- If you cannot find a quote that contains a claim, leave that item out; never stretch a quote to
+  fit it.
 - A certification that is not named in the JD is not a requirement.
 """
 

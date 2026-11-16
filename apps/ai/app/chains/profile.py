@@ -1,9 +1,14 @@
 """extract_profile: parsed documents → a validated `CandidateProfile` with cited spans.
 
 The chain is a fixed sequence: assemble the text, truncate to a bounded window (recorded), redact,
-one structured model call, then resolve every quote to a real character span in the document. Any
-quote that is not in the document, or does not contain its claim, is a hard error. The document's
-text never enters an exception or a log line.
+one structured model call, then resolve every quote to a real character span in the document. A
+quote that is not in the document — even modulo whitespace and dash characters — is a hard error.
+An **item** whose claim its own quote does not support is dropped and named in `warnings` instead:
+one unsupported label out of fifteen must not kill the analysis (T-047). The document's text never
+enters an exception or a log line.
+
+The years claim stays strict: it has no per-item bucket to drop into, and inventing or guessing it
+would be worse than the repair pass the chains already have.
 """
 
 import uuid
@@ -69,6 +74,18 @@ def _resolve_claim(claim: str, quote: str, pages: list[Page], full_text: str) ->
 def _resolve_years(quote: str, pages: list[Page], full_text: str) -> Evidence:
     require_number(quote)
     return resolve_evidence(quote, pages, full_text)
+
+
+def _excluded(warnings: list[str], kind: str, label: str) -> None:
+    """Name a dropped item. A silent drop is the same sin as a silent gap (T-047).
+
+    The warning names the **claim** (the user's own words, in their own payload) and the bucket it
+    was dropped from; the quote itself is never echoed, so a bad citation cannot leak into a
+    message the user or the ledger keeps.
+    """
+    warnings.append(
+        f"Excluded {label!r} from {kind}: its claim is not supported by the quote it cited."
+    )
 
 
 async def extract_profile(
@@ -200,48 +217,73 @@ async def _attempt(
         raise RetryableFailure("The model did not return a valid profile.") from None
 
     try:
+        skills: list[Skill] = []
+        for item in llm_profile.skills:
+            try:
+                skills.append(
+                    Skill(
+                        name=item.name,
+                        evidence=_resolve_claim(item.name, item.evidence.quote, pages, full_text),
+                    )
+                )
+            except EvidenceError:
+                _excluded(warnings, "skills", item.name)
+
+        roles: list[ProfileRole] = []
+        for item in llm_profile.roles:
+            try:
+                roles.append(
+                    ProfileRole(
+                        title=item.title,
+                        employer=item.employer,
+                        evidence=_resolve_claim(item.title, item.evidence.quote, pages, full_text),
+                    )
+                )
+            except EvidenceError:
+                _excluded(warnings, "roles", item.title)
+
+        education: list[Education] = []
+        for item in llm_profile.education:
+            try:
+                education.append(
+                    Education(
+                        institution=item.institution,
+                        degree=item.degree,
+                        evidence=_resolve_claim(
+                            item.institution, item.evidence.quote, pages, full_text
+                        ),
+                    )
+                )
+            except EvidenceError:
+                _excluded(warnings, "education", item.institution)
+
+        certifications: list[Certification] = []
+        for item in llm_profile.certifications:
+            try:
+                certifications.append(
+                    Certification(
+                        name=item.name,
+                        issuer=item.issuer,
+                        evidence=_resolve_claim(item.name, item.evidence.quote, pages, full_text),
+                    )
+                )
+            except EvidenceError:
+                _excluded(warnings, "certifications", item.name)
+
         profile = CandidateProfile(
-            skills=[
-                Skill(
-                    name=item.name,
-                    evidence=_resolve_claim(item.name, item.evidence.quote, pages, full_text),
-                )
-                for item in llm_profile.skills
-            ],
-            roles=[
-                ProfileRole(
-                    title=item.title,
-                    employer=item.employer,
-                    evidence=_resolve_claim(item.title, item.evidence.quote, pages, full_text),
-                )
-                for item in llm_profile.roles
-            ],
+            skills=skills,
+            roles=roles,
             years=YearsOfExperience(
                 value=llm_profile.years.value,
                 evidence=_resolve_years(llm_profile.years.evidence.quote, pages, full_text),
             ),
-            education=[
-                Education(
-                    institution=item.institution,
-                    degree=item.degree,
-                    evidence=_resolve_claim(
-                        item.institution, item.evidence.quote, pages, full_text
-                    ),
-                )
-                for item in llm_profile.education
-            ],
-            certifications=[
-                Certification(
-                    name=item.name,
-                    issuer=item.issuer,
-                    evidence=_resolve_claim(item.name, item.evidence.quote, pages, full_text),
-                )
-                for item in llm_profile.certifications
-            ],
+            education=education,
+            certifications=certifications,
             prompt_versions={"profile": PROFILE_PROMPT_VERSION},
             warnings=warnings,
         )
     except EvidenceError as error:
+        # Only the years claim can reach this: the optional items were handled above.
         await record(
             ok=False,
             error="EvidenceError",

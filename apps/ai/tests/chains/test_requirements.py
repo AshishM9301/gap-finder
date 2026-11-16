@@ -145,7 +145,7 @@ async def test_a_valid_extraction_resolves_every_span(
         db, job_id=job_id, documents=[_document()], model=FakeModel(_valid_requirements())
     )
 
-    assert requirements.prompt_versions == {"requirements": "p1"}
+    assert requirements.prompt_versions == {"requirements": "p2"}
     by_name = {skill.name: skill for skill in requirements.skills}
     assert by_name["Python"].required is True
     assert by_name["Python"].min_years == 3

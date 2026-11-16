@@ -317,11 +317,14 @@ async def test_the_retry_never_echoes_the_model_output(
     assert OUTPUT_MARKER not in " ".join(str(row.error) for row in rows)
 
 
-async def test_a_second_bad_quote_is_still_rejected(
+async def test_a_second_bad_years_quote_is_still_rejected(
     db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
 ) -> None:
+    """T-047: only the optional items are excluded — the years claim still spends the retry."""
     bad = _valid_profile()
-    bad.skills[0] = LLMSkill(name="Go", evidence=LLMEvidence(quote="Go is my main language."))
+    bad.years = LLMYears(
+        value=5, evidence=LLMEvidence(quote="twenty years of experience elsewhere.")
+    )
     model = ScriptedModel([{"parsed": bad}])
 
     with pytest.raises(ProfileExtractionError) as caught:
@@ -332,6 +335,22 @@ async def test_a_second_bad_quote_is_still_rejected(
 
     rows = await _calls(job_id)
     assert [row.error for row in rows] == ["EvidenceError", "EvidenceError"]
+
+
+async def test_a_dropped_item_does_not_spend_a_retry(
+    db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
+) -> None:
+    """T-047: the exclusion policy makes the repair pass rare, it does not remove it."""
+    bad = _valid_profile()
+    bad.skills[0] = LLMSkill(name="Go", evidence=LLMEvidence(quote="Go is my main language."))
+    model = ScriptedModel([{"parsed": bad}])
+
+    profile = await extract_profile(db, job_id=job_id, documents=[_cv()], model=model)
+
+    assert len(model.calls) == 1
+    assert profile.warnings
+    rows = await _calls(job_id)
+    assert [row.ok for row in rows] == [True]
 
 
 async def test_the_retry_count_is_configuration(

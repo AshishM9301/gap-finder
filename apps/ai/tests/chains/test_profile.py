@@ -145,7 +145,7 @@ async def test_a_valid_extraction_resolves_every_span(
         db, job_id=job_id, documents=[_document()], model=FakeModel(_valid_profile())
     )
 
-    assert profile.prompt_versions == {"profile": "p1"}
+    assert profile.prompt_versions == {"profile": "p2"}
     assert {skill.name for skill in profile.skills} == {"Python", "PostgreSQL"}
     for skill in profile.skills:
         assert (
@@ -215,39 +215,74 @@ async def test_a_field_without_evidence_is_rejected(
         await extract_profile(db, job_id=job_id, documents=[_document()], model=FakeModel(invalid))
 
 
-async def test_a_quote_that_is_not_in_the_document_is_rejected(
+async def test_a_quote_that_is_not_in_the_document_drops_the_item_and_names_it(
     db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
 ) -> None:
+    """T-047: an item we cannot cite is excluded and named — it must not kill the analysis."""
     profile = _valid_profile()
     profile.skills[0] = LLMSkill(name="Go", evidence=LLMEvidence(quote="Go is my main language."))
 
-    with pytest.raises(ProfileExtractionError) as caught:
-        await extract_profile(db, job_id=job_id, documents=[_document()], model=FakeModel(profile))
+    result = await extract_profile(
+        db, job_id=job_id, documents=[_document()], model=FakeModel(profile)
+    )
 
-    assert "Go is my main language" not in str(caught.value)
+    assert {skill.name for skill in result.skills} == {"PostgreSQL"}
+    assert any("'Go'" in warning and "skills" in warning for warning in result.warnings), (
+        result.warnings
+    )
+    # The quote itself is never echoed, so a bad citation cannot leak into a message.
+    assert "Go is my main language" not in " ".join(result.warnings)
 
 
-async def test_a_quote_that_does_not_contain_its_claim_is_rejected(
+async def test_a_quote_that_does_not_contain_its_claim_drops_the_item_and_names_it(
     db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
 ) -> None:
+    """The manager's reproduction: a role title in `skills`, with a quote about something else."""
     profile = _valid_profile()
     profile.skills[0] = LLMSkill(
-        name="Kubernetes",
+        name="Application Developer",
         evidence=LLMEvidence(quote="Python engineer with five years of experience."),
     )
 
-    with pytest.raises(ProfileExtractionError):
-        await extract_profile(db, job_id=job_id, documents=[_document()], model=FakeModel(profile))
+    result = await extract_profile(
+        db, job_id=job_id, documents=[_document()], model=FakeModel(profile)
+    )
+
+    assert {skill.name for skill in result.skills} == {"PostgreSQL"}
+    assert any("'Application Developer'" in warning for warning in result.warnings)
+    # The rest of the profile survives: one bad label out of many is not the whole analysis.
+    assert result.roles[0].title == "Backend Engineer"
+    assert result.years.value == 5
+    assert result.certifications[0].name == "AWS Certified Solutions Architect"
 
 
-async def test_near_empty_evidence_quotes_are_rejected(
+async def test_an_empty_document_fails_loudly(
     db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
 ) -> None:
+    with pytest.raises(ProfileExtractionError) as caught:
+        await extract_profile(
+            db,
+            job_id=job_id,
+            documents=[_document("   \n\n  ")],
+            model=FakeModel(_valid_profile()),
+        )
+
+    assert str(caught.value) == "The document has no text to profile."
+
+
+async def test_a_blank_quote_drops_the_item_and_names_it(
+    db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
+) -> None:
+    """A whitespace-only quote cites nothing: the item goes, the profile still returns."""
     profile = _valid_profile()
     profile.skills[0] = LLMSkill(name="Python", evidence=LLMEvidence(quote="   "))
 
-    with pytest.raises(ProfileExtractionError):
-        await extract_profile(db, job_id=job_id, documents=[_document()], model=FakeModel(profile))
+    result = await extract_profile(
+        db, job_id=job_id, documents=[_document()], model=FakeModel(profile)
+    )
+
+    assert {skill.name for skill in result.skills} == {"PostgreSQL"}
+    assert any("'Python'" in warning for warning in result.warnings)
 
 
 async def test_the_shape_is_deterministic(
@@ -297,3 +332,32 @@ async def test_a_live_extraction_produces_evidence(
                 .find(skill.name.lower())
                 >= 0
             )
+
+
+#: Resume-shaped on purpose (T-047): a wrapped line, an em dash, abbreviations, a job title that
+#: looks like a skill, and one skill the catalogue cannot name.
+RESUME_SHAPED = (
+    "Fictional resume for the live chain check.\n\n"
+    "Application Developer at Web Spiders \u2014 Kolkata (2019-2024).\n\n"
+    "Built mobile apps with React Native - dependencies (custom SDKs,\n"
+    "deep-link customisation) shipped to both stores.\n\n"
+    "Stack: Postgres, K8s, JS, and Underwater Origami.\n"
+)
+
+
+@pytest.mark.skipif(
+    not get_settings().ai_worker_api_key,
+    reason="no DeepSeek key in the environment",
+)
+async def test_a_live_resume_shaped_extraction_cites_its_own_words(
+    db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
+) -> None:
+    profile = await extract_profile(db, job_id=job_id, documents=[_document(RESUME_SHAPED)])
+
+    assert profile.skills or profile.roles
+    for skill in profile.skills:
+        span = RESUME_SHAPED[skill.evidence.char_start : skill.evidence.char_end]
+        assert skill.name.lower() in span.lower(), skill.name
+    for role in profile.roles:
+        span = RESUME_SHAPED[role.evidence.char_start : role.evidence.char_end]
+        assert role.title.lower() in span.lower(), role.title
