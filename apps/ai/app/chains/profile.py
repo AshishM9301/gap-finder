@@ -7,8 +7,10 @@ An **item** whose claim its own quote does not support is dropped and named in `
 one unsupported label out of fifteen must not kill the analysis (T-047). The document's text never
 enters an exception or a log line.
 
-The years claim stays strict: it has no per-item bucket to drop into, and inventing or guessing it
-would be worse than the repair pass the chains already have.
+The years claim is not an item (the schema needs a value), so it is resolved **in code** when the
+model's own quote cannot be located: the chain looks for the document's own line that states the
+number (T-050). Only a document that states no such number at all still fails — that is a document
+problem, not an item problem.
 """
 
 import uuid
@@ -27,12 +29,13 @@ from app.chains.support import (
     RetryableFailure,
     chain_attempts,
     ensure_model_budget,
+    exclusion_warning,
     pages_from_documents,
     record_model_call,
     repair_messages,
     require_in_quote,
-    require_number,
     resolve_evidence,
+    resolve_years,
     tokens_from_message,
     truncate_to,
 )
@@ -71,21 +74,13 @@ def _resolve_claim(claim: str, quote: str, pages: list[Page], full_text: str) ->
     return resolve_evidence(quote, pages, full_text)
 
 
-def _resolve_years(quote: str, pages: list[Page], full_text: str) -> Evidence:
-    require_number(quote)
-    return resolve_evidence(quote, pages, full_text)
+def _resolve_years(quote: str, value: float, pages: list[Page], full_text: str) -> Evidence:
+    """The years claim: resolved in code when the model's own quote cannot be located (T-050)."""
+    return resolve_years(quote, pages, full_text, value=value)
 
 
 def _excluded(warnings: list[str], kind: str, label: str) -> None:
-    """Name a dropped item. A silent drop is the same sin as a silent gap (T-047).
-
-    The warning names the **claim** (the user's own words, in their own payload) and the bucket it
-    was dropped from; the quote itself is never echoed, so a bad citation cannot leak into a
-    message the user or the ledger keeps.
-    """
-    warnings.append(
-        f"Excluded {label!r} from {kind}: its claim is not supported by the quote it cited."
-    )
+    warnings.append(exclusion_warning(kind, label))
 
 
 async def extract_profile(
@@ -183,7 +178,7 @@ async def _attempt(
         result = await structured.ainvoke(sent)
     except Exception as error:
         await record(ok=False, error=type(error).__name__)
-        raise RetryableFailure("The profile extraction call failed.") from None
+        raise RetryableFailure("The profile extraction call failed.", claim="profile") from None
 
     if isinstance(result, dict):
         raw = result.get("raw")
@@ -203,7 +198,7 @@ async def _attempt(
             in_tokens=input_tokens,
             out_tokens=output_tokens,
         )
-        raise RetryableFailure("The model did not return a valid profile.")
+        raise RetryableFailure("The model did not return a valid profile.", claim="profile")
 
     try:
         llm_profile = LLMProfile.model_validate(parsed)
@@ -214,7 +209,9 @@ async def _attempt(
             in_tokens=input_tokens,
             out_tokens=output_tokens,
         )
-        raise RetryableFailure("The model did not return a valid profile.") from None
+        raise RetryableFailure(
+            "The model did not return a valid profile.", claim="profile"
+        ) from None
 
     try:
         skills: list[Skill] = []
@@ -275,7 +272,12 @@ async def _attempt(
             roles=roles,
             years=YearsOfExperience(
                 value=llm_profile.years.value,
-                evidence=_resolve_years(llm_profile.years.evidence.quote, pages, full_text),
+                evidence=_resolve_years(
+                    llm_profile.years.evidence.quote,
+                    llm_profile.years.value,
+                    pages,
+                    full_text,
+                ),
             ),
             education=education,
             certifications=certifications,
@@ -290,7 +292,7 @@ async def _attempt(
             in_tokens=input_tokens,
             out_tokens=output_tokens,
         )
-        raise RetryableFailure(str(error)) from None
+        raise RetryableFailure(str(error), claim="years of experience") from None
     except Exception:
         await record(
             ok=False,
@@ -298,7 +300,7 @@ async def _attempt(
             in_tokens=input_tokens,
             out_tokens=output_tokens,
         )
-        raise RetryableFailure("The profile could not be validated.") from None
+        raise RetryableFailure("The profile could not be validated.", claim="profile") from None
 
     await record(ok=True, error=None, in_tokens=input_tokens, out_tokens=output_tokens)
     return profile

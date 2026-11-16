@@ -2,6 +2,11 @@
 
 Sibling of `extract_profile`: same schema discipline, same quote→span resolution, same ledger.
 `required` comes from the JD's own wording; the chain preserves the flag and never guesses.
+
+Like the CV chain (T-047), a **single requirement** that cannot be evidenced is dropped and named in
+`warnings` rather than killing the analysis (T-050): a dropped requirement is a question, never a
+gap. The overall experience minimum is optional in the schema, so it is dropped the same way; the
+scorer then treats the years as unknown, deterministically.
 """
 
 import uuid
@@ -20,12 +25,14 @@ from app.chains.support import (
     RetryableFailure,
     chain_attempts,
     ensure_model_budget,
+    exclusion_warning,
     pages_from_documents,
     record_model_call,
     repair_messages,
     require_in_quote,
     require_number,
     resolve_evidence,
+    resolve_min_years,
     tokens_from_message,
     truncate_to,
 )
@@ -154,7 +161,9 @@ async def _attempt(
         result = await structured.ainvoke(sent)
     except Exception as error:
         await record(ok=False, error=type(error).__name__)
-        raise RetryableFailure("The requirements extraction call failed.") from None
+        raise RetryableFailure(
+            "The requirements extraction call failed.", claim="job description"
+        ) from None
 
     if isinstance(result, dict):
         raw = result.get("raw")
@@ -174,7 +183,9 @@ async def _attempt(
             in_tokens=input_tokens,
             out_tokens=output_tokens,
         )
-        raise RetryableFailure("The model did not return valid requirements.")
+        raise RetryableFailure(
+            "The model did not return valid requirements.", claim="job description"
+        )
 
     try:
         llm_requirements = LLMRequirements.model_validate(parsed)
@@ -185,21 +196,44 @@ async def _attempt(
             in_tokens=input_tokens,
             out_tokens=output_tokens,
         )
-        raise RetryableFailure("The model did not return valid requirements.") from None
+        raise RetryableFailure(
+            "The model did not return valid requirements.", claim="job description"
+        ) from None
 
     try:
-        requirements = Requirements(
-            skills=[
-                SkillRequirement(
-                    name=item.name,
-                    required=item.required,
-                    min_years=item.min_years,
-                    evidence=_resolved_skill(item, pages, full_text),
+        skills: list[SkillRequirement] = []
+        for item in llm_requirements.skills:
+            try:
+                skills.append(
+                    SkillRequirement(
+                        name=item.name,
+                        required=item.required,
+                        min_years=item.min_years,
+                        evidence=_resolved_skill(item, pages, full_text),
+                    )
                 )
-                for item in llm_requirements.skills
-            ],
-            min_years=(
-                MinimumYears(
+            except EvidenceError:
+                # T-050: the same per-item exclusion the CV chain has. A dropped requirement is a
+                # question, not a gap - it never reaches the matcher.
+                warnings.append(exclusion_warning("requirements", item.name))
+
+        certifications: list[CertificationRequirement] = []
+        for item in llm_requirements.certifications:
+            try:
+                certifications.append(
+                    CertificationRequirement(
+                        name=item.name,
+                        required=item.required,
+                        evidence=_resolve_claim(item.name, item.evidence.quote, pages, full_text),
+                    )
+                )
+            except EvidenceError:
+                warnings.append(exclusion_warning("certifications", item.name))
+
+        min_years: MinimumYears | None = None
+        if llm_requirements.min_years is not None:
+            try:
+                min_years = MinimumYears(
                     value=llm_requirements.min_years.value,
                     evidence=_resolved_years(
                         llm_requirements.min_years.evidence.quote,
@@ -208,28 +242,20 @@ async def _attempt(
                         full_text,
                     ),
                 )
-                if llm_requirements.min_years is not None
-                else None
-            ),
-            certifications=[
-                CertificationRequirement(
-                    name=item.name,
-                    required=item.required,
-                    evidence=_resolve_claim(item.name, item.evidence.quote, pages, full_text),
+            except EvidenceError:
+                # The overall minimum is optional in the schema, so it is droppable: the score then
+                # treats the experience as unknown (the documented deterministic degradation).
+                warnings.append(
+                    exclusion_warning("minimum years", "the overall experience minimum")
                 )
-                for item in llm_requirements.certifications
-            ],
+
+        requirements = Requirements(
+            skills=skills,
+            min_years=min_years,
+            certifications=certifications,
             prompt_versions={"requirements": REQUIREMENTS_PROMPT_VERSION},
             warnings=warnings,
         )
-    except EvidenceError as error:
-        await record(
-            ok=False,
-            error="EvidenceError",
-            in_tokens=input_tokens,
-            out_tokens=output_tokens,
-        )
-        raise RetryableFailure(str(error)) from None
     except Exception:
         await record(
             ok=False,
@@ -237,7 +263,9 @@ async def _attempt(
             in_tokens=input_tokens,
             out_tokens=output_tokens,
         )
-        raise RetryableFailure("The requirements could not be validated.") from None
+        raise RetryableFailure(
+            "The requirements could not be validated.", claim="job description"
+        ) from None
 
     await record(ok=True, error=None, in_tokens=input_tokens, out_tokens=output_tokens)
     return requirements
@@ -250,5 +278,5 @@ def _resolved_skill(item, pages: list[Page], full_text: str):
 
 
 def _resolved_years(quote: str, value: float, pages: list[Page], full_text: str):
-    require_number(quote, value)
-    return resolve_evidence(quote, pages, full_text)
+    """A stated minimum: the quote must carry the number, else the JD's own span for it (T-050)."""
+    return resolve_min_years(quote, value, pages, full_text)

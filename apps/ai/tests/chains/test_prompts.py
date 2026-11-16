@@ -5,7 +5,7 @@ canonicalises a name. A prompt that asks the model to normalise is asking it to 
 canonicaliser's job badly — and to cite a name the document never wrote.
 """
 
-from app.chains.support import REPAIR_PROMPT
+from app.chains.support import REPAIR_PROMPT, RetryableFailure, repair_messages
 from app.prompts.profile import PROFILE_SYSTEM_PROMPT
 from app.prompts.requirements import REQUIREMENTS_SYSTEM_PROMPT
 
@@ -35,3 +35,15 @@ def test_the_repair_prompt_changes_the_claim_not_the_quote() -> None:
     assert "change the claim" in lowered
     assert "never invent" in lowered
     assert "exactly as the document spells it" in lowered
+
+
+def test_the_repair_prompt_asks_for_character_for_character_and_names_the_claim() -> None:
+    messages = repair_messages(
+        [], RetryableFailure("The fixed reason.", claim="years of experience")
+    )
+    text = messages[0].content
+
+    assert "character for character" in text
+    assert "'+'" in text
+    assert "The claim that failed: years of experience." in text
+    assert "The fixed reason." in text

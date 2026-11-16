@@ -83,7 +83,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 | ID | Task | Status | Owner | Depends | Brief |
 |---|---|---|---|---|---|
 | T-047 | The chain must survive a real resume (the quote locator, the two prompts, the exclusion policy) | [x] | - | T-024, T-025 | [T-047](T-047-the-chain-must-survive-a-real-resume.md) |
-| T-050 | The years claim must not kill the analysis (T-047's remainder) | [ ] | - | T-047 | [T-050](T-050-the-years-claim-must-not-kill-the-analysis.md) |
+| T-050 | The years claim must not kill the analysis (T-047's remainder) | [>] | s-20261116-1240 | T-047 | [T-050](T-050-the-years-claim-must-not-kill-the-analysis.md) |
 | T-048 | Nothing vanishes: the report says what the catalogue could not name | [ ] | - | T-047, T-033 | [T-048](T-048-nothing-vanishes.md) |
 | T-049 | The loader tells the truth (the pulse, the current step, the shape of what is coming) | [ ] | - | T-040 | [T-049](T-049-the-loader-tells-the-truth.md) |
 

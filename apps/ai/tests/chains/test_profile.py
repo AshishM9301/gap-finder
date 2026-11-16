@@ -270,6 +270,41 @@ async def test_an_empty_document_fails_loudly(
     assert str(caught.value) == "The document has no text to profile."
 
 
+async def test_the_years_claim_is_resolved_from_the_document_when_the_quote_does_not_locate(
+    db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
+) -> None:
+    """T-050: the code finds the document's own line that states the number; the model explains."""
+    profile = _valid_profile()
+    profile.years = LLMYears(
+        value=5, evidence=LLMEvidence(quote="Five years in backend engineering elsewhere.")
+    )
+
+    result = await extract_profile(
+        db, job_id=job_id, documents=[_document()], model=FakeModel(profile)
+    )
+
+    assert result.years.value == 5
+    span = DOCUMENT[result.years.evidence.char_start : result.years.evidence.char_end]
+    assert "five" in span.lower()
+    assert "year" in span.lower()
+    # The rest of the profile is untouched by the years detour.
+    assert {skill.name for skill in result.skills} == {"Python", "PostgreSQL"}
+
+
+async def test_the_years_claim_still_fails_when_the_document_states_no_number(
+    db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
+) -> None:
+    """The one remaining fatal path: a document that never states the number cannot evidence it."""
+    text = "SUMMARY\n\nBackend engineer at Acme.\n\nEDUCATION\n\nBSc Computer Science."
+
+    with pytest.raises(ProfileExtractionError) as caught:
+        await extract_profile(
+            db, job_id=job_id, documents=[_document(text)], model=FakeModel(_valid_profile())
+        )
+
+    assert str(caught.value) == "The model cited evidence that is not in the document."
+
+
 async def test_a_blank_quote_drops_the_item_and_names_it(
     db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
 ) -> None:
@@ -334,13 +369,19 @@ async def test_a_live_extraction_produces_evidence(
             )
 
 
-#: Resume-shaped on purpose (T-047): a wrapped line, an em dash, abbreviations, a job title that
-#: looks like a skill, and one skill the catalogue cannot name.
+#: Resume-shaped on purpose (T-047/T-050): wrapped runs, a line break with no separator, a
+#: letter-spaced heading, an em dash, abbreviations, "5+ years", a job title that looks like a
+#: skill, and one skill the catalogue cannot name.
 RESUME_SHAPED = (
     "Fictional resume for the live chain check.\n\n"
     "Application Developer at Web Spiders \u2014 Kolkata (2019-2024).\n\n"
     "Built mobile apps with React Native - dependencies (custom SDKs,\n"
     "deep-link customisation) shipped to both stores.\n\n"
+    "A B O U T  M E\n"
+    "Passionate full-stack and mobile developer with 5+ years of experience.\n\n"
+    "School of Mechanical Engineering, KIIT\n"
+    "Jul 2017 \u2013 Jun 2021\n"
+    "Bachelor of Technology, Mechanical Engineering\n\n"
     "Stack: Postgres, K8s, JS, and Underwater Origami.\n"
 )
 
@@ -352,12 +393,15 @@ RESUME_SHAPED = (
 async def test_a_live_resume_shaped_extraction_cites_its_own_words(
     db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
 ) -> None:
-    profile = await extract_profile(db, job_id=job_id, documents=[_document(RESUME_SHAPED)])
+    """Five consecutive runs: a real resume must never end the analysis (T-050)."""
+    for _ in range(5):
+        profile = await extract_profile(db, job_id=job_id, documents=[_document(RESUME_SHAPED)])
 
-    assert profile.skills or profile.roles
-    for skill in profile.skills:
-        span = RESUME_SHAPED[skill.evidence.char_start : skill.evidence.char_end]
-        assert skill.name.lower() in span.lower(), skill.name
-    for role in profile.roles:
-        span = RESUME_SHAPED[role.evidence.char_start : role.evidence.char_end]
-        assert role.title.lower() in span.lower(), role.title
+        assert profile.skills or profile.roles
+        for skill in profile.skills:
+            span = RESUME_SHAPED[skill.evidence.char_start : skill.evidence.char_end]
+            assert skill.name.lower() in span.lower(), skill.name
+        for role in profile.roles:
+            span = RESUME_SHAPED[role.evidence.char_start : role.evidence.char_end]
+            assert role.title.lower() in span.lower(), role.title
+        assert profile.years.evidence.char_start < profile.years.evidence.char_end

@@ -320,10 +320,14 @@ async def test_the_retry_never_echoes_the_model_output(
 async def test_a_second_bad_years_quote_is_still_rejected(
     db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
 ) -> None:
-    """T-047: only the optional items are excluded — the years claim still spends the retry."""
+    """T-050: the years claim is resolved in code — but a number the document never states fails.
+
+    The model claims twelve years; the CV says five and has no "12" anywhere. The code search finds
+    nothing, so the repair pass runs and then the fixed error stands. The repair names the claim.
+    """
     bad = _valid_profile()
     bad.years = LLMYears(
-        value=5, evidence=LLMEvidence(quote="twenty years of experience elsewhere.")
+        value=12, evidence=LLMEvidence(quote="twelve years of experience elsewhere.")
     )
     model = ScriptedModel([{"parsed": bad}])
 
@@ -332,6 +336,9 @@ async def test_a_second_bad_years_quote_is_still_rejected(
 
     assert str(caught.value) == "The model cited evidence that is not in the document."
     assert len(model.calls) == 2
+    repair = _text(model.calls[1])
+    assert "years of experience" in repair
+    assert "character for character" in repair
 
     rows = await _calls(job_id)
     assert [row.error for row in rows] == ["EvidenceError", "EvidenceError"]

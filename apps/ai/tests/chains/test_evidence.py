@@ -101,3 +101,63 @@ def test_a_quote_with_a_different_word_is_rejected() -> None:
 def test_a_quote_from_another_document_is_rejected() -> None:
     with pytest.raises(EvidenceError):
         resolve_evidence("Application Developer at Web Spiders", _pages(), "Fiction only.")
+
+
+# --- T-050: the line break with no separator, and a letter-spaced heading ----------------------
+
+RESUME_RUNS = (
+    "Fictional resume for the squeezed comparison.\n"
+    "School of Mechanical Engineering, KIIT\n"
+    "Jul 2017 \u2013 Jun 2021\n"
+    "Bachelor of Technology, Mechanical Engineering\n"
+    "A B O U T  M E\n"
+    "Full-stack and mobile developer with 5+ years of experience.\n"
+    "deep-\n"
+    "link customisation shipped to both stores.\n"
+)
+
+
+def test_a_quote_that_joins_the_line_breaks_without_a_separator_resolves() -> None:
+    """The model reproduces the runs as one string: `KIITJul 2017` with no space at all."""
+    quote = (
+        "School of Mechanical Engineering, KIITJul 2017 \u2013 Jun 2021"
+        "Bachelor of Technology, Mechanical Engineering"
+    )
+
+    evidence = resolve_evidence(quote, _pages(RESUME_RUNS), RESUME_RUNS)
+    span = RESUME_RUNS[evidence.char_start : evidence.char_end]
+
+    assert evidence.char_start == RESUME_RUNS.index("School")
+    assert span.startswith("School of Mechanical Engineering, KIIT\n")
+    assert "\n" in span
+    assert span.endswith("Mechanical Engineering")
+
+
+def test_a_letter_spaced_heading_resolves_to_the_spaced_run() -> None:
+    evidence = resolve_evidence("ABOUT ME", _pages(RESUME_RUNS), RESUME_RUNS)
+
+    assert RESUME_RUNS[evidence.char_start : evidence.char_end] == "A B O U T  M E"
+
+
+def test_a_word_hyphenated_across_a_line_break_resolves() -> None:
+    """`deep-\\nlink` is one word to the model and two runs to the text layer."""
+    evidence = resolve_evidence("deeplink customisation", _pages(RESUME_RUNS), RESUME_RUNS)
+
+    assert RESUME_RUNS[evidence.char_start : evidence.char_end] == ("deep-\nlink customisation")
+
+
+def test_the_squeezed_comparison_does_not_match_inside_a_longer_word() -> None:
+    """`ABOUT ME` squeezes to `aboutme`, a prefix of `ABOUT MEANING` — the edges refuse it."""
+    text = "Fictional resume.\nABOUT\nMEANING\n"
+
+    with pytest.raises(EvidenceError):
+        resolve_evidence("ABOUT ME", _pages(text), text)
+
+
+def test_a_squeezed_quote_with_a_different_word_is_still_rejected() -> None:
+    with pytest.raises(EvidenceError):
+        resolve_evidence(
+            "School of Mechanical Engineering, KIITJul 2017 - Jun 2022",
+            _pages(RESUME_RUNS),
+            RESUME_RUNS,
+        )

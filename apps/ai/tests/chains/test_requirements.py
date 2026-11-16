@@ -194,23 +194,26 @@ async def test_a_requirement_without_evidence_is_rejected(
         )
 
 
-async def test_a_quote_that_is_not_in_the_jd_is_rejected(
+async def test_a_quote_that_is_not_in_the_jd_drops_the_requirement_and_names_it(
     db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
 ) -> None:
+    """T-050: the JD chain excludes the item, like the CV chain — a question, never a gap."""
     requirements = _valid_requirements()
     requirements.skills[0] = LLMSkillRequirement(
         name="Go", required=True, evidence=LLMEvidence(quote="Go is required.")
     )
 
-    with pytest.raises(RequirementsExtractionError) as caught:
-        await extract_requirements(
-            db, job_id=job_id, documents=[_document()], model=FakeModel(requirements)
-        )
+    result = await extract_requirements(
+        db, job_id=job_id, documents=[_document()], model=FakeModel(requirements)
+    )
 
-    assert "Go is required" not in str(caught.value)
+    assert "Go" not in {skill.name for skill in result.skills}
+    assert any("'Go'" in warning and "requirements" in warning for warning in result.warnings)
+    # The quote itself is never echoed.
+    assert "Go is required" not in " ".join(result.warnings)
 
 
-async def test_a_quote_that_does_not_contain_its_claim_is_rejected(
+async def test_a_quote_that_does_not_contain_its_claim_drops_the_requirement(
     db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
 ) -> None:
     requirements = _valid_requirements()
@@ -220,33 +223,41 @@ async def test_a_quote_that_does_not_contain_its_claim_is_rejected(
         evidence=LLMEvidence(quote="3+ years of Python experience."),
     )
 
-    with pytest.raises(RequirementsExtractionError):
-        await extract_requirements(
-            db, job_id=job_id, documents=[_document()], model=FakeModel(requirements)
-        )
+    result = await extract_requirements(
+        db, job_id=job_id, documents=[_document()], model=FakeModel(requirements)
+    )
+
+    assert "Kubernetes" not in {skill.name for skill in result.skills}
+    assert any("'Kubernetes'" in warning for warning in result.warnings)
 
 
-async def test_a_years_requirement_needs_a_numeric_source(
+async def test_the_overall_years_claim_is_resolved_from_the_jd_when_the_quote_does_not_locate(
     db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
 ) -> None:
+    """T-050: the code finds the JD's own span that states the number; the model explains."""
     requirements = _valid_requirements()
     requirements.min_years = LLMMinimumYears(
         value=3, evidence=LLMEvidence(quote="Minimum of three years of experience.")
     )
 
-    with pytest.raises(RequirementsExtractionError):
-        await extract_requirements(
-            db, job_id=job_id, documents=[_document()], model=FakeModel(requirements)
-        )
+    result = await extract_requirements(
+        db, job_id=job_id, documents=[_document()], model=FakeModel(requirements)
+    )
+
+    assert result.min_years is not None
+    assert result.min_years.value == 3
+    span = JD[result.min_years.evidence.char_start : result.min_years.evidence.char_end]
+    assert "3" in span
+    assert "year" in span.lower()
 
 
-async def test_a_years_requirement_must_state_the_number_it_claims(
+async def test_a_years_requirement_that_states_another_number_drops_the_item(
     db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
 ) -> None:
     """The quote has a number in it — but not the number the model claimed.
 
-    "3+ years of Python" is not evidence for "10 years of Python". The number is what the score
-    uses, so the evidence has to carry it.
+    "3+ years of Python" is not evidence for "10 years of Python". The item is **dropped** rather
+    than accepted at the wrong number (T-050): the number is what the score uses.
     """
     requirements = _valid_requirements()
     requirements.skills[0] = LLMSkillRequirement(
@@ -256,15 +267,15 @@ async def test_a_years_requirement_must_state_the_number_it_claims(
         evidence=LLMEvidence(quote="3+ years of Python experience."),
     )
 
-    with pytest.raises(RequirementsExtractionError) as caught:
-        await extract_requirements(
-            db, job_id=job_id, documents=[_document()], model=FakeModel(requirements)
-        )
+    result = await extract_requirements(
+        db, job_id=job_id, documents=[_document()], model=FakeModel(requirements)
+    )
 
-    assert "10" not in str(caught.value)
+    assert "Python" not in {skill.name for skill in result.skills}
+    assert any("'Python'" in warning for warning in result.warnings)
 
 
-async def test_an_overall_years_requirement_must_state_the_number_it_claims(
+async def test_an_overall_years_requirement_that_states_another_number_is_dropped(
     db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
 ) -> None:
     requirements = _valid_requirements()
@@ -272,10 +283,12 @@ async def test_an_overall_years_requirement_must_state_the_number_it_claims(
         value=10, evidence=LLMEvidence(quote="Minimum of 3 years of professional experience.")
     )
 
-    with pytest.raises(RequirementsExtractionError):
-        await extract_requirements(
-            db, job_id=job_id, documents=[_document()], model=FakeModel(requirements)
-        )
+    result = await extract_requirements(
+        db, job_id=job_id, documents=[_document()], model=FakeModel(requirements)
+    )
+
+    assert result.min_years is None
+    assert any("minimum years" in warning for warning in result.warnings)
 
 
 async def test_the_call_is_recorded(

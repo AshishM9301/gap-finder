@@ -34,10 +34,11 @@ BUDGET_MESSAGE = "The analysis has used its model-call allowance."
 
 REPAIR_PROMPT = (
     "Your previous answer could not be used: {reason} "
-    "Answer again with the same schema. Copy every quote exactly from the document - and if a "
-    "quote does not contain the claim, change the CLAIM to what the quote actually says: never "
-    "invent, extend or rewrite a quote to fit a claim, and write every name exactly as the "
-    "document spells it."
+    "The claim that failed: {claim}. "
+    "Answer again with the same schema. Copy every quote character for character from the document "
+    "- including any '+' sign and the document's own punctuation - and if a quote does not contain "
+    "the claim, change the CLAIM to what the quote actually says: never invent, extend or rewrite "
+    "a quote to fit a claim, and write every name exactly as the document spells it."
 )
 
 
@@ -45,12 +46,15 @@ class RetryableFailure(Exception):
     """One bad model turn — the shape the chains give a retry.
 
     `message` is a fixed, user-safe sentence. It is the only thing the repair prompt re-sends: the
-    model's own output and the document's text never enter the next prompt (`T-029c`).
+    model's own output and the document's text never enter the next prompt (`T-029c`). `claim` names
+    the **kind** of claim that failed (never the document's text), so the repair prompt can say
+    which one it was (T-050).
     """
 
-    def __init__(self, message: str) -> None:
+    def __init__(self, message: str, *, claim: str = "answer") -> None:
         super().__init__(message)
         self.message = message
+        self.claim = claim
 
 
 def chain_attempts() -> int:
@@ -69,8 +73,21 @@ async def ensure_model_budget(db: AsyncSession, job_id: uuid.UUID) -> None:
 
 
 def repair_messages(messages: list[BaseMessage], failure: RetryableFailure) -> list[BaseMessage]:
-    """The same request plus one fixed sentence saying what went wrong."""
-    return [*messages, HumanMessage(content=REPAIR_PROMPT.format(reason=failure.message))]
+    """The same request plus one fixed sentence saying what went wrong, and which claim."""
+    return [
+        *messages,
+        HumanMessage(content=REPAIR_PROMPT.format(reason=failure.message, claim=failure.claim)),
+    ]
+
+
+def exclusion_warning(kind: str, label: str) -> str:
+    """The warning for a dropped item. A silent drop is the same sin as a silent gap (T-047).
+
+    It names the **claim** (the user's own words, in their own payload) and the bucket it was
+    dropped from; the quote itself is never echoed, so a bad citation cannot reach the user or the
+    ledger.
+    """
+    return f"Excluded {label!r} from {kind}: its claim is not supported by the quote it cited."
 
 
 @dataclass(frozen=True)
@@ -131,14 +148,18 @@ def resolve_evidence(quote: str, pages: list[Page], full_text: str) -> Evidence:
 
     1. **exact** — the quote is a verbatim substring;
     2. **case-insensitive** — the model changed the capitalisation;
-    3. **folded** — the quote differs only in **whitespace** (a PDF text layer wraps lines, so a
-       quote that reproduces a wrapped sentence on one line is still the document's own words) or in
-       **dash characters** (`Web Spiders — Kolkata` vs `Web Spiders - Kolkata`).
+    3. **folded** — the quote differs only in **whitespace amount** (a PDF text layer wraps lines,
+       so a quote that reproduces a wrapped sentence on one line is still the document's own words)
+       or in **dash characters** (`Web Spiders — Kolkata` vs `Web Spiders - Kolkata`);
+    4. **squeezed** — the quote differs in whitespace **presence**: the text layer puts every run on
+       its own line and letter-spaces a heading (`A B O U T  M E`), and the model joins them with no
+       separator at all (`KIITJul 2017`, `ABOUT ME`).
 
-    The folded pass searches a comparison form and maps the hit back through a per-character index,
-    so the returned offsets always point at the **original** text — the span the report shows is the
+    Each pass searches a comparison form and maps the hit back through a per-character index, so the
+    returned offsets always point at the **original** text — the span the report shows is the
     document's, not a normalised copy. A quote that is absent even then is rejected: the tolerance
-    must not become "accept anything".
+    must not become "accept anything". The squeezed pass also refuses a hit that starts or ends
+    **inside a word** of the original (`ABOUT ME` is not inside `ABOUT MEANING`).
     """
     index = full_text.find(quote)
     if index == -1:
@@ -149,18 +170,38 @@ def resolve_evidence(quote: str, pages: list[Page], full_text: str) -> Evidence:
     folded_quote, _ = _folded(quote)
     if folded_quote:
         folded_text, origin = _folded(full_text)
-        found = folded_text.find(folded_quote)
-        if found != -1:
+        cursor = 0
+        while True:
+            found = folded_text.find(folded_quote, cursor)
+            if found == -1:
+                break
             start = origin[found]
             end = origin[found + len(folded_quote) - 1] + 1
-            return _evidence(start, end, pages)
+            if _edges_are_words(full_text, start, end, quote):
+                return _evidence(start, end, pages)
+            cursor = found + 1
+
+    squeezed_quote, _ = _folded(quote, drop_separators=True)
+    if squeezed_quote:
+        squeezed_text, origin = _folded(full_text, drop_separators=True)
+        cursor = 0
+        while True:
+            found = squeezed_text.find(squeezed_quote, cursor)
+            if found == -1:
+                break
+            start = origin[found]
+            end = origin[found + len(squeezed_quote) - 1] + 1
+            if _edges_are_words(full_text, start, end, quote):
+                return _evidence(start, end, pages)
+            cursor = found + 1
 
     # The quote is document content: never echo it.
     raise EvidenceError("The model cited evidence that is not in the document.")
 
 
-#: Every dash a document might use, folded to a plain hyphen for comparison only.
-_DASHES = "\u2010\u2011\u2012\u2013\u2014\u2015\u2212\ufe58\ufe63\uff0d"
+#: Every dash a document might use — the ASCII hyphen included, so the squeezed form can drop it
+#: (a word hyphenated across a line break: `deep-\nlink` is one word to the model).
+_DASHES = "-\u2010\u2011\u2012\u2013\u2014\u2015\u2212\ufe58\ufe63\uff0d"
 
 
 def _fold_char(character: str) -> str:
@@ -172,11 +213,11 @@ def _fold_char(character: str) -> str:
     return lowered if len(lowered) == 1 else character
 
 
-def _folded(text: str) -> tuple[str, list[int]]:
+def _folded(text: str, *, drop_separators: bool = False) -> tuple[str, list[int]]:
     """The comparison form of `text` and, per folded position, its index in the original.
 
-    Whitespace runs collapse to one space (mapped to the run's first character); dash variants
-    become `-`; letters are lower-cased one character at a time.
+    With `drop_separators`, whitespace and dashes are **removed** (the squeezed form); without it,
+    a whitespace run collapses to one space and a dash becomes `-` (the folded form).
     """
     parts: list[str] = []
     origin: list[int] = []
@@ -188,13 +229,32 @@ def _folded(text: str) -> tuple[str, list[int]]:
             start = index
             while index < length and text[index].isspace():
                 index += 1
-            parts.append(" ")
-            origin.append(start)
+            if not drop_separators:
+                parts.append(" ")
+                origin.append(start)
+            continue
+        if drop_separators and character in _DASHES:
+            index += 1
             continue
         parts.append(_fold_char(character))
         origin.append(index)
         index += 1
     return "".join(parts), origin
+
+
+def _edges_are_words(full_text: str, start: int, end: int, quote: str) -> bool:
+    """Is this match word-safe? A squeezed match can run into a neighbouring word.
+
+    `ABOUT ME` squeezes to `aboutme`, which is a prefix of `ABOUT MEANING` — the original's edges
+    say so (the character after the match, and the quote's own last character, are both letters),
+    and the hit is refused.
+    """
+    trimmed = quote.strip()
+    if not trimmed:
+        return False
+    if trimmed[0].isalnum() and start > 0 and full_text[start - 1].isalnum():
+        return False
+    return not (trimmed[-1].isalnum() and end < len(full_text) and full_text[end].isalnum())
 
 
 def _evidence(start: int, end: int, pages: list[Page]) -> Evidence:
@@ -292,6 +352,82 @@ def require_number(quote: str, value: float | None = None) -> None:
     lowered = quote.lower()
     if not any(form in lowered for form in number_forms(value)):
         raise EvidenceError("The cited evidence does not state the claimed number.")
+
+
+#: Words that make a line a *years* statement rather than any old number ("Python 3.11").
+_YEARS_HINT = re.compile(r"\b(years?|yrs?|experience)\b", re.IGNORECASE)
+
+
+def _line_bounds(text: str, index: int) -> tuple[int, int]:
+    start = text.rfind("\n", 0, index) + 1
+    end = text.find("\n", index)
+    if end == -1:
+        end = len(text)
+    while end > start and text[end - 1].isspace():
+        end -= 1
+    return start, end
+
+
+def find_number_span(full_text: str, pages: list[Page], value: float) -> Evidence | None:
+    """The document's own line that states `value` — the last resort for a years claim (T-050).
+
+    The model explains, the code computes: when the model's quote cannot be located, the chain looks
+    for **the number itself** (`5`, `5+`, `five`) and cites the line it stands on. A line that also
+    talks about years or experience wins over any other; otherwise the first occurrence in document
+    order, so the result is deterministic. The span is the document's text, and it is checked to
+    carry the number before it is returned.
+    """
+    forms = sorted(number_forms(value), key=len, reverse=True)
+    if not forms:
+        return None
+    pattern = re.compile(
+        r"(?<![\w.])(?:" + "|".join(re.escape(form) for form in forms) + r")(?![\w.])",
+        re.IGNORECASE,
+    )
+    matches = list(pattern.finditer(full_text))
+    if not matches:
+        return None
+
+    chosen = matches[0]
+    for match in matches:
+        start, end = _line_bounds(full_text, match.start())
+        if _YEARS_HINT.search(full_text[start:end]):
+            chosen = match
+            break
+
+    start, end = _line_bounds(full_text, chosen.start())
+    require_number(full_text[start:end], value)
+    return _evidence(start, end, pages)
+
+
+def resolve_years(quote: str, pages: list[Page], full_text: str, *, value: float) -> Evidence:
+    """The CV's total years: the model's own quote when it holds, otherwise the document's number.
+
+    The model's quote needs **a** number (a stated range is an inference, T-024); the code search
+    needs the **claimed** one. If the document states no such number at all, the claim is
+    unsupported and the fixed evidence error stands — that is a document problem, not an item
+    problem.
+    """
+    try:
+        require_number(quote)
+        return resolve_evidence(quote, pages, full_text)
+    except EvidenceError:
+        located = find_number_span(full_text, pages, value)
+        if located is None:
+            raise EvidenceError("The model cited evidence that is not in the document.") from None
+        return located
+
+
+def resolve_min_years(quote: str, value: float, pages: list[Page], full_text: str) -> Evidence:
+    """A stated minimum (a JD literal): the quote must carry the number, else the document's own."""
+    try:
+        require_number(quote, value)
+        return resolve_evidence(quote, pages, full_text)
+    except EvidenceError:
+        located = find_number_span(full_text, pages, value)
+        if located is None:
+            raise EvidenceError("The model cited evidence that is not in the document.") from None
+        return located
 
 
 async def record_model_call(

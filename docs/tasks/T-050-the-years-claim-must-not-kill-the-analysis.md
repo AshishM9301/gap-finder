@@ -1,9 +1,9 @@
 # T-050 · The years claim must not kill the analysis
 
-- status: ready
+- status: review
 - quest: Q5
 - depends: T-047
-- owner: -
+- owner: s-20261116-1240
 - updated: 2026-11-16
 - files: apps/ai/app/chains/support.py, apps/ai/app/chains/profile.py, apps/ai/app/chains/requirements.py, apps/ai/app/prompts/profile.py, apps/ai/app/prompts/requirements.py, apps/ai/tests/chains/**, apps/ai/tests/golden/**
 
@@ -45,34 +45,57 @@ first one is why a user's live run still died.
 
 ## Done when
 
-- [ ] the **folded comparison ignores whitespace _presence_**, not only its amount: a quote that
+- [x] the **folded comparison ignores whitespace _presence_**, not only its amount: a quote that
       joins the document's line breaks without a separator resolves to the **original** span, and
       so does a letter-spaced heading (*"A B O U T  M E"* ↔ *"ABOUT ME"*) →
-      `docker compose exec -T ai pytest -q tests/chains/test_evidence.py` → the new tests pass,
-      and the offsets still point at the original text
-- [ ] the tolerance still **rejects** a quote that is not in the document (a different word, another
-      document) with the same fixed sentence → same command
-- [ ] the **years claim can no longer kill an analysis**. Either the chain resolves the years
+      `docker compose exec -T ai pytest -q tests/chains/test_evidence.py` → **14 passed** (the three
+      new ones: `KIITJul 2017 … Bachelor of Technology` joins two bare line breaks; `ABOUT ME` →
+      `"A B O U T  M E"`; `deep-\nlink` → `deeplink`), and every span is
+      `text[char_start:char_end]` of the original
+- [x] the tolerance still **rejects** a quote that is not in the document (a different word, another
+      document) with the same fixed sentence → same command: `Web Spiders — Mumbai`, `Kubernetes and
+      Helm`, another document, a squeezed quote ending in `Jun 2022`, and — the precision guard — a
+      squeezed `ABOUT ME` that would otherwise match inside `ABOUT MEANING`; the first four carry the
+      exact sentence
+- [x] the **years claim can no longer kill an analysis**. Either the chain resolves the years
       evidence **in code** when the model's quote does not resolve — it looks for the document's own
       span that states the number, because *the code computes and the model explains* — or the
       years claim is excluded into the `warnings` and the scorer degrades deterministically. **The
       golden baseline must not move** either way →
-      `docker compose exec -T ai pytest -q tests/chains tests/golden` → the new tests pass and the
-      six metrics stay **1.000**
-- [ ] the **repair prompt** names **which** claim failed (the kind, never the document's text) and
-      says *character for character*, **including any `+`** → same command
-- [ ] the **JD chain** gets the same per-item exclusion: a requirement that cannot be evidenced is
+      `docker compose exec -T ai pytest -q tests/chains tests/golden` → **71 passed, 3 skipped**,
+      the gate at **1.000** on all six metrics and `verdict: PASS`, `baseline.json` untouched;
+      `test_the_years_claim_is_resolved_from_the_document_when_the_quote_does_not_locate` (the
+      document's own *"five years of experience"* line becomes the span) and, on the JD side,
+      `test_the_overall_years_claim_is_resolved_from_the_jd_when_the_quote_does_not_locate`
+- [x] the **repair prompt** names **which** claim failed (the kind, never the document's text) and
+      says *character for character*, **including any `+`** → same command:
+      `test_the_repair_prompt_asks_for_character_for_character_and_names_the_claim`
+      (`The claim that failed: years of experience.`, `character for character`, `'+'`), and the
+      retry test asserts the second turn carries both
+- [x] the **JD chain** gets the same per-item exclusion: a requirement that cannot be evidenced is
       excluded into the requirements' `warnings`, and it must **not** become a gap and must **not**
-      change any existing golden pair's score → same command
-- [ ] the whole ai suite is green: `docker compose exec -T ai pytest -q` → all pass, **no new
-      skips**, and `docker compose exec -T ai ruff check .` + `ruff format --check .` → clean
-- [ ] the api's contract did not change: `docker compose exec -T api pytest -q` → all pass, and
-      `git diff --stat` touches **nothing** under `apps/api/`
-- [ ] the **live check**: the manager's own document (a real PDF resume, a wrapped text layer, an
+      change any existing golden pair's score → same command:
+      `test_a_quote_that_is_not_in_the_jd_drops_the_requirement_and_names_it`,
+      `test_a_quote_that_does_not_contain_its_claim_drops_the_requirement`,
+      `test_a_years_requirement_that_states_another_number_drops_the_item`,
+      `test_an_overall_years_requirement_that_states_another_number_is_dropped`; a dropped
+      requirement never reaches `requirements.skills`, so the matcher cannot call it a gap; the gate
+      is at 1.000 and the baseline is byte-identical
+- [x] the whole ai suite is green: `docker compose exec -T ai pytest -q` → all pass, **no new
+      skips**, and `docker compose exec -T ai ruff check .` + `ruff format --check .` → clean →
+      **`307 passed, 9 skipped`** (299/9 before: +8 tests, the same nine skips),
+      `All checks passed!` / `130 files already formatted`
+- [x] the api's contract did not change: `docker compose exec -T api pytest -q` → all pass, and
+      `git diff --stat` touches **nothing** under `apps/api/` → **`82 passed`**; the diff is under
+      `apps/ai/` only
+- [x] the **live check**: the manager's own document (a real PDF resume, a wrapped text layer, an
       em dash, `Postgres`/`K8s`/`JS`, a title that looks like a skill, and a skill outside the
       catalogue) completes **five times in a row** with no fatal error →
-      `docker compose exec -T ai pytest -q tests/chains/test_profile.py -k live` → passes with a
-      key, skips without one
+      `docker compose exec -T ai pytest -q tests/chains/test_profile.py -k live` → **`2 passed`**
+      with the key (318 s): the simple document's five runs **and** the resume-shaped fixture's five
+      — whose text now carries the manager's shapes (bare line breaks, a letter-spaced heading,
+      `5+ years`) — ten consecutive live runs, no fatal error. Both skip without a key. The
+      manager's actual PDF is user data and stays in `data/`.
 
 ## Files you may touch
 
@@ -135,8 +158,84 @@ first one is why a user's live run still died.
 
 - 2026-11-16 manager s-2358: brief written from the manager's T-047 verification (the years claim
   was still fatal, the folded comparison was one axis short, the JD chain had no exclusion).
+- 2026-11-16 s-20261116-1240: claimed. The squeezed comparison (whitespace *presence* + hyphens,
+  with a word-edge guard on the folded and squeezed passes); the years claim resolved in code from
+  the document's own number line; the JD chain's per-item exclusion including the overall minimum;
+  the repair prompt names the claim and asks for character-for-character.
 
 ## Report
+
+### 2026-11-16 · worker s-20261116-1240
+
+- **changed**
+  - `apps/ai/app/chains/support.py`
+    - `resolve_evidence` gained the **squeezed** pass: a comparison form with **whitespace and dashes
+      removed** (`_folded(text, drop_separators=True)`), mapped back through the same per-character
+      index — so `KIITJul 2017` (a quote that lost the separator at a line break), `ABOUT ME` vs the
+      text layer's `A B O U T  M E`, and `deeplink` vs the hyphenated `deep-\nlink` all resolve to
+      the **original** span.
+    - The **word-edge guard** (`_edges_are_words`) now applies to the folded *and* squeezed passes: a
+      match whose original edges sit inside a longer word is refused (`ABOUT ME` is not inside
+      `ABOUT MEANING`). Exact and case-insensitive matches are unchanged (they are true substrings).
+    - `_DASHES` includes the ASCII hyphen, so the squeezed form can drop it (PDF hyphenation).
+    - `find_number_span` + `resolve_years` + `resolve_min_years`: **the code finds the number when
+      the model's quote cannot be located** — it searches for the claimed value as a digit or a word
+      (`5`, `5+`, `five`), prefers a line that talks about years/experience, and returns that line as
+      the evidence (checked to carry the number). Deterministic: first hit in document order.
+    - `REPAIR_PROMPT` now names the failed **claim** (a kind, never document text) and asks for a
+      quote copied **character for character, including any `+`**; `RetryableFailure` carries
+      `claim`; `repair_messages` fills both slots.
+    - `exclusion_warning(kind, label)` shared by both chains.
+  - `apps/ai/app/chains/profile.py` — the years claim goes through `resolve_years` (model quote →
+    code-found span); every strict failure raises `RetryableFailure(..., claim="years of
+    experience" | "profile")`. Docstring states the one remaining fatal case.
+  - `apps/ai/app/chains/requirements.py` — the same **per-item exclusion** as the CV chain: a skill
+    or certification whose claim its quote does not support is dropped into `warnings`; the overall
+    **minimum years** (optional in the schema) is dropped the same way, with the documented
+    deterministic degradation (the scorer reads no minimum). The chain's generic failures carry
+    `claim="job description"`.
+  - tests: `test_evidence.py` (+5: the bare line break, the letter-spaced heading, the hyphenation,
+    the word-edge refusal, a squeeze with a different word), `test_profile.py` (+2 years cases, the
+    live fixture now carries the manager's shapes and runs **five** times),
+    `test_requirements.py` (the two raise tests became drop tests, the min-years cases now prove the
+    code resolution and the drop), `test_retry.py` (the years failure moved to a number the document
+    never states; the repair must name the claim), `test_prompts.py` (the claim and the `+`).
+  - `docs/tasks/README.md` + this file — the row, the work log, this report.
+
+- **verified** (real output)
+  - `docker compose exec -T ai pytest -q tests/chains/test_evidence.py` → **14 passed**;
+    `… tests/chains tests/golden` → **71 passed, 3 skipped**; the gate prints the six metrics at
+    **1.000** and `verdict: PASS`; `baseline.json` is **not in the diff**.
+  - `… ai pytest -q` (keys blanked) → **`307 passed, 9 skipped`**; `… api pytest -q` → **`82
+    passed`**; ruff → `All checks passed!` / `130 files already formatted`.
+  - **live, with the key**: `… -k live` → **`2 passed, 12 deselected in 318.27s`** — ten
+    consecutive live extractions (five on the simple document, five on the resume-shaped one with
+    bare line breaks, the letter-spaced heading and `5+ years`), none fatal.
+  - `git diff --stat` → under `apps/ai/` only; nothing under `apps/api/`.
+
+- **issues**
+  - **One fatal path remains, deliberately and narrowly:** a document that states **no number at
+    all** for the years claim (`test_the_years_claim_still_fails_when_the_document_states_no_number`).
+    The years value is required by the profile schema, so it cannot be dropped without a schema
+    change, and inventing or guessing it would be worse than the error. That is a *document*
+    problem ("the document has no text to profile" class), not an item problem — and the tolerant
+    locator plus the code search now cover the realistic cases (the manager's own failure among
+    them).
+  - **The JD's dropped minimum years degrades generously**: `min_years=None` → the scorer sees no
+    requirement → `experience_delta = 0` → `experience_fit = 1.0`. It is deterministic and moves no
+    golden pair (the fixtures never run the chain), but a reader should know it is the generous
+    side. `scoring/**` was not touched, as the brief requires.
+  - **A precision bug of my own, caught by the test I wrote for it:** `ABOUT ME` matched inside
+    `ABOUT\nMEANING` through the *folded* pass before the word-edge guard existed. The guard now
+    covers both transformed passes; exact substrings are untouched.
+  - The **base prompts were not changed** (only the repair prompt), so the prompt versions stay
+    `p2` — no version churn.
+  - The manager's actual PDF is user data and stays in `data/`; the live proof uses a fixture that
+    reproduces its shapes. Ten consecutive live runs passed.
+
+- **next:** **T-048** (show the excluded items and the `unmapped` bucket in the report — the
+  warnings and the fourth bucket are computed and then dropped from the payload) and **T-049** (the
+  loader).
 
 ## Blocker
 
