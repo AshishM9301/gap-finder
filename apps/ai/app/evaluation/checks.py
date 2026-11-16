@@ -62,8 +62,10 @@ def _evidence(report: dict[str, Any], context: GateContext) -> bool:
 
 
 def _coverage(report: dict[str, Any], context: GateContext) -> bool:
-    matched = {_norm(row.get("skill")) for row in report.get("matched", [])}
-    missing = {_norm(row.get("skill")) for row in report.get("missing", [])}
+    matched_rows = report.get("matched", [])
+    missing_rows = report.get("missing", [])
+    matched = {_norm(row.get("skill")) for row in matched_rows}
+    missing = {_norm(row.get("skill")) for row in missing_rows}
     excess = {_norm(row.get("skill")) for row in report.get("excess", [])}
 
     if not matched.isdisjoint(missing) or not matched.isdisjoint(excess):
@@ -81,8 +83,15 @@ def _coverage(report: dict[str, Any], context: GateContext) -> bool:
     if table_matched != matched or table_missing != missing:
         return False
 
+    # **Rows, not sets** (T-043b). A JD that names a requirement twice asked twice — the scorer's
+    # denominator counts the JD's own repetition (T-032) — so the report carries one entry per
+    # mention. Comparing de-duplicated set sizes against the row count `requirement_count` made a
+    # correct report look wrong and put a false `low_confidence` badge on it.
+    if len(matched_rows) != len(table.matched) or len(missing_rows) != len(table.missing):
+        return False
+
     unmapped = [row for row in table.unmapped if row.side == "requirement"]
-    return len(matched) + len(missing) + len(unmapped) == table.requirement_count
+    return len(matched_rows) + len(missing_rows) + len(unmapped) == table.requirement_count
 
 
 def _arithmetic(report: dict[str, Any], context: GateContext) -> bool:

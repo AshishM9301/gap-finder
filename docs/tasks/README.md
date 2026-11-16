@@ -72,7 +72,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 | T-041 | Download the report (md + json) + end session | [x] | s-20261115-1628 | T-040, T-012 | [T-041](T-041-download-and-end-session.md) |
 | T-042 | The `/ops` usage page | [x] | s-20261116-0902 | T-020 | [T-042](T-042-the-ops-page.md) |
 | T-043 | The golden dataset + the pytest gate + CI | [x] | s-20261116-0917 | T-035 | [T-043](T-043-the-golden-dataset-and-ci.md) |
-| T-043b | The two defects the golden dataset found | [ ] | - | T-043 | [T-043b](T-043b-the-two-defects-the-golden-dataset-found.md) |
+| T-043b | The two defects the golden dataset found | [>] | s-20261116-1001 | T-043 | [T-043b](T-043b-the-two-defects-the-golden-dataset-found.md) |
 | T-044 | Live course / cert search (needs a search key) | [ ] | - | T-034 | [T-044](T-044-live-course-search.md) |
 | T-045 | Prod compose overlay + migration release step + backup runbook | [ ] | - | T-002 | [T-045](T-045-production-compose-and-runbook.md) |
 | T-046 | "New JD": analyse the same resume against another job description | [ ] | - | T-040 | [T-046](T-046-new-jd.md) |

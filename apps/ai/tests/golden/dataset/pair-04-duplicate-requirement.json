@@ -93,8 +93,6 @@
     "profile_unmapped": [],
     "certs_named": [],
     "certs_held": [],
-    "expected_failed_checks": [
-      "coverage"
-    ]
+    "expected_failed_checks": []
   }
 }

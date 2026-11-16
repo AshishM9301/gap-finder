@@ -178,20 +178,36 @@ changed.
 
 ---
 
-## 6. Known product defects the dataset records
+## 6. Defects the dataset found (fixed in T-043b)
 
-The gate measures the product; it does not fix it. Two findings are recorded as labels:
+The gate measures the product; it does not fix it. On the day it landed it found two real defects
+in the deterministic surface — and both are now fixed. The record is kept because it is the best
+argument for the gate: neither defect was reachable from the unit tests that already existed.
 
-1. **`coverage` vs a duplicate requirement** (`pair-04-duplicate-requirement`, labelled
-   `expected_failed_checks: ["coverage"]`). The scorer counts a repeated requirement twice on
-   purpose; the `coverage` check compares de-duplicated sets against the row count
-   `requirement_count`, so a requirement the JD repeats **in the same bucket** makes it fail. The
-   label records the current behaviour; the fix belongs to a follow-up task, after which the label
-   changes.
-2. **`OWASP Top 10` does not resolve.** The canonicaliser folds a trailing number as a version, so
-   `OWASP Top 10` becomes `owasp top` and misses the catalogue. The dataset uses the catalogue's
-   `OWASP` alias; a catalogue alias (`owasp top 10`) or a narrower fold would fix it. Filed for the
-   manager — no pair is labelled as "this is fine".
+1. **`coverage` failed on a repeated requirement.** The scorer counts a requirement the JD repeats
+   twice, on purpose (`docs/PLAN.md` §5's denominator is the JD's own requirements, and a JD that
+   says "Python" twice asked twice). The check compared **de-duplicated set sizes** against the row
+   count `requirement_count`, so a correct report for such a JD failed `coverage` and carried a
+   false `low_confidence` badge. Fixed in `app/evaluation/checks.py`: the check compares **rows** —
+   bucket sets *and* per-bucket row counts — against the table. `pair-04-duplicate-requirement` was
+   labelled `expected_failed_checks: ["coverage"]`; that label is now `[]`, in the same change, as
+   the dataset is the record.
+2. **`OWASP Top 10` did not resolve.** The catalogue's canonical is `owasp-top-10`, and people
+   write it with spaces. The version fold ran on the raw text and accepted only a **space** before
+   the number, so the hyphenated canonical keyed as `owasp top 10` while its spaced spelling keyed
+   as `owasp top` — the same skill, two keys, one of them unreachable. Fixed in
+   `app/matching/canonicalise.py`: a hyphen before the trailing number is a separator too, so a
+   canonical name and its spaced spelling fold to one key. The narrow promises are untouched
+   (`c++`, `s3`, `ec2`, `k8s`, `oauth2` do not fold; `python 3.11` → `python`;
+   `postgresql 16` → `postgresql`).
+
+What that fix costs, said plainly: a canonical whose real final token is a number (`route-53`) also
+loses it in its key. It still resolves (its key and its aliases meet), and a catalogue that ever gave
+two skills the same folded key is refused with `CatalogueError` at build time — a loud failure rather
+than a silent wrong match.
+
+Neither fix moved the **baseline**. The six metrics stayed at `1.000`; the labels moved, not the
+numbers.
 
 ---
 

@@ -122,6 +122,40 @@ def test_the_version_fold_stays_narrow() -> None:
     assert real.canonicalise("oauth2").skill == "oauth2"
 
 
+# --- T-043b: a hyphenated canonical and its spaced spelling must meet ---------------------------
+
+
+def test_a_hyphenated_canonical_and_its_spaced_spelling_share_one_key() -> None:
+    """T-043b defect 2: the fold must agree with itself, or a canonical name is unreachable.
+
+    The version fold runs on the raw text, so a hyphen before the number is a separator too:
+    `owasp-top-10` and "OWASP Top 10" fold to one key instead of two.
+    """
+    from app.matching.canonicalise import _key
+
+    real = Canonicaliser(build_catalog())
+    for skill in ("owasp-top-10", "route-53", "sql-server", "amazon-web-services", "ci-cd"):
+        spaced = skill.replace("-", " ")
+        assert _key(skill) == _key(spaced), skill
+        assert real.canonicalise(spaced).skill == skill, skill
+        assert real.canonicalise(spaced.upper()).skill == skill, skill
+
+    assert _key("owasp-top-10") == _key("OWASP Top 10") == "owasp top"
+
+
+def test_owasp_top_10_resolves_in_every_spelling() -> None:
+    real = Canonicaliser(build_catalog())
+
+    for text in ("OWASP Top 10", "OWASP top-10", "owasp top 10", "owasp-top-10"):
+        hit = real.canonicalise(text)
+        assert hit is not None, text
+        assert hit.skill == "owasp-top-10", text
+
+    # The catalogue's alias spellings keep working.
+    assert real.canonicalise("OWASP").skill == "owasp-top-10"
+    assert real.canonicalise("OWASP Top Ten").skill == "owasp-top-10"
+
+
 def test_the_managers_name_plus_version_sweep_resolves() -> None:
     """The manager's table (2026-11-13): every name+version pair must land on its skill."""
     real = Canonicaliser(build_catalog())

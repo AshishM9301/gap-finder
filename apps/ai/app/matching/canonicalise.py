@@ -25,7 +25,10 @@ from app.catalog.models import SkillCatalog
 MatchKind = Literal["exact", "alias", "normalised"]
 
 _SPACES = re.compile(r"\s+")
-_TRAILING_VERSION = re.compile(r"\s+v?\d+(?:\.\d+)*$")
+#: A trailing version is separated from the name by **a space or a hyphen**. The hyphen matters
+#: because the catalogue's canonical names are hyphenated (`owasp-top-10`) while people write them
+#: with spaces ("OWASP Top 10"); both spellings must fold to the same key (T-043b).
+_TRAILING_VERSION = re.compile(r"[\s-]+v?\d+(?:\.\d+)*$")
 _PUNCTUATION = (".", "-", "_", "/", "\\", ",", ":", ";", "(", ")", "[", "]", "{", "}")
 
 
@@ -50,10 +53,16 @@ def normalise(text: str) -> str:
 
 
 def fold_version(text: str) -> str:
-    """`postgresql 16` → `postgresql`, `python 3.11` → `python`, `v2` → ``.
+    """`postgresql 16` → `postgresql`, `python 3.11` → `python`, `owasp-top-10` → `owasp-top`.
 
-    Narrow on purpose: the version must be a separate trailing token, so `s3`, `ec2`, `k8s`,
+    Narrow on purpose: the version must be a **separate trailing token**, so `s3`, `ec2`, `k8s`,
     `oauth2` and `c++` are never mistaken for a name plus a version.
+
+    The separator may be a space **or a hyphen** (T-043b). The catalogue's canonical names are
+    hyphenated, so without this `owasp-top-10` keyed as `owasp top 10` while its spaced spelling
+    keyed as `owasp top` — the same skill, two keys, one of them unreachable. A canonical whose
+    real last token is a number (`route-53`) loses it too; its own key and its aliases still meet,
+    and a catalogue that ever gave two skills the same folded key is refused with `CatalogueError`.
     """
     return _TRAILING_VERSION.sub("", text).strip()
 
@@ -65,6 +74,9 @@ def _key(text: str) -> str:
     after it would turn `python 3.11` into `python 3 11` and strip only the `11`, leaving a stray
     `3`. Folding first keeps `3.11` as one token and removes it whole — which is also how the
     catalogue's own `python 3` alias folds, so the two meet on the same key.
+
+    The fold accepts a hyphen before the number as well as a space, so a hyphenated canonical and
+    its spaced spelling (`owasp-top-10` / "OWASP Top 10") land on one key instead of two.
     """
     return normalise(fold_version(text))
 
