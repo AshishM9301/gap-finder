@@ -16,10 +16,14 @@ import {
   applyEvent,
   initialProgress,
   jobPhase,
+  reportHeartbeat,
   type ProgressState,
 } from "@/lib/report/view";
 import { markSessionActive } from "@/lib/session/active";
+import { useSessionHeartbeat } from "@/lib/session/use-session-heartbeat";
 import { EndSession } from "../end-session";
+import { PreviousAnalyses } from "../previous-analyses";
+import { NewJdPanel } from "./new-jd-panel";
 import { ReportTabs } from "./report-tabs";
 import { ScoreHeader } from "./score-header";
 
@@ -80,6 +84,7 @@ export function ReportPage({ jobId }: Readonly<{ jobId: string }>) {
   const [progress, setProgress] = useState<ProgressState>(initialProgress);
   const [report, setReport] = useState<JobReport | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [newJdOpen, setNewJdOpen] = useState(false);
   const finished = useRef(false);
 
   useEffect(() => {
@@ -156,6 +161,10 @@ export function ReportPage({ jobId }: Readonly<{ jobId: string }>) {
 
   const phase = jobPhase(job?.status);
 
+  // The report view is activity (AD-014): a reader must not be swept out of their report.
+  // It also marks the tab's session active, so the analyses list may ask for the session's jobs.
+  useSessionHeartbeat({ keepAlive: reportHeartbeat(phase).keepAlive });
+
   let body: React.ReactNode;
 
   if (problem) {
@@ -230,14 +239,37 @@ export function ReportPage({ jobId }: Readonly<{ jobId: string }>) {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        {phase === "done" && report ? (
-          <Downloads jobId={jobId} />
-        ) : (
-          <span />
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            aria-expanded={newJdOpen}
+            aria-controls="new-jd"
+            onClick={() => setNewJdOpen((open) => !open)}
+            className="rounded-full bg-(--ink) px-4 py-2 text-sm font-medium text-(--paper)"
+          >
+            New JD
+          </button>
+          {phase === "done" && report ? <Downloads jobId={jobId} /> : null}
+        </div>
         <EndSession onEnded={() => router.push("/")} />
       </div>
+
+      {newJdOpen ? (
+        <div id="new-jd">
+          <NewJdPanel
+            documentId={job?.document_id ?? null}
+            onCancel={() => setNewJdOpen(false)}
+            onStarted={(created) => {
+              setNewJdOpen(false);
+              router.push(`/analysis/${created}`);
+            }}
+          />
+        </div>
+      ) : null}
+
       {body}
+
+      <PreviousAnalyses currentJobId={jobId} />
     </div>
   );
 }

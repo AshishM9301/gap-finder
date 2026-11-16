@@ -76,7 +76,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 | T-044 | Live course / cert search (needs a search key) | [ ] | - | T-034 | [T-044](T-044-live-course-search.md) |
 | T-045 | Prod compose overlay + migration release step + backup runbook | [x] | s-20261116-1001 | T-002 | [T-045](T-045-production-compose-and-runbook.md) |
 | T-045b | Three sharp edges the deployment still has | [x] | - | T-045 | [T-045b](T-045b-three-sharp-edges-the-deployment-still-has.md) |
-| T-046 | "New JD": analyse the same resume against another job description | [ ] | - | T-040 | [T-046](T-046-new-jd.md) |
+| T-046 | "New JD": analyse the same resume against another job description | [>] | s-20261116-1240 | T-040 | [T-046](T-046-new-jd.md) |
 
 ---
 

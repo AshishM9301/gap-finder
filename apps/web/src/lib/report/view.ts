@@ -221,6 +221,23 @@ export function jobPhase(status: JobStatusValue | null | undefined): JobPhase {
   return status ?? "empty";
 }
 
+export interface ReportHeartbeat {
+  keepAlive: boolean;
+  reason: string;
+}
+
+/**
+ * The report view is **activity** (`AD-014`): while a job is open — running or finished — the page
+ * keeps the session alive, so a reader is never swept out of the report they are reading. The
+ * wizard's analysis step does the same; both call `useSessionHeartbeat`.
+ */
+export function reportHeartbeat(phase: JobPhase): ReportHeartbeat {
+  if (phase === "empty") {
+    return { keepAlive: false, reason: "Nothing is open yet." };
+  }
+  return { keepAlive: true, reason: "The analysis view is activity." };
+}
+
 export interface ProgressStep {
   seq: number;
   step: string;

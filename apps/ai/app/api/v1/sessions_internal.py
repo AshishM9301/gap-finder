@@ -45,11 +45,16 @@ class RunningResponse(BaseModel):
 
 class SessionJob(BaseModel):
     id: UUID
+    #: The resume the analysis used — the report page reuses it for "New JD" (T-046). The
+    #: job-status endpoint does not carry it; this list is where the api finds it.
+    document_id: UUID
     status: str
     step: str
     progress_pct: int
     score: float | None = None
     band: str | None = None
+    #: A failed analysis keeps its fixed, user-safe sentence, so the list can show why (T-046).
+    error: str | None = None
     created_at: datetime
 
 
@@ -85,11 +90,13 @@ async def jobs(session_id: UUID, db: AsyncSession = Depends(get_session)) -> lis
     return [
         SessionJob(
             id=job.id,
+            document_id=job.document_id,
             status=job.status,
             step=job.step,
             progress_pct=job.progress_pct,
             score=score,
             band=band,
+            error=job.error,
             created_at=job.created_at,
         )
         for job, score, band in rows

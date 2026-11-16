@@ -19,6 +19,7 @@ import {
   matchedRows,
   planRows,
   reportCounts,
+  reportHeartbeat,
   scoreLabel,
 } from "./view.ts";
 
@@ -243,6 +244,14 @@ test("a failed event is a failed phase", () => {
   assert.equal(state.phase, "failed");
   assert.equal(jobPhase("failed"), "failed");
   assert.equal(jobPhase(undefined), "empty");
+});
+
+test("the report view keeps the session alive, so a reader is not swept out of it", () => {
+  // AD-014: the analysis/report view is activity, exactly like the wizard's step 3.
+  for (const phase of ["queued", "running", "done", "failed", "cancelled"] as const) {
+    assert.equal(reportHeartbeat(phase).keepAlive, true, phase);
+  }
+  assert.equal(reportHeartbeat("empty").keepAlive, false);
 });
 
 test("the two download buttons point at the api's formats", () => {

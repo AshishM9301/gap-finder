@@ -50,12 +50,18 @@ async def _seed(
     tokens: tuple[int, int] = (10, 5),
     cost: str = "0.25",
     created_ago: timedelta = timedelta(),
+    document_id: uuid.UUID | None = None,
+    error: str | None = None,
 ) -> uuid.UUID:
     async with async_session_factory() as db:
         job = await create_job(
-            db, session_id=session_id, document_id=uuid.uuid4(), jd_text="We need Python."
+            db,
+            session_id=session_id,
+            document_id=document_id or uuid.uuid4(),
+            jd_text="We need Python.",
         )
         job.status = status
+        job.error = error
         job.created_at = datetime.now(UTC) - created_ago
         task_id = uuid.uuid4()
         db.add_all(
@@ -320,13 +326,36 @@ async def test_the_session_job_list_is_newest_first(
     assert [row["id"] for row in rows] == [str(newer), str(older)]
     assert set(rows[0]) == {
         "id",
+        "document_id",
         "status",
         "step",
         "progress_pct",
         "score",
         "band",
+        "error",
         "created_at",
     }
+
+
+async def test_the_session_job_list_carries_the_resume_and_the_error(
+    client: httpx.AsyncClient, sessions: tuple[uuid.UUID, uuid.UUID], tmp_path: Path
+) -> None:
+    """T-046: the list is what the report page reads to reuse a resume and to explain a failure."""
+    first, _ = sessions
+    document_id = uuid.uuid4()
+    job_id = await _seed(
+        first,
+        tmp_path,
+        status="failed",
+        document_id=document_id,
+        error="The analysis was interrupted twice.",
+    )
+
+    rows = (await client.get(f"/internal/sessions/{first}/jobs")).json()
+
+    entry = next(row for row in rows if row["id"] == str(job_id))
+    assert entry["document_id"] == str(document_id)
+    assert entry["error"] == "The analysis was interrupted twice."
 
 
 async def test_the_session_job_list_carries_the_score_and_band(

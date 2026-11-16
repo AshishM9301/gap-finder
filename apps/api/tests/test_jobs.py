@@ -31,6 +31,7 @@ class FakeDispatch(JobDispatch):
         self.event_batches: dict[str, list[list[dict[str, Any]]]] = {}
         self.results: dict[str, dict[str, Any]] = {}
         self.sessions: dict[str, uuid.UUID] = {}
+        self.document_ids: dict[str, uuid.UUID] = {}
         self.event_calls: list[tuple[str, int]] = []
 
     def add_job(
@@ -42,6 +43,8 @@ class FakeDispatch(JobDispatch):
         result: dict[str, Any] | None = None,
         score: float | None = None,
         band: str | None = None,
+        document_id: uuid.UUID | None = None,
+        error: str | None = None,
     ) -> uuid.UUID:
         job_id = uuid.uuid4()
         self.jobs[str(job_id)] = {
@@ -49,13 +52,16 @@ class FakeDispatch(JobDispatch):
             "status": status,
             "step": "extract_profile",
             "progress_pct": 50,
-            "error": None,
+            "error": error,
             "score": score,
             "band": band,
             "created_at": datetime.now(UTC),
             "finished_at": None,
         }
         self.sessions[str(job_id)] = session_id
+        # The resume id lives on the session's summary only — the ai's job-status payload has no
+        # document_id, exactly like the real contract (the api injects it; T-046).
+        self.document_ids[str(job_id)] = document_id or uuid.uuid4()
         if events is not None:
             self.event_log[str(job_id)] = events
         if result is not None:
@@ -75,6 +81,7 @@ class FakeDispatch(JobDispatch):
             "finished_at": None,
         }
         self.sessions[str(job_id)] = uuid.UUID(payload["session_id"])
+        self.document_ids[str(job_id)] = uuid.UUID(payload["document_id"])
         return {"id": str(job_id), "status": "queued"}
 
     async def status(self, job_id: uuid.UUID) -> dict[str, Any]:
@@ -108,11 +115,13 @@ class FakeDispatch(JobDispatch):
         return [
             {
                 "id": job["id"],
+                "document_id": str(self.document_ids[job_id]),
                 "status": job["status"],
                 "step": job["step"],
                 "progress_pct": job["progress_pct"],
                 "score": job.get("score"),
                 "band": job.get("band"),
+                "error": job.get("error"),
                 "created_at": job["created_at"],
             }
             for job_id, job in self.jobs.items()
@@ -517,6 +526,45 @@ async def test_the_job_list_carries_the_score_and_band(
     [entry] = response.json()
     assert entry["score"] == 72.5
     assert entry["band"] == "moderate"
+
+
+async def test_the_job_list_carries_a_failed_analysiss_error(
+    client: httpx.AsyncClient, dispatch: FakeDispatch
+) -> None:
+    """T-046: the list shows why an analysis failed — the fixed sentence, never a stack trace."""
+    session_id, _ = await _session_with_document(client)
+    dispatch.add_job(
+        session_id=session_id,
+        status="failed",
+        error="The analysis was interrupted twice.",
+    )
+
+    [entry] = (await client.get("/api/v1/jobs")).json()
+
+    assert entry["status"] == "failed"
+    assert entry["error"] == "The analysis was interrupted twice."
+
+
+async def test_the_job_state_carries_the_resume_it_used(
+    client: httpx.AsyncClient, dispatch: FakeDispatch
+) -> None:
+    """T-046: "New JD" needs the document id, and the ai's status payload does not carry it.
+
+    The api takes it from the session's job list and adds it to the state — so the report page can
+    re-analyse the same resume without a second upload.
+    """
+    session_id, document_id = await _session_with_document(client)
+    job_id = dispatch.add_job(
+        session_id=session_id, status="done", score=72.5, band="moderate", document_id=document_id
+    )
+    # The fake's status() mirrors the ai's payload: no document_id there.
+    assert "document_id" not in dispatch.jobs[str(job_id)]
+
+    body = (await client.get(f"/api/v1/jobs/{job_id}")).json()
+
+    assert body["id"] == str(job_id)
+    assert body["document_id"] == str(document_id)
+    assert body["status"] == "done"
 
 
 async def test_the_logs_do_not_contain_the_jd(

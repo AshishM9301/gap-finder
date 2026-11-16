@@ -58,10 +58,13 @@ async def _check_document(db: AsyncSession, session_id: UUID, document_id: UUID)
         raise AppError("not_found", "Document not found.", 404)
 
 
-async def _ensure_job(dispatch: JobDispatch, session: SessionRow, job_id: UUID) -> None:
+async def _ensure_job(dispatch: JobDispatch, session: SessionRow, job_id: UUID) -> dict[str, Any]:
+    """The session's own summary for this job (404 when it is not in the session)."""
     jobs = await dispatch.session_jobs(session.id)
-    if not any(str(job.get("id")) == str(job_id) for job in jobs):
-        raise AppError("not_found", "Job not found.", 404)
+    for job in jobs:
+        if str(job.get("id")) == str(job_id):
+            return job
+    raise AppError("not_found", "Job not found.", 404)
 
 
 async def _stream(
@@ -191,6 +194,7 @@ async def list_jobs(
             progress_pct=job["progress_pct"],
             score=job.get("score"),
             band=job.get("band"),
+            error=job.get("error"),
             created_at=job["created_at"],
         )
         for job in jobs
@@ -203,14 +207,19 @@ async def job_status(
     session: SessionRow = Depends(current_session),
     dispatch: JobDispatch = Depends(get_dispatch),
 ) -> JobState:
-    await _ensure_job(dispatch, session, job_id)
+    summary = await _ensure_job(dispatch, session, job_id)
     try:
         state = await dispatch.status(job_id)
     except AiNotFound as error:
         raise AppError("not_found", str(error), 404) from error
     except AiUnavailable as error:
         raise AppError("service_unavailable", str(error), 503) from error
-    return JobState(**state)
+    # The ai's status payload knows the job, not the resume it was created from — the session's
+    # list does, and "New JD" needs it (T-046).
+    payload = dict(state)
+    if payload.get("document_id") is None:
+        payload["document_id"] = summary.get("document_id")
+    return JobState(**payload)
 
 
 @router.get("/{job_id}/result")

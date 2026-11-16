@@ -37,6 +37,8 @@ export interface JobStatus {
   step: string;
   progress_pct: number;
   error?: string | null;
+  /** The resume this analysis used — "New JD" re-analyses the same document (T-046). */
+  document_id?: string | null;
   created_at: string;
   finished_at?: string | null;
 }
@@ -49,6 +51,8 @@ export interface JobSummary {
   progress_pct: number;
   score?: number | null;
   band?: string | null;
+  /** A failed analysis keeps its fixed, user-safe sentence, so the list can show why (T-046). */
+  error?: string | null;
   created_at: string;
 }
 
