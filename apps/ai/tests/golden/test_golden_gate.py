@@ -165,6 +165,22 @@ def test_a_stricter_baseline_fails_the_gate() -> None:
         assert_gate(run)
 
 
+def test_a_lowered_baseline_still_passes() -> None:
+    """The baseline is a floor, not an equality — lowering it is the move EVAL.md forbids.
+
+    This is the inverse of the test above: it proves the comparison is `measured < floor`, so a
+    lowered baseline hides a regression instead of causing one. The gate cannot detect that; the
+    review of the baseline diff has to.
+    """
+    recorded = json.loads(BASELINE_PATH.read_text(encoding="utf-8"))
+    recorded["metrics"]["match_recall"] = 0.9
+
+    run = run_gate(baseline=recorded)
+
+    assert run.ok
+    assert run.metrics["match_recall"] == pytest.approx(1.0)
+
+
 def test_a_dataset_that_shrank_fails_the_gate() -> None:
     recorded = json.loads(BASELINE_PATH.read_text(encoding="utf-8"))
     recorded["dataset_pairs"] = int(recorded["dataset_pairs"]) + 1

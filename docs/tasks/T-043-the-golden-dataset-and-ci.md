@@ -40,37 +40,68 @@ gate** that runs **offline, with no API key**, and the **CI workflow** that runs
 
 ## Done when
 
-- [ ] `docker compose exec ai pytest -q` → all pass **with no API key in the environment** — and the
-      count is printed in the report
-- [ ] `docker compose exec ai pytest -q tests/golden` → the golden gate on its own, and it says what
-      it measures
-- [ ] the dataset has **at least 20 labelled pairs** — a resume (or its parsed text) with the
-      JD, the extracted profile and requirements, and the expected skills, gaps and certifications
-- [ ] **every pair is labelled by hand**, and the labels are in the repo (the expected skills, the
-      expected gaps, the expected certifications) — a test asserts each pair has labels
-- [ ] the dataset holds **no real personal data**: a test scans it for anything that looks like a
-      real name, e-mail or phone number
-- [ ] the gate measures **match recall**, **match precision** and **citation correctness**, and
-      prints them — one line per metric, with the number
-- [ ] the **baseline is committed** with the dataset, and the gate **fails** when a metric drops
-      below it — a test lowers the baseline deliberately and asserts the gate fails
-- [ ] the gate is **deterministic**: two runs give the same numbers (a test runs it twice)
-- [ ] the gate runs **offline**: it makes **no** network call — a test asserts no socket is opened
-      (or the calls are stubbed and counted as zero)
-- [ ] the gate covers the **deterministic** surface: the matcher, the scorer, the planner and the
-      six checks — a test asserts each is exercised by the dataset
-- [ ] **a deliberately broken matcher fails the gate** — a test breaks the canonicaliser (or feeds a
-      corrupted fixture) and asserts the gate catches it
-- [ ] the **CI workflow** exists (`.github/workflows/`) and runs: the ruff checks, the format check,
-      the **api** suite, the **web** lint/typecheck/test/build and the **ai** suite — all **offline**
-- [ ] the CI workflow runs the **golden gate** and fails the build when the gate fails
-- [ ] the CI workflow needs **no secret**: it runs with no API key and no model access — say in the
-      report how you proved it
-- [ ] the workflow's steps match the repo's commands: `docker compose exec ai pytest -q`,
+- [x] `docker compose exec ai pytest -q` → all pass **with no API key in the environment** — and the
+      count is printed in the report → **`277 passed, 8 skipped`** (keys blanked explicitly; the 8
+      skips are the live provider tests)
+- [x] `docker compose exec ai pytest -q tests/golden` → the golden gate on its own, and it says what
+      it measures → **`15 passed`**, printing `dataset: 22 pair(s)…`, one line per metric and one per
+      pair
+- [x] the dataset has **at least 20 labelled pairs** — a resume (or its parsed text) with the
+      JD, the extracted profile and requirements, and the expected skills, gaps and certifications →
+      **22** files in `apps/ai/tests/golden/dataset/`
+- [x] **every pair is labelled by hand**, and the labels are in the repo (the expected skills, the
+      expected gaps, the expected certifications) — a test asserts each pair has labels →
+      `test_the_dataset_has_at_least_twenty_hand_labelled_pairs` (real catalogue skills, `gaps ==
+      requirements − skills_held`); `_validate_labels` refuses a pair without them
+- [x] the dataset holds **no real personal data**: a test scans it for anything that looks like a
+      real name, e-mail or phone number → `test_the_dataset_holds_no_personal_data`: no `@`, no
+      9-plus-digit run, every two-capitalised-word phrase on the committed `SAFE_PHRASES` allow-list
+- [x] the gate measures **match recall**, **match precision** and **citation correctness**, and
+      prints them — one line per metric, with the number → `match_recall = 1.000`, `match_precision =
+      1.000`, `citation_correctness = 1.000` (plus `label_agreement`, `checks_agreement`,
+      `score_stability`), printed in the terminal summary so `-q` cannot swallow it
+- [x] the **baseline is committed** with the dataset, and the gate **fails** when a metric drops
+      below it — a test lowers the baseline deliberately and asserts the gate fails →
+      `baseline.json` (`golden-v1`); `test_a_stricter_baseline_fails_the_gate` (the baseline demand
+      raised to 1.001 → `BaselineRegression`), `test_a_broken_extraction_fails_the_gate` (a dropped
+      skill), and the inverse `test_a_lowered_baseline_still_passes` (the comparison is a floor)
+- [x] the gate is **deterministic**: two runs give the same numbers (a test runs it twice) →
+      `test_the_gate_is_deterministic`; `score_stability = 1.000`
+- [x] the gate runs **offline**: it makes **no** network call — a test asserts no socket is opened
+      (or the calls are stubbed and counted as zero) →
+      `test_the_gate_opens_no_socket_and_calls_no_model` patches
+      `socket.connect`/`connect_ex`/`create_connection`/`getaddrinfo` **and** `call_model` to raise,
+      then runs green
+- [x] the gate covers the **deterministic** surface: the matcher, the scorer, the planner and the
+      six checks — a test asserts each is exercised by the dataset →
+      `test_the_gate_covers_the_deterministic_surface`: `matcher(+alias, normalised, unmapped, no
+      requirements)`, `scorer(+cert gate)`, `planner`, `report`, `checks` and all six
+      `check:<name>` per pair
+- [x] **a deliberately broken matcher fails the gate** — a test breaks the canonicaliser (or feeds a
+      corrupted fixture) and asserts the gate catches it →
+      `test_a_broken_canonicaliser_fails_the_gate` (aliases emptied) and
+      `test_a_broken_extraction_fails_the_gate`
+- [x] the **CI workflow** exists (`.github/workflows/`) and runs: the ruff checks, the format check,
+      the **api** suite, the **web** lint/typecheck/test/build and the **ai** suite — all **offline** →
+      `.github/workflows/ci.yml`, `python` job (ruff check + format + pytest, both services) and `web`
+      job (lint, typecheck, test, build)
+- [x] the CI workflow runs the **golden gate** and fails the build when the gate fails →
+      `golden gate (offline, no API key)` → `docker compose exec -T ai pytest -q tests/golden`
+- [x] the CI workflow needs **no secret**: it runs with no API key and no model access — say in the
+      report how you proved it → `.env` is `cp .env.example .env` (empty keys); a step greps the
+      workflows for `secrets.` and fails; another asserts the ai container has no key (`exit 0`); the
+      clean-clone run below passed with empty keys
+- [x] the workflow's steps match the repo's commands: `docker compose exec ai pytest -q`,
       `docker compose exec ai ruff check .`, `cd apps/web && pnpm lint && pnpm typecheck && pnpm build`
-- [ ] `docs/EVAL.md` explains **how to add a pair**, what the metrics mean, and how to re-take the
-      baseline (and says plainly that the baseline is a decision, not a number to bump)
-- [ ] the end-to-end check: the gate runs in CI on a clean checkout with no key and is green
+      → same commands, `-T` for a non-TTY runner
+- [x] `docs/EVAL.md` explains **how to add a pair**, what the metrics mean, and how to re-take the
+      baseline (and says plainly that the baseline is a decision, not a number to bump) → written,
+      §5 states it and §7 is "adding a pair"
+- [x] the end-to-end check: the gate runs in CI on a clean checkout with no key and is green →
+      a fresh `git clone` of `96a2e11` with fresh volumes: api **`80 passed`**, ai **`276 passed, 8
+      skipped`**, `tests/golden` **`14 passed`**, same six `1.000` lines; the closing tree is 15/277
+      with the same numbers. GitHub Actions itself was not executable here; its steps were run
+      verbatim (see the report)
 
 ## Files you may touch
 
@@ -137,10 +168,11 @@ gate** that runs **offline, with no API key**, and the **CI workflow** that runs
     that could not have come out of the chain cannot be measured.
   - `apps/ai/tests/golden/baseline.json` — `golden-v1`: 22 pairs, reference year 2026, the six
     metrics, the per-pair scores (informational), and the "a baseline is a decision" note.
-  - `apps/ai/tests/golden/test_golden_gate.py` — 14 tests: green-vs-baseline, one printed line per
-    metric, determinism, **no socket / no model call**, surface coverage, stricter baseline,
-    shrunken dataset, broken extraction, broken canonicaliser, ≥20 labelled pairs, every fixture
-    cites its own document, **no personal data**, baseline committed, pair shape.
+  - `apps/ai/tests/golden/test_golden_gate.py` — 15 tests: green-vs-baseline, one printed line per
+    metric, determinism, **no socket / no model call**, surface coverage, stricter baseline, a
+    lowered baseline (the floor's other direction), shrunken dataset, broken extraction, broken
+    canonicaliser, ≥20 labelled pairs, every fixture cites its own document, **no personal data**,
+    baseline committed, pair shape.
   - `apps/ai/tests/golden/conftest.py` — a `pytest_terminal_summary` hook, so the metric lines are
     printed even under `-q` (a passing test's captured stdout is swallowed; the summary is not).
   - `scripts/eval_runner.py` — the same gate without pytest (`--json`, `--in-image`), exit 1 on a
@@ -155,14 +187,14 @@ gate** that runs **offline, with no API key**, and the **CI workflow** that runs
 
 - **verified** (real output, in order)
   - `docker compose exec -T -e AI_MANAGER_API_KEY= -e AI_WORKER_API_KEY= -e AI_JUDGE_API_KEY= ai pytest -q`
-    → **`276 passed, 8 skipped in 34.37s`**. The 8 skips are the live provider tests (the chains'
+    → **`277 passed, 8 skipped in 37.97s`**. The 8 skips are the live provider tests (the chains'
     live extraction and the reasoning spike) — they skip loudly without a key, which is the
     contract. The local `.env` **does** carry a key, so it was blanked explicitly for this run.
   - `docker compose exec -T api ruff check .` → `All checks passed!` ·
     `ruff format --check .` → `52 files already formatted` ·
     `docker compose exec -T ai` → `All checks passed!` / `128 files already formatted`.
   - `docker compose exec -T api pytest -q` → **`80 passed in 14.89s`**.
-  - `docker compose exec -T ai pytest -q tests/golden` → **`14 passed`**, and the terminal summary
+  - `docker compose exec -T ai pytest -q tests/golden` → **`15 passed`**, and the terminal summary
     prints (verbatim):
     ```
     dataset: 22 pair(s), reference year 2026, baseline golden-v1
@@ -195,6 +227,9 @@ gate** that runs **offline, with no API key**, and the **CI workflow** that runs
     (baseline recall 1.001 → `BaselineRegression: … match_recall 1.000 < baseline 1.001`) and
     `test_a_broken_extraction_fails_the_gate` (one skill dropped from one fixture → `match_recall`
     regression). `test_a_dataset_that_shrank_fails_the_gate` covers a silently removed pair.
+    The inverse is pinned too: `test_a_lowered_baseline_still_passes` proves the comparison is a
+    **floor** (`measured < floor`), which is exactly why lowering it is the failure mode EVAL.md
+    warns about — the gate cannot see that; the baseline diff has to.
   - **deterministic** → `test_the_gate_is_deterministic` runs the whole gate twice and compares the
     metrics and every per-pair fingerprint; `score_stability = 1.000` (each pair is replayed twice
     inside the gate as well).
@@ -221,7 +256,9 @@ gate** that runs **offline, with no API key**, and the **CI workflow** that runs
     (`0001 → 0002` api, `0001 → 0006` ai), the key check (`exit 0`), both ruff/format checks, then:
     **api `80 passed in 16.59s`**, **ai `276 passed, 8 skipped in 40.44s`**, **`tests/golden`
     `14 passed`** with the same six `1.000` lines and `verdict: PASS`. Torn down with `down -v`;
-    the main stack is back up and healthy.
+    the main stack is back up and healthy. (That clone was taken at `96a2e11`; the tree that closes
+    this task adds one more golden test — the inverted-baseline check — so the working tree is
+    **15 golden tests / 277 in the ai suite**, with the same measured numbers.)
   - **web** → `pnpm lint` → clean · `pnpm typecheck` → `Types generated successfully` ·
     `pnpm test` → `tests 56 / pass 56 / fail 0` · `pnpm build` → `✓ Compiled successfully`
     (5 routes). These are the exact `web` job commands, run in the working tree.
