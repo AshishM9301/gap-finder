@@ -401,13 +401,15 @@ gap-finder/
   **Q3 is complete** (2026-11-15): T-030 … T-035, every task verified by the manager — the
   catalogue (350 skills, 203 courses, no dead links), the matcher, the score, the report row and
   the learning plan, and the gate (six checks, **one** repair pass, the doubt made visible).
-  **Next tasks: T-045b and T-046.** **T-045b**: three of its four sharp edges are **done and
-  verified** (the **dev** overlay's postgres probe is **TCP**; the **web image takes
+  **Next task: T-046** ("New JD"), the last Q4 feature. **T-045b is done** — all **four** of its sharp
+  edges are fixed and verified: the **dev** overlay's postgres probe is **TCP**; the **web image takes
   `NEXT_PUBLIC_API_URL` as a build arg** — the built bundle carries the remote origin *ahead of* the
-  fallback; the **pre-flight refuses an env file with a key but no model**). The **fourth** is the
-  manager's own finding: **`scripts/dev.ps1` never migrates and never seeds**, so a fresh machine gets
-  six services and an **empty database** — the prod release does migrate → seed → start. Then
-  **T-046** ("New JD"), the last Q4 feature.
+  fallback; the **pre-flight refuses an env file with a key but no model**; and **`scripts/dev.ps1`
+  migrates and seeds** — a fresh machine now gets **migrate → seed → start** (15 tables, 350
+  catalogue rows, a session that answers 201), proved from **wiped volumes** and proved **idempotent**
+  by a byte-identical catalogue fingerprint. The **dev stack is one command**: `copy .env.example
+  .env`, fill the two keys, `./scripts/dev.ps1`. **T-044** (the live search) stays optional and needs a
+  search key.
 - **Q3 · Matching & score is complete** (`docs/quests/Q3-matching-and-score.md`): **T-030** (the
   skill catalogue) → **T-030b** (the course and certification coverage) → **T-030c** (the missing
   common skills) → **T-031** (canonicalisation + the matcher) → **T-032** (the score) → **T-033**

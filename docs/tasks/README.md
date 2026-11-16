@@ -75,7 +75,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 | T-043b | The two defects the golden dataset found | [x] | s-20261116-1001 | T-043 | [T-043b](T-043b-the-two-defects-the-golden-dataset-found.md) |
 | T-044 | Live course / cert search (needs a search key) | [ ] | - | T-034 | [T-044](T-044-live-course-search.md) |
 | T-045 | Prod compose overlay + migration release step + backup runbook | [x] | s-20261116-1001 | T-002 | [T-045](T-045-production-compose-and-runbook.md) |
-| T-045b | Three sharp edges the deployment still has | [>] | s-20261116-1209 | T-045 | [T-045b](T-045b-three-sharp-edges-the-deployment-still-has.md) |
+| T-045b | Three sharp edges the deployment still has | [x] | - | T-045 | [T-045b](T-045b-three-sharp-edges-the-deployment-still-has.md) |
 | T-046 | "New JD": analyse the same resume against another job description | [ ] | - | T-040 | [T-046](T-046-new-jd.md) |
 
 ---
@@ -84,15 +84,17 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 
 - **Q0, Q1 and Q2 are done**, and so is **Q3** (T-030 … T-035, every task verified by the
   manager). **Q4's briefs are written** (T-040 … T-046) and the quest is open.
-- **The next tasks are T-045b and T-046.** **T-045b**: three of its four sharp edges are **done and
-  verified** — the **dev** overlay's postgres probe is **TCP** (like the prod one), the **web image
-  takes `NEXT_PUBLIC_API_URL` as a build arg** (the manager proved the built bundle carries
-  `"https://gap.example.com"` *ahead of* the fallback, and that a no-arg build is unchanged), and the
-  **pre-flight refuses an env file with a key but no model** (the exact failure the manager hit by
-  accident). The **fourth** is the manager's own finding: **`scripts/dev.ps1` never migrates and never
-  seeds**, so a fresh machine gets six services and an **empty database** — the prod release does
-  migrate → seed → start, and the dev flow is the odd one out. Then **T-046** ("New JD"), the last
-  Q4 feature.
+- **The next task is T-046** ("New JD"), the last Q4 feature. **T-045b is done** — all **four** of its
+  sharp edges are fixed and verified: the **dev** overlay's postgres probe is **TCP** (like the prod
+  one); the **web image takes `NEXT_PUBLIC_API_URL` as a build arg** (the manager proved the built
+  bundle carries `"https://gap.example.com"` *ahead of* the fallback, and that a no-arg build is
+  unchanged); the **pre-flight refuses an env file with a key but no model** (the exact failure the
+  manager hit by accident); and **`scripts/dev.ps1` migrates and seeds** (the manager's own finding —
+  a fresh machine now gets **migrate → seed → start**, 15 tables, 350 catalogue rows and a session
+  that answers 201, proved from wiped volumes and proved **idempotent** by a byte-identical
+  catalogue fingerprint). **T-044** (the live search) stays optional and still needs a search key.
+- **A fresh dev machine is one command**: `copy .env.example .env`, fill the two keys,
+  `./scripts/dev.ps1`.
 - **The deployment works**: the manager ran the whole release **twice** from **fresh volumes** on a
   second compose project — pre-flight → build → TCP wait → **both** migrations (api 0002, ai 0006) →
   **the catalogue seeded twice (350 rows, stable)** → six services healthy → **21 passed, 0 failed**
@@ -1558,6 +1560,28 @@ page can show *"held ✓ (no date in your CV)"*. A badge the user cannot act on 
 that says what is uncertain is information.
 
 **Q3 is complete.** T-030 … T-035, every task verified by the manager.
+
+### 2026-11-16 · manager s-20261116-2330 — T-045b verification (the four sharp edges) — **accepted**
+
+T-045b came back at `review` twice: the worker fixed three edges, and the manager's first pass
+found a **fourth** (its own). The rework fixed that one. **Verdict: accepted** — all four are
+verified, the last one from **wiped volumes** and **provoked failure paths**.
+
+| edge | how it was verified |
+|---|---|
+| **the dev overlay's postgres probe is TCP** | `docker compose config` -> `pg_isready -h 127.0.0.1 -U gapfinder -d gapfinder`; the dev stack came up on fresh volumes with it |
+| **the web image takes `NEXT_PUBLIC_API_URL` as a build arg** | the **built bundle** was inspected, not the Dockerfile: with the arg the JS reads `…(t.internalUrl??"https://gap.example.com"??"http://localhost:8000")` — the remote origin **first**; without it the same-machine fallback is unchanged |
+| **the pre-flight refuses a key without a model** | refused the manager's own accidental env file, naming all four missing variables, with the consequence ("the job then fails at its first model call"), **exit 1**, nothing started; a complete env file passes |
+| **`dev.ps1` migrates and seeds** (the manager's finding) | `docker compose down -v` -> `./scripts/dev.ps1` -> `0002 (head)` / `0006 (head)` / `skill_catalog: 350 rows` / six healthy / **exit 0**; 15 tables, a session **201**, and a **byte-identical catalogue fingerprint** on a second run (idempotent) |
+
+**The guards were provoked, not assumed.** The seed patched to report `0 rows` ->
+*"the catalogue is empty after seeding - every analysis would report a false 'strong match'"*,
+exit 1, and the log never reached *"start the stack"*. The seed patched to raise -> *"the catalogue
+seed failed"* with the traceback, exit 1, same. The manager's temporary patches were reverted with
+`git checkout --`; the tree is clean.
+
+**Suites:** ai **287 passed, 2 skipped** · api **80 passed** · ruff clean in both · web
+**lint / typecheck / test (56) / build all 0**. **T-045b is done.**
 
 ### 2026-11-16 · manager s-20261116-2200 — T-045 verification (the prod overlay, the release, the runbook) — **accepted**
 

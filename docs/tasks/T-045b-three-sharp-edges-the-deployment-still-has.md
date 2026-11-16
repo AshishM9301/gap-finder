@@ -1,10 +1,10 @@
 # T-045b · Three sharp edges the deployment still has
 
-- status: review
+- status: done
 - quest: Q4
 - depends: T-045
-- owner: s-20261116-1209
-- updated: 2026-11-16
+- owner: -
+- updated: 2026-11-16 23:30
 - files: docker-compose.yml, apps/web/Dockerfile, apps/web/.dockerignore, scripts/release.ps1, scripts/verify_deploy.ps1, scripts/dev.ps1, docs/RUNBOOK.md, docs/SETUP.md
 
 ## Goal
@@ -350,4 +350,35 @@ a reason when the image is not built), the runbook's §8 updated to say the remo
 or `apps/ai/app/**` touched.
 
 **Rework.** One item: make the dev flow migrate and seed.
+
+### 2026-11-16 · manager s-20261116-2330 - T-045b verification (the fourth edge, the rework) - **accepted**
+
+- verdict: **accepted** - all **four** sharp edges are fixed and verified.
+- checked: the rework was re-run from **wiped volumes**, twice, and the failure paths were
+  provoked on purpose.
+
+**The rework, re-run by the manager (the real outputs):**
+
+| check | result |
+|---|---|
+| **a fresh machine** | `docker compose down -v` (both volumes removed) then `./scripts/dev.ps1` -> build, `postgres accepts connections (TCP)`, `0002 (head)`, `0006 (head)`, `skill_catalog: 350 rows`, six services healthy, `stack is up:` with the schema and the catalogue size, **exit 0** in 114 s |
+| **the database is usable** | `information_schema.tables` = **15**, `skill_catalog` = **350**, `alembic_version` = `0002`, `alembic_version_ai` = `0006`, `POST /api/v1/session` -> **201**, `/api/v1/health` -> `{"status":"ok","db":"ok","redis":"ok"}` |
+| **idempotent** | the second `./scripts/dev.ps1` -> the same `0002 (head)` / `0006 (head)` / `350 rows`, exit 0, **and the catalogue's fingerprint is byte-identical** (`md5` over every skill + display name + aliases = `ccde45dd89fbf72d9ee2fb6bcb4cf814` before and after) |
+| **`-NoBuild` still migrates and seeds** | used it for the two failure tests below: both reached the migration and the seed steps, so the flag only skips the **build** |
+| **the empty-catalogue guard** | the seed patched to report `skill_catalog: 0 rows` -> **"dev stack failed: the catalogue is empty after seeding - every analysis would report a false \"strong match\"."**, **exit 1**, and the log never reached *"start the stack"* |
+| **the broken-seed guard** | the seed patched to raise -> **"dev stack failed: the catalogue seed failed:"** with the traceback, **exit 1**, and the log never reached *"start the stack"* |
+| **the host-venv command in SETUP §4** | run in the ai image with the app root as the cwd and `PYTHONPATH` set (the shape the doc gives): `python ../../scripts/seed_catalog.py` -> `skill_catalog: 350 rows (350 in the data)`, **exit 0**, the catalogue still 350 - and the doc's note is factually right: both services' defaults really do name the compose services (`postgres`, `redis`), so a host run must point at `localhost` |
+| **the suites** | ai **287 passed, 2 skipped**; api **80 passed**; `ruff check` + `ruff format --check` clean in both; web **lint 0 / typecheck 0 / test 0 (56) / build 0** |
+
+The manager's temporary patches to `scripts/seed_catalog.py` were reverted with `git checkout --`;
+`git status` is clean and the tree carries only the worker's commit.
+
+**A note on the docs, checked against the code:** SETUP §2's new "The stack - one command" lists the
+six steps the script really performs, §3/§4 keep the host-venv flow and now carry the seed step, and
+the new §2 heading breaks no anchor (nothing in the repo linked to `#2-datastores`). §10 still
+points at the runbook.
+
+**Accepted.** The three edges the worker fixed in the first pass were verified in the previous
+review; this pass verifies the fourth (the manager's own finding) and re-proves the whole flow from
+an empty volume. **T-045b is done.**
 

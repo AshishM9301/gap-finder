@@ -8,12 +8,14 @@
 
 | ID | Task | Status | Depends |
 |---|---|---|---|
-| T-040 | The report page: the score, the band, the tabs and the evidence | ready | T-023, T-035 |
-| T-041 | Download the report (md + json) + "End session" from the report page | ready | T-040, T-012 |
-| T-042 | The `/ops` page: spend, latency, failures, per-job drilldown | ready | T-020 |
-| T-043 | The golden dataset + the pytest gate + CI | ready | T-035 |
-| T-044 | Live course / certification search (needs a search API key) | ready | T-034 |
-| T-045 | Production compose overlay, migrations as a release step, backup runbook | ready | T-002 |
+| T-040 | The report page: the score, the band, the tabs and the evidence | done | T-023, T-035 |
+| T-041 | Download the report (md + json) + "End session" from the report page | done | T-040, T-012 |
+| T-042 | The `/ops` page: spend, latency, failures, per-job drilldown | done | T-020 |
+| T-043 | The golden dataset + the pytest gate + CI | done | T-035 |
+| T-043b | The two defects the golden dataset found | done | T-043 |
+| T-044 | Live course / certification search (needs a search API key) | ready (optional) | T-034 |
+| T-045 | Production compose overlay, migrations as a release step, backup runbook | done | T-002 |
+| T-045b | Three sharp edges the deployment still has | done | T-045 |
 | T-046 | "New JD": analyse the same resume against another job description | ready | T-040 |
 
 Each task has a file with runnable `## Done when` checks: [`T-040`](../tasks/T-040-the-report-page.md) ·
