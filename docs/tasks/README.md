@@ -71,7 +71,8 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 | T-040 | Report API + SSE progress UI + the report page | [x] | s-20261115-1547 | T-023, T-035 | [T-040](T-040-the-report-page.md) |
 | T-041 | Download the report (md + json) + end session | [x] | s-20261115-1628 | T-040, T-012 | [T-041](T-041-download-and-end-session.md) |
 | T-042 | The `/ops` usage page | [x] | s-20261116-0902 | T-020 | [T-042](T-042-the-ops-page.md) |
-| T-043 | The golden dataset + the pytest gate + CI | [>] | s-20261116-0917 | T-035 | [T-043](T-043-the-golden-dataset-and-ci.md) |
+| T-043 | The golden dataset + the pytest gate + CI | [x] | s-20261116-0917 | T-035 | [T-043](T-043-the-golden-dataset-and-ci.md) |
+| T-043b | The two defects the golden dataset found | [ ] | - | T-043 | [T-043b](T-043b-the-two-defects-the-golden-dataset-found.md) |
 | T-044 | Live course / cert search (needs a search key) | [ ] | - | T-034 | [T-044](T-044-live-course-search.md) |
 | T-045 | Prod compose overlay + migration release step + backup runbook | [ ] | - | T-002 | [T-045](T-045-production-compose-and-runbook.md) |
 | T-046 | "New JD": analyse the same resume against another job description | [ ] | - | T-040 | [T-046](T-046-new-jd.md) |
@@ -82,9 +83,14 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 
 - **Q0, Q1 and Q2 are done**, and so is **Q3** (T-030 … T-035, every task verified by the
   manager). **Q4's briefs are written** (T-040 … T-046) and the quest is open.
-- **Next: T-043** — the **golden dataset** (≥ 20 labelled pairs), the **offline** pytest gate and
-  **CI**. The gate must run with **no API key** and fail the build when match recall or citation
-  correctness drops below the recorded baseline.
+- **The next tasks are T-043b and T-045.** **T-043b** fixes the **two product defects the golden
+  dataset found on the day it landed**: the gate's **coverage** check fails on a JD that repeats a
+  requirement (a false `low_confidence` badge), and **"OWASP Top 10"** does not resolve — the fold
+  runs on the raw text, so the spaced spelling folds and the hyphenated canonical does not. Both are
+  verified by hand in the brief. Then **T-045** (the prod overlay + the release step + the runbook).
+- **The gate is green and free**: the six metrics are **1.000**, the ai suite runs **277 passed,
+  8 skipped** with **no key**, and CI references **no secret** (a step fails the build if one ever
+  appears). The dataset is **22 pairs** with the hard edges.
 - **`/ops` works**: the aggregate matches the ledger **exactly** (the manager recomputed it by
   hand), the page shows the tokens and the failures **first** and the spend as **"unknown (no price
   table)"**, the drill-down opens a job, and the page scores **1.00 with zero Lighthouse
@@ -1535,6 +1541,50 @@ page can show *"held ✓ (no date in your CV)"*. A badge the user cannot act on 
 that says what is uncertain is information.
 
 **Q3 is complete.** T-030 … T-035, every task verified by the manager.
+
+### 2026-11-16 · manager s-20261116-1600 — T-043 verification (the golden dataset + CI) — **accepted**
+
+T-043 came back at `review` (worker `s-20261116-0917`). **Verdict: accepted** — and the dataset did
+its job: it **found two real product defects** in the deterministic surface, which the manager
+verified independently.
+
+`pytest -q tests/golden` (no key) → **15 passed** with the six metrics printed ·
+`match_recall 1.000 · match_precision 1.000 · citation_correctness 1.000 · label_agreement 1.000 ·
+checks_agreement 1.000 · score_stability 1.000` · **verdict: PASS** · the **ai suite with the keys
+blanked** (the CI's condition) → **277 passed, 8 skipped** (the live provider tests skip loudly) ·
+the api suite **80 passed** · the web **56 passed** with lint/typecheck/build exit 0 ·
+`scripts/eval_runner.py --in-image` → the same report, **exit 0**.
+
+- **The dataset is 22 pairs** with the hard edges: the happy path, a half-match, a held cert, a
+  **duplicate requirement**, an **unknown JD skill**, a **JD with no requirements**, a **CV with no
+  skills**, alias-only, version-normalised, junior-vs-senior, over-qualified, a missing required
+  cert, a preferred cert, a **stale cert**, a **cert not in the catalogue**, QA, a **profile-side
+  unmapped**. Every pair states its edge, and the gate **refuses** a pair without labels.
+- **The offline proof**: the gate patches `socket.connect`, `connect_ex`, `create_connection`,
+  `getaddrinfo` **and** `call_model` to raise, then runs green.
+- **The baseline is a floor**: a stricter baseline, a broken extraction and a shrunken dataset all
+  fail the gate by name — and the inverse is pinned too (a **lowered** baseline still passes, which
+  is exactly why the docs say a baseline is a decision, not a number to bump).
+- **CI is free**: `.env` comes from `.env.example`, a step **fails the build if any `secrets.`
+  reference appears**, another **asserts no key reached the ai container**, and the toolchain matches
+  the repo's pins (`pnpm@11.3.0`, node 24).
+- **GitHub Actions itself was not executed** (no runner here); the `python` job's steps were run
+  verbatim against a fresh clone. The worker says which half was which; the manager says the same.
+
+### The two defects the dataset found — the manager reproduced both
+
+The worker did **not** fix them (the gate measures the product; it does not change it) — it
+**recorded the current verdict** in the dataset and reported them. **T-043b** is written for them.
+
+1. **The coverage check vs a repeated requirement.** The scorer counts a repeated requirement twice
+   **on purpose**; the **gate's** check compares the **de-duplicated** sets against the row count —
+   so a JD that repeats a requirement fails the check. The manager reproduced it (`requirement_count
+   = 2`, the check says `coverage`). The consequence is a **false `low_confidence` badge** on a good
+   report.
+2. **`OWASP Top 10` does not resolve.** `"OWASP Top 10"` → **unmapped**, while `"OWASP"` and
+   `"OWASP Top Ten"` resolve to `owasp-top-10`. The fold runs on the **raw** text (T-031's rework),
+   so the *spaced* spelling folds ("owasp top 10" → "owasp top") while the *hyphenated* canonical
+   does not — **the two forms land on different keys**.
 
 ### 2026-11-16 · manager s-20261116-1300 — T-042 verification (the `/ops` page) — **accepted**
 

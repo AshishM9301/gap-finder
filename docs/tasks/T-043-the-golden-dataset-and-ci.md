@@ -1,10 +1,10 @@
 # T-043 · The golden dataset, the offline pytest gate and CI
 
-- status: review
+- status: done
 - quest: Q4
 - depends: T-035
 - owner: s-20261116-0917
-- updated: 2026-11-16
+- updated: 2026-11-16 16:00
 - files: apps/ai/tests/golden/**, apps/ai/tests/**, apps/ai/eval/**, .github/workflows/**, scripts/eval_runner.py, docs/EVAL.md
 
 ## Goal
@@ -303,3 +303,65 @@ gate** that runs **offline, with no API key**, and the **CI workflow** that runs
 ## Manager diagnosis
 
 ## Manager review
+
+### 2026-11-16 · manager s-20261116-1600 — T-043 verification (the golden dataset + CI) — **accepted**
+
+- verdict: **accepted** — and the dataset did its job: it **found two real product defects** in the
+  deterministic surface, which the manager verified independently.
+- checked: the whole gate in the CI's own conditions (**no key**), the dataset, the CI workflow, the
+  baseline's discipline, and **both** defects reproduced by hand.
+
+**Re-run by the manager (the real outputs):**
+
+| check | result |
+|---|---|
+| `pytest -q tests/golden` (no key) | **15 passed**, and the terminal summary prints the six metrics, the verdict and one line per pair |
+| the six metrics | `match_recall 1.000 · match_precision 1.000 · citation_correctness 1.000 · label_agreement 1.000 · checks_agreement 1.000 · score_stability 1.000` — **verdict: PASS** |
+| **the ai suite with the keys blanked** (the CI's condition) | **277 passed, 8 skipped** — the 8 skips are the live provider tests, which skip loudly without a key ✓ |
+| the api suite | **80 passed** |
+| the web | **56 passed** · lint / typecheck / build exit 0 |
+| `scripts/eval_runner.py --in-image` | the same report, **exit 0**; `--json` → the six metrics and `regressions: []` |
+| **the dataset** | **22 pairs**, each with its `cv`, `jd`, the chains' recorded `profile`/`requirements` and its `labels`; each pair states the **edge** it exercises, and the edges are the hard ones: the happy path, a half-match, a held cert, a **duplicate requirement**, an **unknown JD skill**, a **JD with no requirements**, a **CV with no skills**, alias-only, version-normalised, junior-vs-senior, over-qualified, a missing required cert, a preferred cert, a **stale cert**, a **cert not in the catalogue**, QA, and a **profile-side unmapped** |
+| the labels | every pair carries them, and the gate **refuses** a pair without them ✓ |
+| **the offline proof** | the gate patches `socket.connect`, `connect_ex`, `create_connection`, `getaddrinfo` **and** `call_model` to raise, then runs green ✓ |
+| **the baseline is a floor** | a stricter baseline (recall 1.001) **fails** the gate with a named regression; a **broken extraction** fails it; a **shrunken dataset** fails it; and the inverse is pinned too — a **lowered** baseline still passes, which is exactly why the docs say a baseline is a decision, not a number to bump ✓ |
+| **the CI workflow** | two jobs; the `python` job's steps are the repo's own commands (`ruff check`, `ruff format --check`, `pytest -q` for both services, both `alembic upgrade head`, the golden gate as its **own named step**); the `web` job runs lint, typecheck, test and build |
+| **CI is free** | `.env` is copied from `.env.example` (empty keys); a step **fails the build if any `secrets.` reference appears**; another **asserts no key reached the ai container** ✓ |
+| **the CI toolchain matches the repo's pins** | `pnpm@11.3.0` (the `packageManager` field) and node 24 — and the lockfile is committed ✓ |
+| `docs/EVAL.md` | the nine sections the brief asked for, including **"the baseline is a decision, not a number to bump"**, the **known defects**, and the **limits**, stated plainly ✓ |
+
+### The two defects the dataset found — the manager reproduced both
+
+The worker did **not** fix them (`apps/ai/app/**` is out of scope for a gate) — it **recorded the
+current verdict** in the dataset and reported them. That is the right call, and the manager has
+opened **T-043b** for them.
+
+1. **The coverage check vs a repeated requirement.** The scorer counts a repeated requirement twice
+   **on purpose** (T-032: the denominator counts the JD's own repetition), but the **gate's**
+   `coverage` check compares the **de-duplicated** canonical sets against the row count
+   `requirement_count` — so a JD that repeats a requirement in the same bucket fails the check. The
+   manager reproduced it: `requirement_count = 2` and the check says **`coverage`**. The consequence is
+   a **false `low_confidence` badge** on a perfectly good report — the badge's whole value is being
+   meaningful (the same argument the manager made about `freshness` in T-035).
+2. **`OWASP Top 10` does not resolve.** The manager reproduced it:
+   `"OWASP Top 10"` → **UNMAPPED**, while `"OWASP"` and `"OWASP Top Ten"` both resolve to
+   `owasp-top-10`. The cause is subtle and worth writing down: the version fold runs on the **raw**
+   text (T-031's rework), so the *spaced* spelling folds ("owasp top 10" → "owasp top") while the
+   *hyphenated* canonical does not ("owasp-top-10" has no space before the 10, so it stays
+   "owasp top 10") — the two forms end up on **different keys**.
+
+### One note on the fixtures' provenance
+
+The profile/requirements fixtures were **authored by hand to the chain contract** — there was no
+provider key in the session, so nothing was recorded from a live model. Their honesty is enforced
+mechanically (every quote must resolve, every claim must be in its quote, every number must be
+stated), but they are **not** evidence about how today's prompt behaves, and `docs/EVAL.md` §9 says
+so. The manager accepts this — it is stated plainly rather than dressed up.
+
+**GitHub Actions itself was not executed** (no runner here). The `python` job's steps were run
+verbatim against a fresh clone, and the `web` job's commands in the working tree. The worker says
+which half was which; the manager says the same.
+
+**Accepted.** The product now has a **regression suite that is free, offline and honest** — and it
+has already paid for itself twice.
+
