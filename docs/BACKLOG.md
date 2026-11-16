@@ -59,6 +59,15 @@ Raw ideas. **The manager** owns this file. A one-liner here is not a task — a 
 - [ ] Object storage when the server's disk becomes the bottleneck (AD-006c)
 - [ ] Rate limits per session and per IP
 - [ ] A nightly "the report is stale, re-run it" check for long-lived sessions
+- [ ] **The generated api types are stale** — `apps/web/src/lib/api/types.ts` comes from
+      `pnpm api:types` (the live OpenAPI spec) but was last generated before the jobs endpoints
+      existed: it knows neither `/api/v1/jobs` nor the report endpoints, so the web hand-writes
+      those types in `client.ts`. Regenerate it (and make CI check it) before the two drift
+      (found during T-046, 2026-11-16).
+- [ ] **A failed list request shows the empty state** — `PreviousAnalyses` renders "No analyses
+      yet." when `GET /api/v1/jobs` fails (a dead session), not only when the session really has no
+      analyses. The report view beside it does say "This analysis could not be loaded.", so the two
+      halves disagree. Pre-existing, not T-046's doing (found during T-046, 2026-11-16).
 - [ ] **eslint 10** — we are pinned to `9.39.5` because `eslint-config-next 16.4.5` pulls plugins
       that cap their peer at `^9`. npm marks the 9.x line end-of-life. Revisit when
       `eslint-config-next` supports 10 (found during T-001, 2026-11-06).

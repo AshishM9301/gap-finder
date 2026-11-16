@@ -401,24 +401,23 @@ gap-finder/
   **Q3 is complete** (2026-11-15): T-030 … T-035, every task verified by the manager — the
   catalogue (350 skills, 203 courses, no dead links), the matcher, the score, the report row and
   the learning plan, and the gate (six checks, **one** repair pass, the doubt made visible).
-  **Next task: T-046** ("New JD"), the last Q4 feature. **T-045b is done** — all **four** of its sharp
-  edges are fixed and verified: the **dev** overlay's postgres probe is **TCP**; the **web image takes
-  `NEXT_PUBLIC_API_URL` as a build arg** — the built bundle carries the remote origin *ahead of* the
-  fallback; the **pre-flight refuses an env file with a key but no model**; and **`scripts/dev.ps1`
-  migrates and seeds** — a fresh machine now gets **migrate → seed → start** (15 tables, 350
-  catalogue rows, a session that answers 201), proved from **wiped volumes** and proved **idempotent**
-  by a byte-identical catalogue fingerprint. The **dev stack is one command**: `copy .env.example
-  .env`, fill the two keys, `./scripts/dev.ps1`. **T-044** (the live search) stays optional and needs a
-  search key.
+  **Q4 is closed** (2026-11-16) — every task verified by the manager: the report page, the
+  download, the `/ops` page, the golden dataset + CI, the production overlay + runbook (and its
+  three sharp edges), and **T-046** ("New JD": the same resume against another job description —
+  one upload, two analyses, the list with each score and band). **T-044** (the live search) stays
+  **optional** and is parked in the backlog until there is a search key.
+  **The dev stack is one command**: `copy .env.example .env`, fill the two keys, `./scripts/dev.ps1`
+  (build → migrate both trees → seed the catalogue → start → wait).
 - **Q3 · Matching & score is complete** (`docs/quests/Q3-matching-and-score.md`): **T-030** (the
   skill catalogue) → **T-030b** (the course and certification coverage) → **T-030c** (the missing
   common skills) → **T-031** (canonicalisation + the matcher) → **T-032** (the score) → **T-033**
   (the gaps + the certs + the wiring) → **T-034** (the learning plan) → **T-035** (the self-check
   gate) — all **done**.
-- **Q4 · Report & polish is open** (`docs/quests/Q4-report-and-polish.md`) and its briefs are
-  written: **T-040** (the report page) → **T-041** (the download + "End session") → **T-042** (the
-  `/ops` page) → **T-043** (the golden dataset + CI) → **T-044** (the live search — *optional*) →
-  **T-045** (the prod overlay + the runbook) → **T-046** ("New JD").
+- **Q4 · Report & polish is closed** (`docs/quests/Q4-report-and-polish.md`) — every task verified
+  by the manager: **T-040** (the report page) → **T-041** (the download + "End session") → **T-042**
+  (the `/ops` page) → **T-043** + **T-043b** (the golden dataset + CI) → **T-044** (the live search —
+  *optional, parked*) → **T-045** + **T-045b** (the prod overlay + the runbook + its sharp edges) →
+  **T-046** ("New JD").
 - **The stack is decided:** Next.js (T3-style) + FastAPI + SQLAlchemy 2 async + Alembic +
   PostgreSQL 17 with **pgvector** + Redis 7 + LangChain v1 (`create_agent`, middleware) + Docker
   Compose. Local disk for files. No S3, no MinIO, no third-party observability.

@@ -76,23 +76,31 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 | T-044 | Live course / cert search (needs a search key) | [ ] | - | T-034 | [T-044](T-044-live-course-search.md) |
 | T-045 | Prod compose overlay + migration release step + backup runbook | [x] | s-20261116-1001 | T-002 | [T-045](T-045-production-compose-and-runbook.md) |
 | T-045b | Three sharp edges the deployment still has | [x] | - | T-045 | [T-045b](T-045b-three-sharp-edges-the-deployment-still-has.md) |
-| T-046 | "New JD": analyse the same resume against another job description | [>] | s-20261116-1240 | T-040 | [T-046](T-046-new-jd.md) |
+| T-046 | "New JD": analyse the same resume against another job description | [x] | - | T-040 | [T-046](T-046-new-jd.md) |
 
 ---
 
 ## Notes
 
-- **Q0, Q1 and Q2 are done**, and so is **Q3** (T-030 … T-035, every task verified by the
-  manager). **Q4's briefs are written** (T-040 … T-046) and the quest is open.
-- **The next task is T-046** ("New JD"), the last Q4 feature. **T-045b is done** — all **four** of its
-  sharp edges are fixed and verified: the **dev** overlay's postgres probe is **TCP** (like the prod
-  one); the **web image takes `NEXT_PUBLIC_API_URL` as a build arg** (the manager proved the built
-  bundle carries `"https://gap.example.com"` *ahead of* the fallback, and that a no-arg build is
-  unchanged); the **pre-flight refuses an env file with a key but no model** (the exact failure the
-  manager hit by accident); and **`scripts/dev.ps1` migrates and seeds** (the manager's own finding —
-  a fresh machine now gets **migrate → seed → start**, 15 tables, 350 catalogue rows and a session
-  that answers 201, proved from wiped volumes and proved **idempotent** by a byte-identical
-  catalogue fingerprint). **T-044** (the live search) stays optional and still needs a search key.
+- **Q0, Q1, Q2 and Q3 are done**, and so is **Q4** (T-040 … T-046, every task verified by the
+  manager). **The quest is closed** — 2026-11-16, with T-046 ("New JD") accepted. **T-044** (the live
+  search) stays **optional** and is parked in the backlog until there is a search key.
+- **"New JD" works** (T-046): the report page's **top** action bar carries the button; it opens
+  **the wizard's own JD field** (the same component, the same 20 000 cap); submitting it analyses
+  **the same resume** — the manager proved it in the browser from the **network log**: both job
+  POSTs carry the **same `document_id`** and the session saw **exactly one** upload
+  (`document_count` stayed 1). The **analyses list** sits under the report with each run's score
+  and band, newest first, the current one marked, a running one showing its progress and a failed
+  one showing the **fixed sentence** (the manager got a failed run live). Clicking a row re-opens
+  that report. The report view **keeps the session alive** (a keep-alive heartbeat with no user
+  activity at all). Ending the session takes the rows **and** the files with it.
+- **T-045b is done** — all **four** of its sharp edges are fixed and verified: the **dev** overlay's
+  postgres probe is **TCP** (like the prod one); the **web image takes `NEXT_PUBLIC_API_URL` as a
+  build arg** (the manager proved the built bundle carries the remote origin *ahead of* the
+  fallback); the **pre-flight refuses an env file with a key but no model**; and
+  **`scripts/dev.ps1` migrates and seeds** (the manager's own finding — a fresh machine now gets
+  **migrate → seed → start**, 15 tables, 350 catalogue rows and a session that answers 201, proved
+  from wiped volumes and proved **idempotent** by a byte-identical catalogue fingerprint).
 - **A fresh dev machine is one command**: `copy .env.example .env`, fill the two keys,
   `./scripts/dev.ps1`.
 - **The deployment works**: the manager ran the whole release **twice** from **fresh volumes** on a
@@ -1560,6 +1568,43 @@ page can show *"held ✓ (no date in your CV)"*. A badge the user cannot act on 
 that says what is uncertain is information.
 
 **Q3 is complete.** T-030 … T-035, every task verified by the manager.
+
+### 2026-11-16 · manager s-20261116-2358 — T-046 verification ("New JD") — **accepted** — **Q4 closed**
+
+T-046 came back at `review` (worker `s-20261116-1240`). **Verdict: accepted** — and the manager
+drove the whole journey **through the real UI** in a browser, then read the request bodies out of
+the network log.
+
+**The brief's own promise, proved:** *"the user has a resume and one JD … then they think of another
+job — and they do **not** want to upload the resume again."*
+
+| what | how it was proved |
+|---|---|
+| **one upload, two analyses** | the network log shows **both** `POST /api/v1/jobs` bodies carrying the **same** `document_id` (`a4d921ba-…`) with different `jd_text`, and **exactly one** `POST /api/v1/documents` in the whole session; `document_count` stayed **1** |
+| **the button is at the top** | the screenshot of the report page: **New JD** in the top action bar, left of the download links |
+| **the wizard's own field** | the panel renders the same `JdField` component — the same **20 000** cap, the same "Paste text / Upload file" modes, the same `id="jd-text"` |
+| **the report view replaces itself** | job 2's report: **43.8 / 100 · Weak fit** (1 matched, 4 gaps, 5 extra) after job 1's **85.0 / 100 · Strong fit** |
+| **the list** | both rows, newest first, each with its score, band and time; the current row carries `aria-current="true"`; clicking the older row re-opens **that** report (the route and the score both change) |
+| **a running job** | the row showed *Analysis 9c8a2691 · in progress* with **35%** while the page streamed it |
+| **a failed job** | the worker's session produced none, so the manager made one: the list carried the **fixed sentence** — *"The model cited evidence that is not in the document."* — never a stack trace |
+| **the heartbeat** | the api's log: `POST /api/v1/session/heartbeat → 200` with **no user activity at all** — a pure keep-alive tick, so a reader is not swept out (AD-014) |
+| **ending the session** | `DELETE /api/v1/session` → `{"deleted":true,"documents_deleted":1}`; `GET /api/v1/jobs` → **404**; the database: **sessions 0, documents 0, jobs 0**; the session's uploads **folder gone** |
+
+The worker's own E2E script was re-run **unchanged** and reproduced its numbers exactly
+(job 1 **85.0 / strong**, job 2 **43.8 / weak**, the list newest first, job 1 re-openable → 200).
+
+**Suites:** web **lint 0 / typecheck 0 / test 0 (74) / build 0** · api **82 passed** · ai **288
+passed, 2 skipped** · ruff clean in both.
+
+**The manager fixed the contract doc** (the worker flagged it): `docs/API.md` did not show
+`GET /api/v1/jobs` **at all** (a gap from T-029/T-040), nor the new `document_id` on
+`GET /api/v1/jobs/{id}`, nor the new `error` on either list — §1 and §2 now do. Two loose ends went
+to the backlog: the **generated api types are stale**, and the list shows its **empty state when
+the request fails**, not only when the session is really empty. The **quest's acceptance line** was
+also wrong (it still said the prod `up -d` migrates the database, which T-045 decided against) —
+corrected to the release step.
+
+**T-046 is done and Q4 is closed.** **T-044** (the live search) stays optional and parked.
 
 ### 2026-11-16 · manager s-20261116-2330 — T-045b verification (the four sharp edges) — **accepted**
 

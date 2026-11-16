@@ -112,7 +112,8 @@ heartbeat extends the idle deadline only — a session that is in use still reac
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
 | POST | `/api/v1/jobs` | cookie | `{document_id, jd_text?, jd_document_id?}` → `202` `{id, status: "queued"}` |
-| GET | `/api/v1/jobs/{id}` | cookie | `{id, status, step, progress_pct, error?, created_at, finished_at}` |
+| GET | `/api/v1/jobs` | cookie | the session's analyses, **newest first**: `list[JobSummary]` = `{id, status, step, progress_pct, score?, band?, error?, created_at}` — the list the report page shows (T-040, T-046) |
+| GET | `/api/v1/jobs/{id}` | cookie | `{id, status, step, progress_pct, error?, document_id?, created_at, finished_at}` — `document_id` is the resume the analysis used, so "New JD" can re-analyse it (T-046) |
 | GET | `/api/v1/jobs/{id}/result` | cookie | the full report (the `analyses.payload` shape) or `409` while it is still running |
 | GET | `/api/v1/jobs/{id}/events` | cookie | **SSE** stream of `job_events` (see §3) |
 | GET | `/api/v1/jobs/{id}/download` | cookie | the report as a file: `?format=md` or `?format=json` |
@@ -171,7 +172,11 @@ service is never exposed to the browser. They return counts/totals only, never d
 { "running": true }                          // queued or running; done/failed/cancelled -> false
 
 // GET /internal/sessions/{id}/jobs
-[ { "id": "…", "status": "done", "step": "done", "progress_pct": 100, "created_at": "…" } ]
+// the session's analyses, newest first (the api's list source)
+[ { "id": "…", "document_id": "…", "status": "done", "step": "done", "progress_pct": 100,
+    "score": 85.0, "band": "strong", "error": null, "created_at": "…" } ]
+// `document_id` is the resume the analysis used and `error` is the fixed, user-safe sentence of a
+// failed run - the api passes both on to the browser's list (T-046).
 ```
 
 ---

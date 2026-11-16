@@ -1,6 +1,7 @@
 # Q4 · Report & polish
 
-- **status:** open
+- **status:** closed (2026-11-16 — every task verified by the manager; **T-044** stays optional and
+  parked in the backlog until a search key exists)
 - **goal:** the report page, the download, the `/ops` page, the golden-eval CI gate, and a
   production compose overlay.
 
@@ -34,8 +35,11 @@ Each task has a file with runnable `## Done when` checks: [`T-040`](../tasks/T-0
 - `/ops` answers "what did we spend today, per model" without a third-party tool.
 - The golden dataset (≥ 20 labelled resume/JD pairs) runs in CI **with no API key** and fails the
   build when match recall or citation correctness drops below the recorded baseline.
-- A fresh server: clone → set the env → `docker compose -f docker-compose.prod.yml up -d` → the app
-  works and the database is migrated.
+- A fresh server: clone → set the env → **`./scripts/release.ps1`** → the app works and the
+  database is migrated and seeded. (The acceptance line used to say
+  `docker compose -f docker-compose.prod.yml up -d`; that was written before T-045, which decided
+  that **no container migrates on boot** — the release step is *migrate → seed → start*, see
+  [`RUNBOOK.md`](../RUNBOOK.md).)
 
 ## Notes
 

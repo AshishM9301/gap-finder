@@ -32,14 +32,18 @@ which certifications apply, and how strong the fit is.
 
 ## Local start
 
-The application code does not exist yet — it is being built as tasks in `docs/tasks/`. See
-[`docs/SETUP.md`](docs/SETUP.md) for the environment, and [`docs/tasks/README.md`](docs/tasks/README.md)
-for the board.
+One command brings the whole stack up — **migrate → seed → start**, exactly like the production
+release. See [`docs/SETUP.md`](docs/SETUP.md) for the environment and
+[`docs/tasks/README.md`](docs/tasks/README.md) for the board.
 
 ```powershell
 copy .env.example .env      # fill in the MiniMax + DeepSeek keys
-docker compose up -d        # postgres + redis today; api/ai/web arrive with T-002..T-005
+./scripts/dev.ps1            # build, migrate both schemas, seed the catalogue, start, wait
 ```
+
+Then: the web app on <http://localhost:3000>, the api on <http://localhost:8000/api/v1/health>, the
+ai service on <http://localhost:8001/health>. The production overlay and its runbook are in
+[`docs/RUNBOOK.md`](docs/RUNBOOK.md).
 
 ## Rules that are not negotiable
 

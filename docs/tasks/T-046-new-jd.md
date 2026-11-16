@@ -1,10 +1,10 @@
 # T-046 · "New JD": analyse the same resume against another job description
 
-- status: review
+- status: done
 - quest: Q4
 - depends: T-040
-- owner: s-20261116-1240
-- updated: 2026-11-16
+- owner: -
+- updated: 2026-11-16 23:58
 - files: apps/web/src/app/analysis/**, apps/web/src/components/**, apps/web/src/lib/api/**, apps/web/src/lib/**, apps/web/src/**/*.test.ts, apps/api/app/api/v1/jobs.py, apps/api/app/schemas/job.py, apps/ai/app/api/v1/sessions_internal.py
 
 ## Goal
@@ -237,3 +237,72 @@ resume against it**. The earlier analyses **stay in the session** and can be re-
 ## Manager diagnosis
 
 ## Manager review
+
+### 2026-11-16 · manager s-20261116-2358 — T-046 verification ("New JD") — **accepted**
+
+- verdict: **accepted** — the flow works, end to end, **in the browser**, with one upload and two
+  analyses of the same resume.
+- checked: the worker's own E2E script re-run independently, the whole journey driven **through
+  the real UI** in a browser (upload → JD → Analyse → report → **New JD** → JD 2 → second report →
+  the list → re-open), the request bodies read out of the network log, the purge proved against the
+  database and the disk, and every suite re-run.
+
+**The API flow, re-run by the manager (the worker's own script, unchanged):**
+
+```
+session: 2e717936… delete_after=2026-11-16T08:37:48Z
+upload:   7fcd210a… sha256=dedeb22e4097…
+session document_count after the upload: 1
+job 1:    9b9ef2a9… status=done step=done document_id=7fcd210a…
+job 1:    score=85.0 band=strong gaps=1 matched=4
+job 2:    5f077a43… status=done document_id=7fcd210a…      <- the SAME resume
+job 2:    score=43.8 band=weak gaps=4 matched=1
+list:     2 analyses
+          5f077a43… status=done score=43.8 band=weak  created=2026-11-16T08:08:38Z
+          9b9ef2a9… status=done score=85.0 band=strong created=2026-11-16T08:07:49Z
+list newest is job 2: True
+re-open:  job 1 result -> 200 (score present: True)
+session document_count at the end: 1
+```
+
+**The same flow, driven through the real UI in the browser** (the manager's own session, the
+synthetic CV):
+
+| step | what the browser showed |
+|---|---|
+| upload | the zone accepted the file, **Next** went live, the list showed the empty state **"No analyses yet."** |
+| analyse | the app pushed to `/analysis/{id}` (a client-side route change) and streamed the progress: **35%**, "Extracting the candidate profile." |
+| the report | **85.0 / 100 · Strong fit**, the four tabs (Gaps / Learning plan / Certifications / Resume tips & Fit), the download links |
+| **New JD** | the button sits in the **top action bar** (screenshot), `aria-expanded` flips, and it opens a panel with **the wizard's own field**: the same `JdField` component, the same **20 000** cap, the same "Paste text / Upload file" modes |
+| the second analysis | the network log shows **both** job POSTs carrying the **same** `document_id` (`a4d921ba-…`) and the new `jd_text` — and **exactly one** `POST /api/v1/documents` in the whole session: **the resume is never uploaded twice**. `document_count` stayed **1** |
+| the second report | the view **replaced** itself: **43.8 / 100 · Weak fit**, 1 matched, 4 gaps, 5 extra — the progress ran again |
+| the list | both rows, **newest first**, each with its score and band and its time: *43.8 / 100 · Weak fit* (1:49:31 PM) over *85.0 / 100 · Strong fit* (1:47:20 PM); the current row carries `aria-current="true"` |
+| re-opening | clicking the older row switched the route to `/analysis/9c8a2691-…` and the report to **85.0 / 100 · Strong fit** (4 matched, 1 gap) — the marker moved with it |
+| the heartbeat | the api's log shows `POST /api/v1/session/heartbeat → 200` **with no user activity at all** (a pure keep-alive tick on the report view) — the reader is not swept out (AD-014) |
+| ending the session | `DELETE /api/v1/session` → `{"deleted":true,"documents_deleted":1}`; `GET /api/v1/jobs` → **404**; the database: **sessions 0, documents 0, jobs 0**; the session's uploads **folder gone** — the list dies with the session (T-012) |
+
+**One item the worker could not prove live, the manager proved live:** a **failed** analysis in the
+list. The manager's own first CV (a longer, realistic one) made the model cite evidence that is not
+in the document, so the job failed — and the list carried the **fixed, user-safe sentence**
+(*"The model cited evidence that is not in the document."*), never a stack trace, next to the
+successful row. The worker's session produced no failed job, so the sentence was only asserted at
+the three layers; it is now **observed**.
+
+**Suites, re-run by the manager:** web **lint 0 / typecheck 0 / test 0 (74 tests, 74 pass, 0 fail)
+/ build 0** (five routes) · api **82 passed** · ai **288 passed, 2 skipped** (the two skips are the
+documented "the docs are not in the image" ones) · `ruff check` + `ruff format --check` clean in
+both services.
+
+**The contract doc was one step behind — the manager fixed it.** The worker flagged it correctly:
+`docs/API.md` did not show `GET /api/v1/jobs` at all (a gap from T-029/T-040, not from T-046), nor
+the new `document_id` on `GET /api/v1/jobs/{id}`, nor the new `error` on either list. The manager
+updated §1 and §2. Two loose ends went to `docs/BACKLOG.md`: the **generated api types are stale**
+(`types.ts` predates the jobs endpoints; the web hand-writes those types) and the list shows its
+**empty state when the request fails**, not only when the session is really empty (pre-existing).
+
+**The quest's acceptance line was wrong and the manager corrected it:** it still said
+`docker compose -f docker-compose.prod.yml up -d` migrates the database, which T-045 decided
+against (no boot migration — the release step is *migrate → seed → start*).
+
+**Accepted.** T-046 is done, and with it **Q4 is closed** (T-044 stays optional and parked until
+there is a search key).
