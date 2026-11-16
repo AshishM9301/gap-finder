@@ -1,0 +1,80 @@
+{
+  "id": "pair-12-required-cert-missing",
+  "edge": "A required certification the CV does not hold closes the certificate gate.",
+  "cv": {
+    "artifact": "cv.txt",
+    "text": "Fictional candidate CV - security analyst.\n\nSecurity analyst for three years.\nReviewed application code, ran OWASP checks and triaged findings in Jira."
+  },
+  "jd": {
+    "artifact": "jd.txt",
+    "text": "Application Security Engineer.\n\nRequired: Application Security and OWASP.\nCompTIA Security+ is required for this role."
+  },
+  "profile": {
+    "skills": [
+      {
+        "name": "OWASP",
+        "quote": "OWASP"
+      },
+      {
+        "name": "Jira",
+        "quote": "Jira"
+      }
+    ],
+    "roles": [
+      {
+        "title": "Security analyst",
+        "quote": "Security analyst for three years"
+      }
+    ],
+    "years": {
+      "value": 3,
+      "quote": "three years"
+    },
+    "education": [],
+    "certifications": []
+  },
+  "requirements": {
+    "skills": [
+      {
+        "name": "Application Security",
+        "required": true,
+        "min_years": null,
+        "quote": "Application Security"
+      },
+      {
+        "name": "OWASP",
+        "required": true,
+        "min_years": null,
+        "quote": "OWASP"
+      }
+    ],
+    "min_years": null,
+    "certifications": [
+      {
+        "name": "CompTIA Security+",
+        "required": true,
+        "quote": "CompTIA Security+"
+      }
+    ]
+  },
+  "labels": {
+    "skills_held": [
+      "owasp-top-10",
+      "jira"
+    ],
+    "requirements": [
+      "application-security",
+      "owasp-top-10"
+    ],
+    "gaps": [
+      "application-security"
+    ],
+    "requirement_unmapped": [],
+    "profile_unmapped": [],
+    "certs_named": [
+      "CompTIA Security+"
+    ],
+    "certs_held": [],
+    "expected_failed_checks": []
+  }
+}

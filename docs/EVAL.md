@@ -1,0 +1,244 @@
+# The golden gate
+
+A change to a prompt, a model slug or the matcher must **not** make the product worse — and the
+build has to say so. This document describes the measurement that does: a hand-labelled dataset, a
+pytest gate over the deterministic surface, a committed baseline, and the CI job that fails when a
+number drops.
+
+Everything here is **free and offline**. The gate reads committed fixtures and the committed
+catalogue; it opens no socket, calls no model and needs no API key. A check that needs a provider
+is a nightly job, not a build gate.
+
+---
+
+## 1. What the gate measures, and what it replays
+
+The product has two halves:
+
+| Half | Deterministic? | In the gate? |
+|---|---|---|
+| The chains (profile + requirements extraction) | **no** — a model turn varies | replayed as **fixtures** |
+| Canonicaliser, matcher, scorer, certification report, learning plan, report builder, the six checks | **yes** — pure code | **measured** |
+
+The chains are therefore not called. Each pair stores the chains' **recorded output** — a candidate
+profile and a requirements set in the chains' own shape — and the gate replays it. The fixtures were
+written by hand to the chain contract, and the chains' own resolver validates them on load:
+`resolve_evidence` must find every quote in its document, `require_in_quote` must find the claim in
+the quote, and `require_number` must find a numeric claim's number. A fixture that could not have
+come out of the chain is therefore refused before it is measured.
+
+The four bucket invariants the matcher guarantees are the labels' vocabulary: `matched`, `missing`,
+`unmapped` (a question, not a gap) and `excess`.
+
+---
+
+## 2. The dataset
+
+`apps/ai/tests/golden/dataset/*.json` — one file per pair, sorted by id. **22 pairs** today.
+
+```json
+{
+  "id": "pair-08-alias-only",
+  "edge": "why this pair exists — the edge it covers",
+  "cv": { "artifact": "cv.txt", "text": "..." },
+  "jd": { "artifact": "jd.txt", "text": "..." },
+  "profile": {
+    "skills": [ { "name": "node", "quote": "node" } ],
+    "roles":  [ { "title": "Full stack developer", "quote": "..." } ],
+    "years":  { "value": 3, "quote": "three years" },
+    "education": [],
+    "certifications": [ { "name": "...", "quote": "..." } ]
+  },
+  "requirements": {
+    "skills": [ { "name": "Node.js", "required": true, "min_years": null, "quote": "Node.js" } ],
+    "min_years": null,
+    "certifications": [ { "name": "...", "required": true, "quote": "..." } ]
+  },
+  "labels": {
+    "skills_held": ["nodejs", "postgresql", "react", "javascript"],
+    "requirements": ["nodejs", "postgresql", "react", "javascript", "typescript"],
+    "gaps": ["typescript"],
+    "requirement_unmapped": [],
+    "profile_unmapped": [],
+    "certs_named": [],
+    "certs_held": [],
+    "expected_failed_checks": []
+  }
+}
+```
+
+**The labels are the truth; the fixtures are the extraction.** The labels are written by hand from
+the two documents, independently of what the fixture contains:
+
+- `skills_held` — the **canonical** skills the CV really evidences;
+- `requirements` — the canonical skills the JD really names (resolvable ones only);
+- `gaps` — `requirements - skills_held`, written out and asserted consistent on load;
+- `requirement_unmapped` / `profile_unmapped` — the exact free text the catalogue cannot resolve;
+- `certs_named` / `certs_held` — the certifications the JD names and the CV holds;
+- `expected_failed_checks` — the six checks' verdict for this pair (see §6).
+
+A fixture that misses a skill the labels say the CV has costs **recall**. A fixture that invents one
+costs **precision**. A JD quote that does not contain its requirement costs **citation correctness**.
+That is the whole design: the fixture can be wrong, and the gate finds it.
+
+**No real personal data.** The CVs are fictional, carry no names, e-mail addresses or phone numbers,
+and every capitalised two-word phrase in the dataset is on an allow-list in the test (a new one must
+be checked by a human). A test scans every file for an address, a phone-like digit run and any
+unlisted name-like phrase.
+
+**The edges are the point.** The dataset covers a Node backend happy path, a data-engineering
+half-match, a held and a stale certification, a duplicate requirement, a requirement the catalogue
+does not know, a JD with no requirements, a CV with no extractable skill, alias-only and
+version-normalised matches, junior-against-senior and over-qualified, a missing required cert, a
+preferred cert, a weak ML fit, a frontend CV against a full-stack JD, soft-skill excess, punctuation
+and case, a cert the catalogue does not carry, a QA profile, and a profile skill the catalogue cannot
+resolve.
+
+**The reference year** is fixed in the baseline (`reference_year: 2026`). The freshness check reads
+a year, so pinning it keeps the gate deterministic across calendar years. Moving it forward is a
+deliberate baseline decision (§5).
+
+---
+
+## 3. The metrics
+
+One line per metric, printed by `pytest -q tests/golden` in the terminal summary (so `-q` cannot
+swallow it). Micro-averaged over the pairs.
+
+| Metric | Definition |
+|---|---|
+| `match_recall` | of the matches the labels expect (`skills_held ∩ requirements`), how many the matcher found |
+| `match_precision` | of the matches the matcher reported, how many the labels expect |
+| `citation_correctness` | of the gaps the report shows, how many carry a JD span that contains the requirement **and** comes from the JD text — the `evidence` check's rule, applied to the labels |
+| `label_agreement` | pairs whose four buckets **and** certification labels match the run exactly |
+| `checks_agreement` | pairs whose six-check verdict equals `expected_failed_checks` |
+| `score_stability` | pairs whose second run is identical to the first (score, band, factors, buckets, certs, plan, checks) |
+
+`label_agreement` and `match_*` are not redundant: recall/precision are aggregate counts over
+matches, while `label_agreement` is an all-or-nothing per-pair comparison of every bucket — it
+catches a wrong `excess`, a smuggled `unmapped`, or a certification flag that flipped.
+
+`score_stability` is 1.0 by construction if the code is deterministic. It is measured anyway: a
+"deterministic" score that changes between two runs is the bug this line exists to catch.
+
+---
+
+## 4. Running it
+
+```bash
+# the whole gate, in the ai container (the canonical place)
+docker compose exec ai pytest -q tests/golden
+
+# without pytest, from the repo root, with the project's virtualenv
+python scripts/eval_runner.py            # human report, exit 1 on a regression
+python scripts/eval_runner.py --json     # the same numbers for a script
+```
+
+The gate also runs as part of `docker compose exec ai pytest -q` — it is a normal test module in
+`apps/ai/tests/golden/`.
+
+Tests in `test_golden_gate.py` prove, independently of the numbers:
+
+- the dataset has at least 20 labelled pairs, every label a real catalogue skill, every pair
+  consistent;
+- every fixture quote resolves to a real span of its own document;
+- the dataset holds no personal data;
+- the gate is deterministic (two runs, identical metrics and fingerprints);
+- the gate opens **no socket** and calls **no model** (both are patched to raise during the run);
+- the gate covers the deterministic surface — matcher (alias, normalised, unmapped, no
+  requirements), scorer (including the certificate gate), planner, report builder and all six checks;
+- a deliberately broken extraction and a deliberately broken canonicaliser both fail the gate;
+- a stricter baseline and a shrunken dataset both fail it.
+
+---
+
+## 5. The baseline — a decision, not a number to bump
+
+`apps/ai/tests/golden/baseline.json` records the metrics the committed dataset achieved, the per-pair
+scores (informational: the gate compares metrics, the scores are there to make a diff readable), the
+pair count and the reference year.
+
+The gate fails when **any** metric is below its recorded value, or when the dataset has fewer pairs
+than the baseline recorded. Both are deliberate: a deleted pair is a silently weakened suite.
+
+### When the gate goes red
+
+1. **Find out what changed.** A matcher, scorer or catalogue change that costs a match is a product
+   regression — fix the product (in its own task), not the baseline.
+2. **If the change is intended** (a rule genuinely changed and the old number is no longer the
+   truth), update the baseline in the **same pull request** and say why in the PR: which metric
+   moved, by how much, which pairs, and why the new behaviour is correct. Then re-take the numbers
+   with `python scripts/eval_runner.py --json`.
+3. **Never lower a baseline to make a build green.** That is the failure mode this whole document
+   exists to prevent. A lower number is a claim about the product; make it a written one.
+
+If a label's `expected_failed_checks` describes a known defect and the defect is fixed, update that
+label in the same PR. `checks_agreement` will fail until you do — deliberately, because the product
+changed.
+
+---
+
+## 6. Known product defects the dataset records
+
+The gate measures the product; it does not fix it. Two findings are recorded as labels:
+
+1. **`coverage` vs a duplicate requirement** (`pair-04-duplicate-requirement`, labelled
+   `expected_failed_checks: ["coverage"]`). The scorer counts a repeated requirement twice on
+   purpose; the `coverage` check compares de-duplicated sets against the row count
+   `requirement_count`, so a requirement the JD repeats **in the same bucket** makes it fail. The
+   label records the current behaviour; the fix belongs to a follow-up task, after which the label
+   changes.
+2. **`OWASP Top 10` does not resolve.** The canonicaliser folds a trailing number as a version, so
+   `OWASP Top 10` becomes `owasp top` and misses the catalogue. The dataset uses the catalogue's
+   `OWASP` alias; a catalogue alias (`owasp top 10`) or a narrower fold would fix it. Filed for the
+   manager — no pair is labelled as "this is fine".
+
+---
+
+## 7. Adding a pair
+
+1. Copy an existing file in `apps/ai/tests/golden/dataset/` and rename it `pair-NN-<slug>.json`
+   (`NN` = the next number, `slug` = the edge).
+2. Write **fictional** CV and JD texts. No name, no e-mail address, no phone number. Keep the quotes
+   in the fixture verbatim substrings of the text — the loader refuses a quote that is not in its
+   document.
+3. Write the profile and requirements **as the chain would**: the document's own words in `name`,
+   a real quote in `quote`, a number that the quote actually states for `years` / `min_years`.
+4. Label by hand, from the documents: canonical skills held, canonical requirements, the gaps, the
+   unmapped free text, the certifications. Use the catalogue's canonical names
+   (`python`, `postgresql`, `amazon-web-services`, `owasp-top-10`, …).
+5. Run `docker compose exec ai pytest -q tests/golden`. If a metric drops, the new pair found a
+   disagreement — decide which side is wrong. Do **not** adjust the baseline to fit it.
+6. If the pair adds a new capitalised two-word phrase to the texts, add it to `SAFE_PHRASES` in
+   `test_golden_gate.py` after checking it is not a person's name.
+7. If the pair count changed, update `dataset_pairs` in `baseline.json` (and re-take the metrics if
+   the dimensions changed).
+
+---
+
+## 8. The CI job
+
+`.github/workflows/ci.yml` runs, on every push and pull request:
+
+- **`python`** — builds the api and ai images, brings up postgres, redis, api and ai on the same
+  compose stack a developer uses, applies both Alembic trees, then runs `ruff check`,
+  `ruff format --check` and `pytest -q` for the api and the ai service, and `pytest -q tests/golden`
+  as its own named step. It tears the stack down afterwards.
+- **`web`** — `pnpm install --frozen-lockfile`, then `pnpm lint`, `pnpm typecheck`, `pnpm test`,
+  `pnpm build` in `apps/web`.
+
+It needs **no secret**: `.env` is copied from `.env.example`, whose provider keys are empty, and one
+step fails the build if a `secrets.` reference ever appears in the workflow. A second step asserts
+the ai container really has no provider key in its environment.
+
+---
+
+## 9. Limits, stated plainly
+
+- **Extraction quality is not measured live.** The gate replays recordings. Measuring the chains
+  themselves needs a key and belongs to a nightly job; a bad prompt shows up here only when its bad
+  output is turned into a fixture.
+- **The narrative is not measured.** `fit_summary` and `tips` are model-written; the gate hands the
+  report a fixed sentence so the payload stays schema-valid.
+- **The catalogue is the committed one.** A seed that drifts from `app/catalog/data.py` is not this
+  gate's subject (the catalogue's own tests cover it).

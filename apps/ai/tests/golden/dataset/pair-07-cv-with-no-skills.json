@@ -1,0 +1,64 @@
+{
+  "id": "pair-07-cv-with-no-skills",
+  "edge": "A CV with no extractable skill: every requirement is a gap and the score is weak.",
+  "cv": {
+    "artifact": "cv.txt",
+    "text": "Fictional candidate CV.\n\nI worked in a small office for two years and I am looking for a change.\nI enjoy solving problems and learning new tools."
+  },
+  "jd": {
+    "artifact": "jd.txt",
+    "text": "Junior Developer.\n\nRequired: JavaScript and HTML.\n\nNice to have: CSS."
+  },
+  "profile": {
+    "skills": [],
+    "roles": [],
+    "years": {
+      "value": 2,
+      "quote": "two years"
+    },
+    "education": [],
+    "certifications": []
+  },
+  "requirements": {
+    "skills": [
+      {
+        "name": "JavaScript",
+        "required": true,
+        "min_years": null,
+        "quote": "JavaScript"
+      },
+      {
+        "name": "HTML",
+        "required": true,
+        "min_years": null,
+        "quote": "HTML"
+      },
+      {
+        "name": "CSS",
+        "required": false,
+        "min_years": null,
+        "quote": "CSS"
+      }
+    ],
+    "min_years": null,
+    "certifications": []
+  },
+  "labels": {
+    "skills_held": [],
+    "requirements": [
+      "javascript",
+      "html",
+      "css"
+    ],
+    "gaps": [
+      "javascript",
+      "html",
+      "css"
+    ],
+    "requirement_unmapped": [],
+    "profile_unmapped": [],
+    "certs_named": [],
+    "certs_held": [],
+    "expected_failed_checks": []
+  }
+}

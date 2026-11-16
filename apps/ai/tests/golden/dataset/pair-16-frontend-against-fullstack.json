@@ -1,0 +1,97 @@
+{
+  "id": "pair-16-frontend-against-fullstack",
+  "edge": "A frontend CV against a full-stack JD: the backend requirement is the gap.",
+  "cv": {
+    "artifact": "cv.txt",
+    "text": "Fictional candidate CV - frontend developer.\n\nFrontend developer for three years.\nBuilt interfaces in React and TypeScript, styled with Tailwind CSS and tested with Jest."
+  },
+  "jd": {
+    "artifact": "jd.txt",
+    "text": "Full Stack Developer.\n\nRequired: React, TypeScript and Node.js.\n\nNice to have: PostgreSQL."
+  },
+  "profile": {
+    "skills": [
+      {
+        "name": "React",
+        "quote": "React"
+      },
+      {
+        "name": "TypeScript",
+        "quote": "TypeScript"
+      },
+      {
+        "name": "Tailwind CSS",
+        "quote": "Tailwind CSS"
+      },
+      {
+        "name": "Jest",
+        "quote": "Jest"
+      }
+    ],
+    "roles": [
+      {
+        "title": "Frontend developer",
+        "quote": "Frontend developer for three years"
+      }
+    ],
+    "years": {
+      "value": 3,
+      "quote": "three years"
+    },
+    "education": [],
+    "certifications": []
+  },
+  "requirements": {
+    "skills": [
+      {
+        "name": "React",
+        "required": true,
+        "min_years": null,
+        "quote": "React"
+      },
+      {
+        "name": "TypeScript",
+        "required": true,
+        "min_years": null,
+        "quote": "TypeScript"
+      },
+      {
+        "name": "Node.js",
+        "required": true,
+        "min_years": null,
+        "quote": "Node.js"
+      },
+      {
+        "name": "PostgreSQL",
+        "required": false,
+        "min_years": null,
+        "quote": "PostgreSQL"
+      }
+    ],
+    "min_years": null,
+    "certifications": []
+  },
+  "labels": {
+    "skills_held": [
+      "react",
+      "typescript",
+      "tailwind-css",
+      "jest"
+    ],
+    "requirements": [
+      "react",
+      "typescript",
+      "nodejs",
+      "postgresql"
+    ],
+    "gaps": [
+      "nodejs",
+      "postgresql"
+    ],
+    "requirement_unmapped": [],
+    "profile_unmapped": [],
+    "certs_named": [],
+    "certs_held": [],
+    "expected_failed_checks": []
+  }
+}

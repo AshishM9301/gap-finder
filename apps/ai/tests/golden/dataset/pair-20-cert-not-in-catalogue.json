@@ -1,0 +1,92 @@
+{
+  "id": "pair-20-cert-not-in-catalogue",
+  "edge": "A required certification the catalogue does not carry: the catalogue check must fail.",
+  "cv": {
+    "artifact": "cv.txt",
+    "text": "Fictional candidate CV - platform engineer.\n\nPlatform engineer for five years.\nRan AWS workloads with Terraform and Docker, and automated deployments."
+  },
+  "jd": {
+    "artifact": "jd.txt",
+    "text": "Platform Engineer.\n\nRequired: AWS, Terraform and Docker.\nAWS Certified DevOps Engineer - Professional is required."
+  },
+  "profile": {
+    "skills": [
+      {
+        "name": "AWS",
+        "quote": "AWS"
+      },
+      {
+        "name": "Terraform",
+        "quote": "Terraform"
+      },
+      {
+        "name": "Docker",
+        "quote": "Docker"
+      }
+    ],
+    "roles": [
+      {
+        "title": "Platform engineer",
+        "quote": "Platform engineer for five years"
+      }
+    ],
+    "years": {
+      "value": 5,
+      "quote": "five years"
+    },
+    "education": [],
+    "certifications": []
+  },
+  "requirements": {
+    "skills": [
+      {
+        "name": "AWS",
+        "required": true,
+        "min_years": null,
+        "quote": "AWS"
+      },
+      {
+        "name": "Terraform",
+        "required": true,
+        "min_years": null,
+        "quote": "Terraform"
+      },
+      {
+        "name": "Docker",
+        "required": true,
+        "min_years": null,
+        "quote": "Docker"
+      }
+    ],
+    "min_years": null,
+    "certifications": [
+      {
+        "name": "AWS Certified DevOps Engineer - Professional",
+        "required": true,
+        "quote": "AWS Certified DevOps Engineer - Professional"
+      }
+    ]
+  },
+  "labels": {
+    "skills_held": [
+      "amazon-web-services",
+      "terraform",
+      "docker"
+    ],
+    "requirements": [
+      "amazon-web-services",
+      "terraform",
+      "docker"
+    ],
+    "gaps": [],
+    "requirement_unmapped": [],
+    "profile_unmapped": [],
+    "certs_named": [
+      "AWS Certified DevOps Engineer - Professional"
+    ],
+    "certs_held": [],
+    "expected_failed_checks": [
+      "catalogue"
+    ]
+  }
+}

@@ -1,0 +1,94 @@
+{
+  "id": "pair-09-versions-normalised",
+  "edge": "PostgreSQL 16, Node 20 and Python 3.11: a trailing version must fold, not break the match.",
+  "cv": {
+    "artifact": "cv.txt",
+    "text": "Fictional candidate CV - backend developer.\n\nBackend developer for five years.\nDeployed PostgreSQL 16 and ran Node 20 services on Linux, with Python 3.11 scripts."
+  },
+  "jd": {
+    "artifact": "jd.txt",
+    "text": "Backend Developer.\n\nRequired: PostgreSQL, Node.js and Python.\n\nNice to have: Linux."
+  },
+  "profile": {
+    "skills": [
+      {
+        "name": "PostgreSQL 16",
+        "quote": "PostgreSQL 16"
+      },
+      {
+        "name": "Node 20",
+        "quote": "Node 20"
+      },
+      {
+        "name": "Linux",
+        "quote": "Linux"
+      },
+      {
+        "name": "Python 3.11",
+        "quote": "Python 3.11"
+      }
+    ],
+    "roles": [
+      {
+        "title": "Backend developer",
+        "quote": "Backend developer for five years"
+      }
+    ],
+    "years": {
+      "value": 5,
+      "quote": "five years"
+    },
+    "education": [],
+    "certifications": []
+  },
+  "requirements": {
+    "skills": [
+      {
+        "name": "PostgreSQL",
+        "required": true,
+        "min_years": null,
+        "quote": "PostgreSQL"
+      },
+      {
+        "name": "Node.js",
+        "required": true,
+        "min_years": null,
+        "quote": "Node.js"
+      },
+      {
+        "name": "Python",
+        "required": true,
+        "min_years": null,
+        "quote": "Python"
+      },
+      {
+        "name": "Linux",
+        "required": false,
+        "min_years": null,
+        "quote": "Linux"
+      }
+    ],
+    "min_years": null,
+    "certifications": []
+  },
+  "labels": {
+    "skills_held": [
+      "postgresql",
+      "nodejs",
+      "linux",
+      "python"
+    ],
+    "requirements": [
+      "postgresql",
+      "nodejs",
+      "python",
+      "linux"
+    ],
+    "gaps": [],
+    "requirement_unmapped": [],
+    "profile_unmapped": [],
+    "certs_named": [],
+    "certs_held": [],
+    "expected_failed_checks": []
+  }
+}

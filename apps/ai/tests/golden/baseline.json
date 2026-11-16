@@ -1,0 +1,40 @@
+{
+  "version": "golden-v1",
+  "reference_year": 2026,
+  "dataset_pairs": 22,
+  "taken_at": "2026-11-16",
+  "taken_by": "s-20261116-0917",
+  "note": "A baseline is a decision, not a number to bump. It records what the deterministic surface achieved on the committed dataset. Lowering a metric to make the build green is the failure mode; change the baseline only with a reviewable reason (see docs/EVAL.md).",
+  "metrics": {
+    "match_recall": 1.0,
+    "match_precision": 1.0,
+    "citation_correctness": 1.0,
+    "label_agreement": 1.0,
+    "checks_agreement": 1.0,
+    "score_stability": 1.0
+  },
+  "scores": {
+    "pair-01-node-backend-happy-path": 77.1,
+    "pair-02-data-engineering-half": 57.5,
+    "pair-03-held-certification": 100.0,
+    "pair-04-duplicate-requirement": 100.0,
+    "pair-05-unknown-requirement": 85.0,
+    "pair-06-jd-with-no-requirements": 100.0,
+    "pair-07-cv-with-no-skills": 30.0,
+    "pair-08-alias-only": 85.0,
+    "pair-09-versions-normalised": 100.0,
+    "pair-10-junior-against-senior": 61.7,
+    "pair-11-overqualified": 100.0,
+    "pair-12-required-cert-missing": 62.5,
+    "pair-13-preferred-cert-not-required": 100.0,
+    "pair-14-held-cert-fresh": 100.0,
+    "pair-15-ml-weak": 43.8,
+    "pair-16-frontend-against-fullstack": 66.7,
+    "pair-17-soft-skills-excess": 85.0,
+    "pair-18-punctuation-and-case": 100.0,
+    "pair-19-stale-certification": 100.0,
+    "pair-20-cert-not-in-catalogue": 90.0,
+    "pair-21-qa-automation": 85.0,
+    "pair-22-profile-unmapped": 100.0
+  }
+}

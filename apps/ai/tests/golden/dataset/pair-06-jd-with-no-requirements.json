@@ -1,0 +1,59 @@
+{
+  "id": "pair-06-jd-with-no-requirements",
+  "edge": "A JD that names no requirement at all: the documented 100 / strong case.",
+  "cv": {
+    "artifact": "cv.txt",
+    "text": "Fictional candidate CV - generalist developer.\n\nGeneralist developer for two years.\nBuilt small sites with HTML and CSS, and scripts with Python."
+  },
+  "jd": {
+    "artifact": "jd.txt",
+    "text": "We are a small studio looking for curious people.\n\nTell us what you have built and what you want to learn next."
+  },
+  "profile": {
+    "skills": [
+      {
+        "name": "HTML",
+        "quote": "HTML"
+      },
+      {
+        "name": "CSS",
+        "quote": "CSS"
+      },
+      {
+        "name": "Python",
+        "quote": "Python"
+      }
+    ],
+    "roles": [
+      {
+        "title": "Generalist developer",
+        "quote": "Generalist developer for two years"
+      }
+    ],
+    "years": {
+      "value": 2,
+      "quote": "two years"
+    },
+    "education": [],
+    "certifications": []
+  },
+  "requirements": {
+    "skills": [],
+    "min_years": null,
+    "certifications": []
+  },
+  "labels": {
+    "skills_held": [
+      "html",
+      "css",
+      "python"
+    ],
+    "requirements": [],
+    "gaps": [],
+    "requirement_unmapped": [],
+    "profile_unmapped": [],
+    "certs_named": [],
+    "certs_held": [],
+    "expected_failed_checks": []
+  }
+}

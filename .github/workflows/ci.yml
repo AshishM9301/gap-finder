@@ -1,0 +1,140 @@
+# gap-finder - CI
+#
+# Free and offline. Nothing in this workflow receives a model-provider key: `.env` is copied from
+# `.env.example`, whose key fields are empty, and no repository secret is referenced anywhere. A
+# step below fails the build if a `secrets.` reference is ever added, so the gate stays free.
+#
+# The steps are the repo's own commands (AGENTS.md section 8), run through the same compose stack a
+# developer uses - so CI cannot pass on a recipe nobody runs locally.
+
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    name: api + ai + the golden gate (offline, no key)
+    runs-on: ubuntu-latest
+    env:
+      LANGCHAIN_TRACING_V2: "false"
+      LANGSMITH_TRACING: "false"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Prove this workflow needs no secret
+        run: |
+          if grep -rq 'secrets\.' .github/workflows; then
+            echo "a workflow references a secret; the gate must be free" >&2
+            exit 1
+          fi
+
+      - name: Create the local .env (every provider key is empty)
+        run: cp .env.example .env
+
+      - name: Build the api and ai images
+        run: docker compose build api ai
+
+      - name: Start postgres and redis
+        run: docker compose up -d --wait postgres redis
+
+      - name: Start the api and ai services
+        run: docker compose up -d api ai
+
+      - name: Wait for the api and ai healthchecks
+        run: |
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://localhost:8000/api/v1/health >/dev/null \
+              && curl -fsS http://localhost:8001/health >/dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "the services did not become healthy" >&2
+          docker compose logs api ai
+          exit 1
+
+      - name: Prove no provider key reached the ai container
+        run: >-
+          docker compose exec -T ai sh -c
+          'test -z "$AI_MANAGER_API_KEY" && test -z "$AI_WORKER_API_KEY" && test -z "$AI_JUDGE_API_KEY"'
+
+      - name: Migrate the api schema
+        run: docker compose exec -T api alembic upgrade head
+
+      - name: Migrate the ai schema
+        run: docker compose exec -T ai alembic upgrade head
+
+      - name: ruff check (api)
+        run: docker compose exec -T api ruff check .
+
+      - name: ruff format check (api)
+        run: docker compose exec -T api ruff format --check .
+
+      - name: api test suite
+        run: docker compose exec -T api pytest -q
+
+      - name: ruff check (ai)
+        run: docker compose exec -T ai ruff check .
+
+      - name: ruff format check (ai)
+        run: docker compose exec -T ai ruff format --check .
+
+      - name: ai test suite
+        run: docker compose exec -T ai pytest -q
+
+      # The suite above already collects tests/golden; this step makes the gate's verdict its own
+      # build line, so a metric that falls below the baseline fails the build by name.
+      - name: golden gate (offline, no API key)
+        run: docker compose exec -T ai pytest -q tests/golden
+
+      - name: Show the service logs on failure
+        if: failure()
+        run: docker compose logs --tail=200 api ai
+
+      - name: Tear down
+        if: always()
+        run: docker compose down -v
+
+  web:
+    name: web (lint, typecheck, test, build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.3.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: apps/web/pnpm-lock.yaml
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Unit tests
+        run: pnpm test
+
+      - name: Build
+        run: pnpm build

@@ -1,0 +1,104 @@
+{
+  "id": "pair-05-unknown-requirement",
+  "edge": "A JD requirement the catalogue does not know: a question, not a gap.",
+  "cv": {
+    "artifact": "cv.txt",
+    "text": "Fictional candidate CV - platform engineer.\n\nPlatform engineer for six years.\nWrote Go services, packaged them in Docker and deployed them with Kubernetes and Helm."
+  },
+  "jd": {
+    "artifact": "jd.txt",
+    "text": "Platform Engineer.\n\nRequired: Go, Kubernetes and Helm.\nExperience with Quantum Basket Weaving is required.\n\nNice to have: Rust."
+  },
+  "profile": {
+    "skills": [
+      {
+        "name": "Go",
+        "quote": "Go"
+      },
+      {
+        "name": "Docker",
+        "quote": "Docker"
+      },
+      {
+        "name": "Kubernetes",
+        "quote": "Kubernetes"
+      },
+      {
+        "name": "Helm",
+        "quote": "Helm"
+      }
+    ],
+    "roles": [
+      {
+        "title": "Platform engineer",
+        "quote": "Platform engineer for six years"
+      }
+    ],
+    "years": {
+      "value": 6,
+      "quote": "six years"
+    },
+    "education": [],
+    "certifications": []
+  },
+  "requirements": {
+    "skills": [
+      {
+        "name": "Go",
+        "required": true,
+        "min_years": null,
+        "quote": "Go"
+      },
+      {
+        "name": "Kubernetes",
+        "required": true,
+        "min_years": null,
+        "quote": "Kubernetes"
+      },
+      {
+        "name": "Helm",
+        "required": true,
+        "min_years": null,
+        "quote": "Helm"
+      },
+      {
+        "name": "Quantum Basket Weaving",
+        "required": true,
+        "min_years": null,
+        "quote": "Quantum Basket Weaving"
+      },
+      {
+        "name": "Rust",
+        "required": false,
+        "min_years": null,
+        "quote": "Rust"
+      }
+    ],
+    "min_years": null,
+    "certifications": []
+  },
+  "labels": {
+    "skills_held": [
+      "go",
+      "docker",
+      "kubernetes",
+      "helm"
+    ],
+    "requirements": [
+      "go",
+      "kubernetes",
+      "helm",
+      "rust"
+    ],
+    "gaps": [
+      "rust"
+    ],
+    "requirement_unmapped": [
+      "Quantum Basket Weaving"
+    ],
+    "profile_unmapped": [],
+    "certs_named": [],
+    "certs_held": [],
+    "expected_failed_checks": []
+  }
+}

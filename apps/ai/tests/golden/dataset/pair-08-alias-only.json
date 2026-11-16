@@ -1,0 +1,103 @@
+{
+  "id": "pair-08-alias-only",
+  "edge": "Both sides use aliases: node, postgres and js must match Node.js, PostgreSQL, JavaScript.",
+  "cv": {
+    "artifact": "cv.txt",
+    "text": "Fictional candidate CV - full stack developer.\n\nFull stack developer for three years.\nShipped services with node and postgres, and built the client in React with js."
+  },
+  "jd": {
+    "artifact": "jd.txt",
+    "text": "Full Stack Developer.\n\nRequired: Node.js, PostgreSQL, React and JavaScript.\n\nNice to have: TypeScript."
+  },
+  "profile": {
+    "skills": [
+      {
+        "name": "node",
+        "quote": "node"
+      },
+      {
+        "name": "postgres",
+        "quote": "postgres"
+      },
+      {
+        "name": "React",
+        "quote": "React"
+      },
+      {
+        "name": "js",
+        "quote": "client in React with js"
+      }
+    ],
+    "roles": [
+      {
+        "title": "Full stack developer",
+        "quote": "Full stack developer for three years"
+      }
+    ],
+    "years": {
+      "value": 3,
+      "quote": "three years"
+    },
+    "education": [],
+    "certifications": []
+  },
+  "requirements": {
+    "skills": [
+      {
+        "name": "Node.js",
+        "required": true,
+        "min_years": null,
+        "quote": "Node.js"
+      },
+      {
+        "name": "PostgreSQL",
+        "required": true,
+        "min_years": null,
+        "quote": "PostgreSQL"
+      },
+      {
+        "name": "React",
+        "required": true,
+        "min_years": null,
+        "quote": "React"
+      },
+      {
+        "name": "JavaScript",
+        "required": true,
+        "min_years": null,
+        "quote": "JavaScript"
+      },
+      {
+        "name": "TypeScript",
+        "required": false,
+        "min_years": null,
+        "quote": "TypeScript"
+      }
+    ],
+    "min_years": null,
+    "certifications": []
+  },
+  "labels": {
+    "skills_held": [
+      "nodejs",
+      "postgresql",
+      "react",
+      "javascript"
+    ],
+    "requirements": [
+      "nodejs",
+      "postgresql",
+      "react",
+      "javascript",
+      "typescript"
+    ],
+    "gaps": [
+      "typescript"
+    ],
+    "requirement_unmapped": [],
+    "profile_unmapped": [],
+    "certs_named": [],
+    "certs_held": [],
+    "expected_failed_checks": []
+  }
+}

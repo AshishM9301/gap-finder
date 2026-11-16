@@ -1,0 +1,94 @@
+{
+  "id": "pair-18-punctuation-and-case",
+  "edge": "CI/CD, and a JD that shouts GRAFANA: punctuation and case must not decide a match.",
+  "cv": {
+    "artifact": "cv.txt",
+    "text": "Fictional candidate CV - devops engineer.\n\nDevOps engineer for four years.\nAutomated delivery with CI/CD pipelines, wrote Ansible playbooks and monitored services in Prometheus and Grafana."
+  },
+  "jd": {
+    "artifact": "jd.txt",
+    "text": "DevOps Engineer.\n\nRequired: CI/CD, Ansible and Prometheus.\n\nNice to have: GRAFANA."
+  },
+  "profile": {
+    "skills": [
+      {
+        "name": "CI/CD",
+        "quote": "CI/CD"
+      },
+      {
+        "name": "Ansible",
+        "quote": "Ansible"
+      },
+      {
+        "name": "Prometheus",
+        "quote": "Prometheus"
+      },
+      {
+        "name": "Grafana",
+        "quote": "Grafana"
+      }
+    ],
+    "roles": [
+      {
+        "title": "DevOps engineer",
+        "quote": "DevOps engineer for four years"
+      }
+    ],
+    "years": {
+      "value": 4,
+      "quote": "four years"
+    },
+    "education": [],
+    "certifications": []
+  },
+  "requirements": {
+    "skills": [
+      {
+        "name": "CI/CD",
+        "required": true,
+        "min_years": null,
+        "quote": "CI/CD"
+      },
+      {
+        "name": "Ansible",
+        "required": true,
+        "min_years": null,
+        "quote": "Ansible"
+      },
+      {
+        "name": "Prometheus",
+        "required": true,
+        "min_years": null,
+        "quote": "Prometheus"
+      },
+      {
+        "name": "GRAFANA",
+        "required": false,
+        "min_years": null,
+        "quote": "GRAFANA"
+      }
+    ],
+    "min_years": null,
+    "certifications": []
+  },
+  "labels": {
+    "skills_held": [
+      "ci-cd",
+      "ansible",
+      "prometheus",
+      "grafana"
+    ],
+    "requirements": [
+      "ci-cd",
+      "ansible",
+      "prometheus",
+      "grafana"
+    ],
+    "gaps": [],
+    "requirement_unmapped": [],
+    "profile_unmapped": [],
+    "certs_named": [],
+    "certs_held": [],
+    "expected_failed_checks": []
+  }
+}

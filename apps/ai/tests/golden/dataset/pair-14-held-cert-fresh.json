@@ -1,0 +1,97 @@
+{
+  "id": "pair-14-held-cert-fresh",
+  "edge": "A held security certification, dated 2024, with a 36-month validity: freshness passes.",
+  "cv": {
+    "artifact": "cv.txt",
+    "text": "Fictional candidate CV - application security engineer.\n\nApplication security engineer for six years.\nRan penetration testing on internal services and reviewed OWASP findings.\nCompTIA Security+ (2024).\n\nSkills: Application Security, OWASP, Penetration Testing."
+  },
+  "jd": {
+    "artifact": "jd.txt",
+    "text": "Application Security Engineer.\n\nRequired: Application Security, OWASP and penetration testing.\nCompTIA Security+ is required."
+  },
+  "profile": {
+    "skills": [
+      {
+        "name": "Application Security",
+        "quote": "Application Security"
+      },
+      {
+        "name": "OWASP",
+        "quote": "OWASP"
+      },
+      {
+        "name": "Penetration Testing",
+        "quote": "Penetration Testing"
+      }
+    ],
+    "roles": [
+      {
+        "title": "Application security engineer",
+        "quote": "Application security engineer for six years"
+      }
+    ],
+    "years": {
+      "value": 6,
+      "quote": "six years"
+    },
+    "education": [],
+    "certifications": [
+      {
+        "name": "CompTIA Security+",
+        "quote": "CompTIA Security+ (2024)"
+      }
+    ]
+  },
+  "requirements": {
+    "skills": [
+      {
+        "name": "Application Security",
+        "required": true,
+        "min_years": null,
+        "quote": "Application Security"
+      },
+      {
+        "name": "OWASP",
+        "required": true,
+        "min_years": null,
+        "quote": "OWASP"
+      },
+      {
+        "name": "penetration testing",
+        "required": true,
+        "min_years": null,
+        "quote": "penetration testing"
+      }
+    ],
+    "min_years": null,
+    "certifications": [
+      {
+        "name": "CompTIA Security+",
+        "required": true,
+        "quote": "CompTIA Security+"
+      }
+    ]
+  },
+  "labels": {
+    "skills_held": [
+      "application-security",
+      "owasp-top-10",
+      "penetration-testing"
+    ],
+    "requirements": [
+      "application-security",
+      "owasp-top-10",
+      "penetration-testing"
+    ],
+    "gaps": [],
+    "requirement_unmapped": [],
+    "profile_unmapped": [],
+    "certs_named": [
+      "CompTIA Security+"
+    ],
+    "certs_held": [
+      "CompTIA Security+"
+    ],
+    "expected_failed_checks": []
+  }
+}

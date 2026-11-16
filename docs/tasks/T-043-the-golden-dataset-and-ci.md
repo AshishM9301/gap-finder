@@ -1,10 +1,10 @@
 # T-043 · The golden dataset, the offline pytest gate and CI
 
-- status: ready
+- status: in-progress
 - quest: Q4
 - depends: T-035
-- owner: -
-- updated: 2026-11-15
+- owner: s-20261116-0917
+- updated: 2026-11-16
 - files: apps/ai/tests/golden/**, apps/ai/tests/**, apps/ai/eval/**, .github/workflows/**, scripts/eval_runner.py, docs/EVAL.md
 
 ## Goal
@@ -116,6 +116,8 @@ gate** that runs **offline, with no API key**, and the **CI workflow** that runs
 
 ## Work log
 
+- 2026-11-16 s-20261116-0917: claimed; writing the gate (`apps/ai/tests/golden/golden_gate.py`), the
+  22-pair dataset, the baseline, the test module and the CI workflow.
 ## Report
 
 ## Blocker

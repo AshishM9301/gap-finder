@@ -1,0 +1,107 @@
+{
+  "id": "pair-13-preferred-cert-not-required",
+  "edge": "A preferred certification the CV lacks must not close the gate.",
+  "cv": {
+    "artifact": "cv.txt",
+    "text": "Fictional candidate CV - machine learning engineer.\n\nMachine learning engineer for four years.\nTrained models with scikit-learn and PyTorch in Python, and shipped them with Docker."
+  },
+  "jd": {
+    "artifact": "jd.txt",
+    "text": "Machine Learning Engineer.\n\nRequired: Machine Learning, Python and scikit-learn.\n\nNice to have: PyTorch.\n\nAWS Certified Machine Learning - Specialty is preferred."
+  },
+  "profile": {
+    "skills": [
+      {
+        "name": "Machine Learning",
+        "quote": "Machine learning engineer"
+      },
+      {
+        "name": "scikit-learn",
+        "quote": "scikit-learn"
+      },
+      {
+        "name": "PyTorch",
+        "quote": "PyTorch"
+      },
+      {
+        "name": "Python",
+        "quote": "Python"
+      },
+      {
+        "name": "Docker",
+        "quote": "Docker"
+      }
+    ],
+    "roles": [
+      {
+        "title": "Machine learning engineer",
+        "quote": "Machine learning engineer for four years"
+      }
+    ],
+    "years": {
+      "value": 4,
+      "quote": "four years"
+    },
+    "education": [],
+    "certifications": []
+  },
+  "requirements": {
+    "skills": [
+      {
+        "name": "Machine Learning",
+        "required": true,
+        "min_years": null,
+        "quote": "Machine Learning"
+      },
+      {
+        "name": "Python",
+        "required": true,
+        "min_years": null,
+        "quote": "Python"
+      },
+      {
+        "name": "scikit-learn",
+        "required": true,
+        "min_years": null,
+        "quote": "scikit-learn"
+      },
+      {
+        "name": "PyTorch",
+        "required": false,
+        "min_years": null,
+        "quote": "PyTorch"
+      }
+    ],
+    "min_years": null,
+    "certifications": [
+      {
+        "name": "AWS Certified Machine Learning - Specialty",
+        "required": false,
+        "quote": "AWS Certified Machine Learning - Specialty"
+      }
+    ]
+  },
+  "labels": {
+    "skills_held": [
+      "machine-learning",
+      "scikit-learn",
+      "pytorch",
+      "python",
+      "docker"
+    ],
+    "requirements": [
+      "machine-learning",
+      "python",
+      "scikit-learn",
+      "pytorch"
+    ],
+    "gaps": [],
+    "requirement_unmapped": [],
+    "profile_unmapped": [],
+    "certs_named": [
+      "AWS Certified Machine Learning - Specialty"
+    ],
+    "certs_held": [],
+    "expected_failed_checks": []
+  }
+}

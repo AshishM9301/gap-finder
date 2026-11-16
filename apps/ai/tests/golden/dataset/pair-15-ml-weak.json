@@ -1,0 +1,106 @@
+{
+  "id": "pair-15-ml-weak",
+  "edge": "A data scientist against an ML engineering JD: 43.8, just under the moderate band.",
+  "cv": {
+    "artifact": "cv.txt",
+    "text": "Fictional candidate CV - data scientist.\n\nData scientist for four years.\nBuilt forecasting models with Python, pandas and scikit-learn, and reported results in Tableau."
+  },
+  "jd": {
+    "artifact": "jd.txt",
+    "text": "Machine Learning Engineer.\n\nRequired: Machine Learning, Python, PyTorch and TensorFlow.\n\nNice to have: MLOps."
+  },
+  "profile": {
+    "skills": [
+      {
+        "name": "Python",
+        "quote": "Python"
+      },
+      {
+        "name": "pandas",
+        "quote": "pandas"
+      },
+      {
+        "name": "scikit-learn",
+        "quote": "scikit-learn"
+      },
+      {
+        "name": "Tableau",
+        "quote": "Tableau"
+      }
+    ],
+    "roles": [
+      {
+        "title": "Data scientist",
+        "quote": "Data scientist for four years"
+      }
+    ],
+    "years": {
+      "value": 4,
+      "quote": "four years"
+    },
+    "education": [],
+    "certifications": []
+  },
+  "requirements": {
+    "skills": [
+      {
+        "name": "Machine Learning",
+        "required": true,
+        "min_years": null,
+        "quote": "Machine Learning"
+      },
+      {
+        "name": "Python",
+        "required": true,
+        "min_years": null,
+        "quote": "Python"
+      },
+      {
+        "name": "PyTorch",
+        "required": true,
+        "min_years": null,
+        "quote": "PyTorch"
+      },
+      {
+        "name": "TensorFlow",
+        "required": true,
+        "min_years": null,
+        "quote": "TensorFlow"
+      },
+      {
+        "name": "MLOps",
+        "required": false,
+        "min_years": null,
+        "quote": "MLOps"
+      }
+    ],
+    "min_years": null,
+    "certifications": []
+  },
+  "labels": {
+    "skills_held": [
+      "python",
+      "pandas",
+      "scikit-learn",
+      "tableau"
+    ],
+    "requirements": [
+      "machine-learning",
+      "python",
+      "pytorch",
+      "tensorflow",
+      "mlops"
+    ],
+    "gaps": [
+      "machine-learning",
+      "pytorch",
+      "tensorflow",
+      "mlops"
+    ],
+    "requirement_unmapped": [],
+    "profile_unmapped": [],
+    "certs_named": [],
+    "certs_held": [],
+    "expected_failed_checks": []
+  }
+}

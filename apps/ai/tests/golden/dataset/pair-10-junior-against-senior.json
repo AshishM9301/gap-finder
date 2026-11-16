@@ -1,0 +1,82 @@
+{
+  "id": "pair-10-junior-against-senior",
+  "edge": "A junior CV against a senior JD: the seniority delta and the years gap both bite.",
+  "cv": {
+    "artifact": "cv.txt",
+    "text": "Fictional candidate CV - junior developer.\n\nJunior developer for two years, mostly fixing CSS bugs and writing small JavaScript features."
+  },
+  "jd": {
+    "artifact": "jd.txt",
+    "text": "Senior Frontend Engineer.\n\nRequired: JavaScript, CSS and React.\nWe expect at least six years of frontend experience."
+  },
+  "profile": {
+    "skills": [
+      {
+        "name": "CSS",
+        "quote": "CSS"
+      },
+      {
+        "name": "JavaScript",
+        "quote": "JavaScript"
+      }
+    ],
+    "roles": [
+      {
+        "title": "Junior developer",
+        "quote": "Junior developer for two years"
+      }
+    ],
+    "years": {
+      "value": 2,
+      "quote": "two years"
+    },
+    "education": [],
+    "certifications": []
+  },
+  "requirements": {
+    "skills": [
+      {
+        "name": "JavaScript",
+        "required": true,
+        "min_years": null,
+        "quote": "JavaScript"
+      },
+      {
+        "name": "CSS",
+        "required": true,
+        "min_years": null,
+        "quote": "CSS"
+      },
+      {
+        "name": "React",
+        "required": true,
+        "min_years": null,
+        "quote": "React"
+      }
+    ],
+    "min_years": {
+      "value": 6,
+      "quote": "at least six years of frontend experience"
+    },
+    "certifications": []
+  },
+  "labels": {
+    "skills_held": [
+      "css",
+      "javascript"
+    ],
+    "requirements": [
+      "javascript",
+      "css",
+      "react"
+    ],
+    "gaps": [
+      "react"
+    ],
+    "requirement_unmapped": [],
+    "profile_unmapped": [],
+    "certs_named": [],
+    "certs_held": [],
+    "expected_failed_checks": []
+  }
+}

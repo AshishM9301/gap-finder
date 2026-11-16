@@ -1,0 +1,78 @@
+{
+  "id": "pair-11-overqualified",
+  "edge": "A staff engineer against a mid-level JD: being over level is not a penalty.",
+  "cv": {
+    "artifact": "cv.txt",
+    "text": "Fictional candidate CV - staff engineer.\n\nStaff engineer for twelve years.\nLed teams building Java services, ran Kubernetes in production and owned PostgreSQL platforms."
+  },
+  "jd": {
+    "artifact": "jd.txt",
+    "text": "Mid-level Backend Developer.\n\nRequired: Java and PostgreSQL.\nAt least four years of backend experience."
+  },
+  "profile": {
+    "skills": [
+      {
+        "name": "Java",
+        "quote": "Java"
+      },
+      {
+        "name": "Kubernetes",
+        "quote": "Kubernetes"
+      },
+      {
+        "name": "PostgreSQL",
+        "quote": "PostgreSQL"
+      }
+    ],
+    "roles": [
+      {
+        "title": "Staff engineer",
+        "quote": "Staff engineer for twelve years"
+      }
+    ],
+    "years": {
+      "value": 12,
+      "quote": "twelve years"
+    },
+    "education": [],
+    "certifications": []
+  },
+  "requirements": {
+    "skills": [
+      {
+        "name": "Java",
+        "required": true,
+        "min_years": null,
+        "quote": "Java"
+      },
+      {
+        "name": "PostgreSQL",
+        "required": true,
+        "min_years": null,
+        "quote": "PostgreSQL"
+      }
+    ],
+    "min_years": {
+      "value": 4,
+      "quote": "At least four years of backend experience"
+    },
+    "certifications": []
+  },
+  "labels": {
+    "skills_held": [
+      "java",
+      "kubernetes",
+      "postgresql"
+    ],
+    "requirements": [
+      "java",
+      "postgresql"
+    ],
+    "gaps": [],
+    "requirement_unmapped": [],
+    "profile_unmapped": [],
+    "certs_named": [],
+    "certs_held": [],
+    "expected_failed_checks": []
+  }
+}

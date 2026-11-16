@@ -1,0 +1,108 @@
+{
+  "id": "pair-03-held-certification",
+  "edge": "A certification the JD requires and the CV holds, dated in 2025 so freshness passes.",
+  "cv": {
+    "artifact": "cv.txt",
+    "text": "Fictional candidate CV - cloud engineer.\n\nCloud engineer for five years.\nDesigned VPCs on AWS, automated Terraform modules and ran Kubernetes clusters.\nAWS Certified Solutions Architect - Associate (2025).\n\nSkills: AWS, Terraform, Kubernetes, Docker, Linux."
+  },
+  "jd": {
+    "artifact": "jd.txt",
+    "text": "Cloud Platform Engineer.\n\nRequired: AWS, Terraform and Kubernetes.\nAWS Certified Solutions Architect - Associate is required."
+  },
+  "profile": {
+    "skills": [
+      {
+        "name": "AWS",
+        "quote": "AWS"
+      },
+      {
+        "name": "Terraform",
+        "quote": "Terraform"
+      },
+      {
+        "name": "Kubernetes",
+        "quote": "Kubernetes"
+      },
+      {
+        "name": "Docker",
+        "quote": "Docker"
+      },
+      {
+        "name": "Linux",
+        "quote": "Linux"
+      }
+    ],
+    "roles": [
+      {
+        "title": "Cloud engineer",
+        "quote": "Cloud engineer for five years"
+      }
+    ],
+    "years": {
+      "value": 5,
+      "quote": "five years"
+    },
+    "education": [],
+    "certifications": [
+      {
+        "name": "AWS Certified Solutions Architect - Associate",
+        "issuer": "Amazon Web Services",
+        "quote": "AWS Certified Solutions Architect - Associate (2025)"
+      }
+    ]
+  },
+  "requirements": {
+    "skills": [
+      {
+        "name": "AWS",
+        "required": true,
+        "min_years": null,
+        "quote": "AWS"
+      },
+      {
+        "name": "Terraform",
+        "required": true,
+        "min_years": null,
+        "quote": "Terraform"
+      },
+      {
+        "name": "Kubernetes",
+        "required": true,
+        "min_years": null,
+        "quote": "Kubernetes"
+      }
+    ],
+    "min_years": null,
+    "certifications": [
+      {
+        "name": "AWS Certified Solutions Architect - Associate",
+        "required": true,
+        "quote": "AWS Certified Solutions Architect - Associate"
+      }
+    ]
+  },
+  "labels": {
+    "skills_held": [
+      "amazon-web-services",
+      "terraform",
+      "kubernetes",
+      "docker",
+      "linux"
+    ],
+    "requirements": [
+      "amazon-web-services",
+      "terraform",
+      "kubernetes"
+    ],
+    "gaps": [],
+    "requirement_unmapped": [],
+    "profile_unmapped": [],
+    "certs_named": [
+      "AWS Certified Solutions Architect - Associate"
+    ],
+    "certs_held": [
+      "AWS Certified Solutions Architect - Associate"
+    ],
+    "expected_failed_checks": []
+  }
+}

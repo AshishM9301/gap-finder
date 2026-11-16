@@ -1,0 +1,104 @@
+{
+  "id": "pair-19-stale-certification",
+  "edge": "A held certification from 2019 with a 36-month validity: freshness must fail, and the label says so.",
+  "cv": {
+    "artifact": "cv.txt",
+    "text": "Fictional candidate CV - cloud administrator.\n\nCloud administrator for eight years.\nAdministered AWS accounts, wrote Terraform modules and ran Linux servers.\nCertified Kubernetes Administrator (CKA) in 2019."
+  },
+  "jd": {
+    "artifact": "jd.txt",
+    "text": "Cloud Administrator.\n\nRequired: AWS, Terraform and Kubernetes.\nCertified Kubernetes Administrator (CKA) is required."
+  },
+  "profile": {
+    "skills": [
+      {
+        "name": "AWS",
+        "quote": "AWS"
+      },
+      {
+        "name": "Terraform",
+        "quote": "Terraform"
+      },
+      {
+        "name": "Linux",
+        "quote": "Linux"
+      },
+      {
+        "name": "Kubernetes",
+        "quote": "Kubernetes Administrator"
+      }
+    ],
+    "roles": [
+      {
+        "title": "Cloud administrator",
+        "quote": "Cloud administrator for eight years"
+      }
+    ],
+    "years": {
+      "value": 8,
+      "quote": "eight years"
+    },
+    "education": [],
+    "certifications": [
+      {
+        "name": "Certified Kubernetes Administrator (CKA)",
+        "quote": "Certified Kubernetes Administrator (CKA) in 2019"
+      }
+    ]
+  },
+  "requirements": {
+    "skills": [
+      {
+        "name": "AWS",
+        "required": true,
+        "min_years": null,
+        "quote": "AWS"
+      },
+      {
+        "name": "Terraform",
+        "required": true,
+        "min_years": null,
+        "quote": "Terraform"
+      },
+      {
+        "name": "Kubernetes",
+        "required": true,
+        "min_years": null,
+        "quote": "Kubernetes"
+      }
+    ],
+    "min_years": null,
+    "certifications": [
+      {
+        "name": "Certified Kubernetes Administrator (CKA)",
+        "required": true,
+        "quote": "Certified Kubernetes Administrator (CKA)"
+      }
+    ]
+  },
+  "labels": {
+    "skills_held": [
+      "amazon-web-services",
+      "terraform",
+      "linux",
+      "kubernetes"
+    ],
+    "requirements": [
+      "amazon-web-services",
+      "terraform",
+      "kubernetes"
+    ],
+    "gaps": [],
+    "requirement_unmapped": [],
+    "profile_unmapped": [],
+    "certs_named": [
+      "Certified Kubernetes Administrator (CKA)"
+    ],
+    "certs_held": [
+      "Certified Kubernetes Administrator (CKA)"
+    ],
+    "expected_failed_checks": [
+      "freshness"
+    ]
+  }
+}

@@ -1,0 +1,99 @@
+{
+  "id": "pair-17-soft-skills-excess",
+  "edge": "Many excess skills (Agile, Jira, documentation) against a two-requirement JD.",
+  "cv": {
+    "artifact": "cv.txt",
+    "text": "Fictional candidate CV - product engineer.\n\nProduct engineer for five years.\nRan sprint planning and Agile ceremonies, tracked work in Jira, and built features in Python and Django.\nAlso wrote technical documentation and did code review on every change."
+  },
+  "jd": {
+    "artifact": "jd.txt",
+    "text": "Python Developer.\n\nRequired: Python and Django.\n\nNice to have: PostgreSQL."
+  },
+  "profile": {
+    "skills": [
+      {
+        "name": "Agile",
+        "quote": "Agile"
+      },
+      {
+        "name": "Jira",
+        "quote": "Jira"
+      },
+      {
+        "name": "Python",
+        "quote": "Python"
+      },
+      {
+        "name": "Django",
+        "quote": "Django"
+      },
+      {
+        "name": "Technical Documentation",
+        "quote": "technical documentation"
+      },
+      {
+        "name": "Code Review",
+        "quote": "code review"
+      }
+    ],
+    "roles": [
+      {
+        "title": "Product engineer",
+        "quote": "Product engineer for five years"
+      }
+    ],
+    "years": {
+      "value": 5,
+      "quote": "five years"
+    },
+    "education": [],
+    "certifications": []
+  },
+  "requirements": {
+    "skills": [
+      {
+        "name": "Python",
+        "required": true,
+        "min_years": null,
+        "quote": "Python"
+      },
+      {
+        "name": "Django",
+        "required": true,
+        "min_years": null,
+        "quote": "Django"
+      },
+      {
+        "name": "PostgreSQL",
+        "required": false,
+        "min_years": null,
+        "quote": "PostgreSQL"
+      }
+    ],
+    "min_years": null,
+    "certifications": []
+  },
+  "labels": {
+    "skills_held": [
+      "agile",
+      "jira",
+      "python",
+      "django",
+      "technical-documentation",
+      "code-review"
+    ],
+    "requirements": [
+      "python",
+      "django",
+      "postgresql"
+    ],
+    "gaps": [
+      "postgresql"
+    ],
+    "requirement_unmapped": [],
+    "profile_unmapped": [],
+    "certs_named": [],
+    "certs_held": [],
+    "expected_failed_checks": []
+  }
+}

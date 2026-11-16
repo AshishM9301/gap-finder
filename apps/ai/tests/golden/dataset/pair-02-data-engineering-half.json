@@ -1,0 +1,130 @@
+{
+  "id": "pair-02-data-engineering-half",
+  "edge": "A data analyst against a data-engineering JD: four gaps, several excess analytics skills.",
+  "cv": {
+    "artifact": "cv.txt",
+    "text": "Fictional candidate CV - data analyst.\n\nData analyst at a retail group for three years.\nWrote SQL against PostgreSQL, cleaned data with pandas and reported in Tableau.\nScheduled Python jobs with Airflow."
+  },
+  "jd": {
+    "artifact": "jd.txt",
+    "text": "Data Engineer.\n\nOur platform team is hiring a data engineer for the warehouse.\n\nRequired: SQL, Python, Apache Spark and dbt.\nExperience with Snowflake and Airflow is required.\n\nNice to have: Kafka."
+  },
+  "profile": {
+    "skills": [
+      {
+        "name": "SQL",
+        "quote": "SQL"
+      },
+      {
+        "name": "PostgreSQL",
+        "quote": "PostgreSQL"
+      },
+      {
+        "name": "pandas",
+        "quote": "pandas"
+      },
+      {
+        "name": "Tableau",
+        "quote": "Tableau"
+      },
+      {
+        "name": "Python",
+        "quote": "Python"
+      },
+      {
+        "name": "Airflow",
+        "quote": "Airflow"
+      }
+    ],
+    "roles": [
+      {
+        "title": "Data analyst",
+        "quote": "Data analyst at a retail group"
+      }
+    ],
+    "years": {
+      "value": 3,
+      "quote": "three years"
+    },
+    "education": [],
+    "certifications": []
+  },
+  "requirements": {
+    "skills": [
+      {
+        "name": "SQL",
+        "required": true,
+        "min_years": null,
+        "quote": "SQL"
+      },
+      {
+        "name": "Python",
+        "required": true,
+        "min_years": null,
+        "quote": "Python"
+      },
+      {
+        "name": "Apache Spark",
+        "required": true,
+        "min_years": null,
+        "quote": "Apache Spark"
+      },
+      {
+        "name": "dbt",
+        "required": true,
+        "min_years": null,
+        "quote": "dbt"
+      },
+      {
+        "name": "Snowflake",
+        "required": true,
+        "min_years": null,
+        "quote": "Snowflake"
+      },
+      {
+        "name": "Airflow",
+        "required": true,
+        "min_years": null,
+        "quote": "Airflow"
+      },
+      {
+        "name": "Kafka",
+        "required": false,
+        "min_years": null,
+        "quote": "Kafka"
+      }
+    ],
+    "min_years": null,
+    "certifications": []
+  },
+  "labels": {
+    "skills_held": [
+      "sql",
+      "postgresql",
+      "pandas",
+      "tableau",
+      "python",
+      "airflow"
+    ],
+    "requirements": [
+      "sql",
+      "python",
+      "apache-spark",
+      "dbt",
+      "snowflake",
+      "airflow",
+      "kafka"
+    ],
+    "gaps": [
+      "apache-spark",
+      "dbt",
+      "snowflake",
+      "kafka"
+    ],
+    "requirement_unmapped": [],
+    "profile_unmapped": [],
+    "certs_named": [],
+    "certs_held": [],
+    "expected_failed_checks": []
+  }
+}

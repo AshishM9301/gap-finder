@@ -1,0 +1,101 @@
+{
+  "id": "pair-21-qa-automation",
+  "edge": "A QA CV: a nice-to-have gap beside three matched requirements.",
+  "cv": {
+    "artifact": "cv.txt",
+    "text": "Fictional candidate CV - QA engineer.\n\nQA engineer for four years.\nWrote integration testing and unit tests in Python with pytest, and ran end-to-end testing in Playwright."
+  },
+  "jd": {
+    "artifact": "jd.txt",
+    "text": "QA Automation Engineer.\n\nRequired: Python, pytest and integration testing.\n\nNice to have: Playwright."
+  },
+  "profile": {
+    "skills": [
+      {
+        "name": "Integration Testing",
+        "quote": "integration testing"
+      },
+      {
+        "name": "unit tests",
+        "quote": "unit tests"
+      },
+      {
+        "name": "Python",
+        "quote": "Python"
+      },
+      {
+        "name": "pytest",
+        "quote": "pytest"
+      },
+      {
+        "name": "End-to-End Testing",
+        "quote": "end-to-end testing"
+      }
+    ],
+    "roles": [
+      {
+        "title": "QA engineer",
+        "quote": "QA engineer for four years"
+      }
+    ],
+    "years": {
+      "value": 4,
+      "quote": "four years"
+    },
+    "education": [],
+    "certifications": []
+  },
+  "requirements": {
+    "skills": [
+      {
+        "name": "Python",
+        "required": true,
+        "min_years": null,
+        "quote": "Python"
+      },
+      {
+        "name": "pytest",
+        "required": true,
+        "min_years": null,
+        "quote": "pytest"
+      },
+      {
+        "name": "Integration Testing",
+        "required": true,
+        "min_years": null,
+        "quote": "integration testing"
+      },
+      {
+        "name": "Playwright",
+        "required": false,
+        "min_years": null,
+        "quote": "Playwright"
+      }
+    ],
+    "min_years": null,
+    "certifications": []
+  },
+  "labels": {
+    "skills_held": [
+      "integration-testing",
+      "unit-testing",
+      "python",
+      "pytest",
+      "end-to-end-testing"
+    ],
+    "requirements": [
+      "python",
+      "pytest",
+      "integration-testing",
+      "playwright"
+    ],
+    "gaps": [
+      "playwright"
+    ],
+    "requirement_unmapped": [],
+    "profile_unmapped": [],
+    "certs_named": [],
+    "certs_held": [],
+    "expected_failed_checks": []
+  }
+}

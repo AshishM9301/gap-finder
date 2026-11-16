@@ -1,0 +1,100 @@
+{
+  "id": "pair-04-duplicate-requirement",
+  "edge": "A JD that names Python twice: both rows count in the coverage denominator.",
+  "cv": {
+    "artifact": "cv.txt",
+    "text": "Fictional candidate CV - python developer.\n\nPython developer for four years, building internal tools with FastAPI and Docker.\nManaged MySQL databases and wrote unit tests with pytest."
+  },
+  "jd": {
+    "artifact": "jd.txt",
+    "text": "Python Developer.\n\nMust have: Python and FastAPI.\nPython is also required for the data tooling team.\n\nNice to have: Docker."
+  },
+  "profile": {
+    "skills": [
+      {
+        "name": "Python",
+        "quote": "Python"
+      },
+      {
+        "name": "FastAPI",
+        "quote": "FastAPI"
+      },
+      {
+        "name": "Docker",
+        "quote": "Docker"
+      },
+      {
+        "name": "MySQL",
+        "quote": "MySQL"
+      },
+      {
+        "name": "unit tests",
+        "quote": "unit tests"
+      }
+    ],
+    "roles": [
+      {
+        "title": "Python developer",
+        "quote": "Python developer for four years"
+      }
+    ],
+    "years": {
+      "value": 4,
+      "quote": "four years"
+    },
+    "education": [],
+    "certifications": []
+  },
+  "requirements": {
+    "skills": [
+      {
+        "name": "Python",
+        "required": true,
+        "min_years": null,
+        "quote": "Python"
+      },
+      {
+        "name": "FastAPI",
+        "required": true,
+        "min_years": null,
+        "quote": "FastAPI"
+      },
+      {
+        "name": "Python",
+        "required": true,
+        "min_years": null,
+        "quote": "Python is also required"
+      },
+      {
+        "name": "Docker",
+        "required": false,
+        "min_years": null,
+        "quote": "Docker"
+      }
+    ],
+    "min_years": null,
+    "certifications": []
+  },
+  "labels": {
+    "skills_held": [
+      "python",
+      "fastapi",
+      "docker",
+      "mysql",
+      "unit-testing"
+    ],
+    "requirements": [
+      "python",
+      "fastapi",
+      "docker"
+    ],
+    "gaps": [],
+    "requirement_unmapped": [],
+    "profile_unmapped": [],
+    "certs_named": [],
+    "certs_held": [],
+    "expected_failed_checks": [
+      "coverage"
+    ]
+  }
+}
