@@ -49,7 +49,7 @@ function Read-EnvFile([string]$Path) {
 
 function Invoke-Compose {
     param([Parameter(ValueFromRemainingArguments = $true)][string[]]$ComposeArgs)
-    & docker compose --env-file $EnvFile -f $Prod @ComposeArgs 2>&1 | Out-Host
+    & docker compose --env-file $EnvFile -f $Prod @ComposeArgs | Out-Host
     return $LASTEXITCODE
 }
 

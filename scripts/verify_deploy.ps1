@@ -53,6 +53,11 @@ function Step([string]$Message) {
     Write-Host "== $Message" -ForegroundColor Cyan
 }
 
+function Skip([string]$Name, [string]$Why) {
+    Write-Host ("  SKIP  {0}" -f $Name) -ForegroundColor Yellow
+    Write-Host ("        {0}" -f $Why)
+}
+
 function Read-EnvFile([string]$Path) {
     $values = @{}
     if (-not (Test-Path -LiteralPath $Path)) { return $values }
@@ -191,6 +196,32 @@ foreach ($name in $emptyNames) {
     if ($null -eq $line -or $line.Split('=', 2)[1].Trim() -ne '') { $notEmpty += $name }
 }
 Check '.env.example lists every secret with an empty value' ($notEmpty.Count -eq 0) ($notEmpty -join ', ')
+
+# --- static: the web bundle carries the origin it was built with --------------------------------
+
+Step "the web bundle's API origin"
+$webImage = $prodConfig.services.web.image
+if ([string]::IsNullOrWhiteSpace($webImage)) { $webImage = 'gap-finder-web:latest' }
+& docker image inspect $webImage *> $null
+$imageExists = ($LASTEXITCODE -eq 0)
+$configuredOrigin = $settings['NEXT_PUBLIC_API_URL']
+$expectedOrigin = if ([string]::IsNullOrWhiteSpace($configuredOrigin)) {
+    'http://localhost:8000'
+}
+else { $configuredOrigin }
+
+if (-not $imageExists) {
+    Skip 'the web bundle carries the API origin it was built with' "the image '$webImage' is not built yet: docker compose build web"
+}
+else {
+    & docker run --rm --entrypoint grep $webImage -r -l -F $expectedOrigin /app/.next/static *> $null
+    Check 'the web bundle carries the API origin it was built with' ($LASTEXITCODE -eq 0) "looked for '$expectedOrigin' in /app/.next/static"
+    if (-not [string]::IsNullOrWhiteSpace($configuredOrigin)) {
+        # The `??` fallback stays in the minified bundle as dead code, so its presence proves
+        # nothing; the configured origin above is the evidence that the build arg took effect.
+        Write-Host "        (the http://localhost:8000 fallback remains as dead code behind the origin - expected)"
+    }
+}
 
 # --- live: the web origin is the one origin -----------------------------------------------------
 

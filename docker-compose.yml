@@ -24,7 +24,11 @@ services:
       - pgdata:/var/lib/postgresql/data
       - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/10-init.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-gapfinder} -d ${POSTGRES_DB:-gapfinder}"]
+      # -h 127.0.0.1 makes this a **TCP** probe. The entrypoint's temporary init server listens on
+      # the unix socket only, so the default socket probe reports "ready" while initdb/init.sql is
+      # still running - and the api then fails its first connection on a new machine
+      # (ConnectionRefusedError: ... 5432). TCP is what the app actually connects to.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${POSTGRES_USER:-gapfinder} -d ${POSTGRES_DB:-gapfinder}"]
       interval: 5s
       timeout: 5s
       retries: 10

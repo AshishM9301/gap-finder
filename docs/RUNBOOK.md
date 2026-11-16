@@ -26,10 +26,16 @@ same hostname, and the cookie is sent to both (a cookie is scoped by **host**, n
 split-host deployment (`app.example.com` + `api.example.com`) would break the session silently —
 the cookie is simply not sent. Do not split the hosts.
 
-TLS is not in this overlay. Put a TLS-terminating proxy in front of the two ports, and set
-`GAPFINDER_ENVIRONMENT=production` so the cookie is `Secure` (`docs/API.md` §1). On plain HTTP
-(localhost smoke test) set `GAPFINDER_ENVIRONMENT=development` — a `Secure` cookie is refused by
-the browser over http, by design.
+TLS is not in this overlay. Put a TLS-terminating proxy in front of the two ports and map **one
+origin** to both: `/api/*` → `api:8000` and everything else → `web:3000` (do not let it buffer the
+SSE stream). Then set `NEXT_PUBLIC_API_URL` to that origin — the release bakes it into the web
+bundle (§2) — and `GAPFINDER_ENVIRONMENT=production` so the cookie is `Secure`
+(`docs/API.md` §1). On plain HTTP (localhost smoke test) set `GAPFINDER_ENVIRONMENT=development` —
+a `Secure` cookie is refused by the browser over http, by design.
+
+**The browser's API origin is a build-time value.** `NEXT_PUBLIC_API_URL` is inlined by Next when the
+web image is built; setting it at runtime does nothing. `scripts/release.ps1` therefore passes it as
+a build arg when the env sets it, and a rebuild is required after changing it.
 
 ---
 
@@ -51,6 +57,7 @@ Edit `.env`:
 | `GAPFINDER_DATA_DIR` | e.g. `/var/lib/gapfinder/data` | the user data, **outside the repository** |
 | `GAPFINDER_BACKUP_DIR` | e.g. `/var/backups/gapfinder` | where `backup.ps1` writes, outside the repository |
 | `GAPFINDER_ENVIRONMENT` | `production` | `Secure` cookies; needs TLS |
+| `NEXT_PUBLIC_API_URL` | `https://gap.example.com` on a remote server | **the API origin the browser talks to.** Next inlines it into the web bundle **at build time**, so the release passes it as a build arg. Leave it unset on a same-machine deployment: the bundle then falls back to `http://localhost:8000`, which is where the app's own host expects the api |
 
 Then one command:
 
@@ -82,7 +89,8 @@ with a score and a band.
 
 `scripts/release.ps1` is the **only** place a migration is applied. No container migrates on boot:
 the images run `uvicorn` / `arq` only, because two replicas racing one migration is how a schema
-breaks. The order is not negotiable:
+breaks. It also builds the web image with `NEXT_PUBLIC_API_URL` as a build arg when the env sets it
+(§8), so the browser gets the right API origin. The order is not negotiable:
 
 1. **`api` migrations** (`alembic_version`) — the api's tables first.
 2. **`ai` migrations** (`alembic_version_ai`) — separately, in the ai service; the ai's session
@@ -195,15 +203,16 @@ on purpose; a hand-edited row makes the `/ops` numbers a lie.
 
 ## 8. Known limits
 
-- **A remote browser and the upload/SSE origin.** The browser's API origin for uploads and the SSE
-  stream is `NEXT_PUBLIC_API_URL`, which Next **inlines at build time**; with no build value the
-  bundle falls back to `http://localhost:8000`. That is exactly right when the browser runs on the
-  same machine as the stack (the product's own posture: local, privacy-first), and it is **wrong**
-  for a remote server. Until the web image takes the value as a build arg, a remote deployment
-  should be reached through an SSH tunnel
-  (`ssh -L 3000:localhost:3000 -L 8000:localhost:8000 <host>`), or the web image must be rebuilt
-  with the origin baked in. The server-side `/api/*` rewrite works remotely either way.
-- **One host, no TLS in the overlay.** Terminate TLS in front (§1).
+- **The web bundle's API origin is fixed at build time** (fixed in T-045b, with one rule to know).
+  The web image now takes `NEXT_PUBLIC_API_URL` as a **build arg**; `release.ps1` passes it
+  automatically from the env, so a remote deployment sets
+  `NEXT_PUBLIC_API_URL=https://gap.example.com` and rebuilds. With the value **unset** the bundle
+  falls back to `http://localhost:8000`, which is exactly right when the browser runs on the app's
+  own machine (the product's posture). Changing the value later needs a rebuild, not a restart — and
+  an `up -d` alone will not change it. `verify_deploy.ps1` proves the bundle carries the origin it
+  was built with.
+- **One host, no TLS in the overlay.** Terminate TLS in front (§1). The web app and the API stay on
+  one hostname: the session cookie is host-only, so a second hostname silently loses the session.
 - **The `ai` service has no public port**, so `/admin/usage` and `/admin/jobs/{id}` are reachable
   only from inside the stack. `/ops` goes through the api relay.
 - **No automatic backups.** §4 is a script and the host's scheduler; that is deliberate (no
@@ -214,9 +223,9 @@ on purpose; a hand-edited row makes the `/ops` numbers a lie.
 ## 9. Release checklist
 
 ```
-[ ] ./scripts/verify_deploy.ps1 -EnvFile <env>            # static: overlay, images, secrets
+[ ] ./scripts/verify_deploy.ps1 -EnvFile <env>            # static: overlay, images, secrets, bundle origin
 [ ] ./scripts/backup.ps1                                  # before a release that migrates
-[ ] ./scripts/release.ps1                                 # migrate -> seed (twice) -> start
+[ ] ./scripts/release.ps1                                 # build (with the origin) -> migrate -> seed (twice) -> start
 [ ] ./scripts/verify_deploy.ps1 -Live -Job                # the deploy's own acceptance test
 [ ] ./scripts/restore.ps1 -From <backup> -Database gapfinder_restore    # the backup still restores
 ```

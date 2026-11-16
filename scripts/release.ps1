@@ -59,7 +59,7 @@ function Read-EnvFile([string]$Path) {
 # progress to stderr; merging it keeps a native stderr line from surfacing as a PowerShell error.
 function Invoke-Compose {
     param([Parameter(ValueFromRemainingArguments = $true)][string[]]$ComposeArgs)
-    & docker compose --env-file $script:EnvFile -f $script:Prod @ComposeArgs 2>&1 | Out-Host
+    & docker compose --env-file $script:EnvFile -f $script:Prod @ComposeArgs | Out-Host
     return $LASTEXITCODE
 }
 
@@ -113,6 +113,47 @@ if ([string]::IsNullOrWhiteSpace($settings['AI_MANAGER_API_KEY']) -or
     Write-Host 'warning: AI_MANAGER_API_KEY / AI_WORKER_API_KEY are empty - the stack will start, but' -ForegroundColor Yellow
     Write-Host '         every analysis will fail at its first model call.' -ForegroundColor Yellow
 }
+else {
+    # A key without a model is the failure this pre-flight exists for: the service falls back to
+    # its built-in default (a BARE slug such as `deepseek-v4-pro`), the gateway rejects the call,
+    # and forty seconds into the first analysis the user sees "The profile extraction call failed."
+    # The model identity is a product decision, so a production release has to state it.
+    $missingModels = @()
+    foreach ($role in @(
+            [pscustomobject]@{ Key = 'AI_MANAGER_API_KEY'; Models = @('AI_MANAGER_MODEL', 'AI_MANAGER_FAST_MODEL') },
+            [pscustomobject]@{ Key = 'AI_WORKER_API_KEY'; Models = @('AI_WORKER_MODEL', 'AI_WORKER_FAST_MODEL') }
+        )) {
+        if ([string]::IsNullOrWhiteSpace($settings[$role.Key])) { continue }
+        foreach ($name in $role.Models) {
+            if ([string]::IsNullOrWhiteSpace($settings[$name])) { $missingModels += $name }
+        }
+    }
+    if ($missingModels.Count -gt 0) {
+        $message = "the env file sets a provider key but not its model name(s): " +
+            ($missingModels -join ', ') + "." + [Environment]::NewLine +
+            "         The service would fall back to its built-in default (a bare slug), which an " +
+            "OpenRouter-style gateway rejects - the job then fails at its first model call." +
+            [Environment]::NewLine +
+            "         Set them, e.g. AI_MANAGER_MODEL=minimax/minimax-m3.1-flash and " +
+            "AI_WORKER_MODEL=deepseek/deepseek-v4-pro (see .env.example)."
+        Fail $message
+    }
+    Write-Host "models:    manager $($settings['AI_MANAGER_MODEL']) / $($settings['AI_MANAGER_FAST_MODEL'])"
+    Write-Host "           worker  $($settings['AI_WORKER_MODEL']) / $($settings['AI_WORKER_FAST_MODEL'])"
+}
+
+# The browser's API origin is baked into the web bundle at build time (Next inlines NEXT_PUBLIC_*),
+# so it has to reach `docker compose build` as a build arg - a runtime value would do nothing.
+$browserOrigin = $settings['NEXT_PUBLIC_API_URL']
+$publicOrigin = $settings['GAPFINDER_PUBLIC_ORIGIN']
+if ([string]::IsNullOrWhiteSpace($browserOrigin)) {
+    if (-not [string]::IsNullOrWhiteSpace($publicOrigin) -and
+        $publicOrigin -notmatch '^https?://(localhost|127\.0\.0\.1)(:|\z|/)') {
+        Write-Host "warning: GAPFINDER_PUBLIC_ORIGIN is $publicOrigin but NEXT_PUBLIC_API_URL is unset." -ForegroundColor Yellow
+        Write-Host '         The web bundle will upload to http://localhost:8000 - the BROWSER''s own machine,' -ForegroundColor Yellow
+        Write-Host '         not this server. Set NEXT_PUBLIC_API_URL to the public API origin and rebuild.' -ForegroundColor Yellow
+    }
+}
 
 if ((Invoke-Compose config --quiet) -ne 0) { Fail 'docker-compose.prod.yml is not a valid compose file.' }
 Write-Host "env:       $script:EnvFile"
@@ -123,7 +164,20 @@ Write-Host 'compose:   docker-compose.prod.yml (valid)'
 
 if (-not $SkipBuild) {
     Step 'build the images (the same Dockerfiles as dev)'
-    if ((Invoke-Compose build) -ne 0) { Fail 'docker compose build failed.' }
+    # Next INLINES NEXT_PUBLIC_* at build time: the browser's API origin must be a build arg, not a
+    # runtime value. With the env unset, nothing is passed and the bundle keeps its
+    # http://localhost:8000 fallback (right when the browser runs on the app's own host).
+    if (-not [string]::IsNullOrWhiteSpace($browserOrigin)) {
+        Write-Host "browser API origin: $browserOrigin (baked into the web bundle)"
+        if ((Invoke-Compose build --build-arg "NEXT_PUBLIC_API_URL=$browserOrigin" web) -ne 0) {
+            Fail 'docker compose build failed (web).'
+        }
+        if ((Invoke-Compose build api ai worker) -ne 0) { Fail 'docker compose build failed (api/ai/worker).' }
+    }
+    else {
+        Write-Host 'browser API origin: the built-in http://localhost:8000 (same-machine deployment)'
+        if ((Invoke-Compose build) -ne 0) { Fail 'docker compose build failed.' }
+    }
 }
 
 # --- the database must be up before anything can migrate ----------------------------------------

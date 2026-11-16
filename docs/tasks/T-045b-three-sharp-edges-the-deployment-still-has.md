@@ -1,9 +1,9 @@
 # T-045b · Three sharp edges the deployment still has
 
-- status: ready
+- status: review
 - quest: Q4
 - depends: T-045
-- owner: -
+- owner: s-20261116-1116
 - updated: 2026-11-16
 - files: docker-compose.yml, apps/web/Dockerfile, apps/web/.dockerignore, scripts/release.ps1, scripts/verify_deploy.ps1, docs/RUNBOOK.md
 
@@ -36,24 +36,45 @@ verifying T-045; none of them is a product defect, and each is a handful of line
 
 ## Done when
 
-- [ ] the **dev overlay's** postgres healthcheck probes **TCP** (`pg_isready -h 127.0.0.1`), like the
-      prod overlay's — and `docker compose config` still parses
-- [ ] the **web image** takes the browser's API origin as a **build arg** (or the web `.dockerignore`
+- [x] the **dev overlay's** postgres healthcheck probes **TCP** (`pg_isready -h 127.0.0.1`), like the
+      prod overlay's — and `docker compose config` still parses → `docker-compose.yml` now says
+      `pg_isready -h 127.0.0.1 -U … -d …` with the reason in a comment; `docker compose config` exit
+      0; the recreated container's config is
+      `["CMD-SHELL","pg_isready -h 127.0.0.1 -U gapfinder -d gapfinder"]` and it reports **healthy**
+- [x] the **web image** takes the browser's API origin as a **build arg** (or the web `.dockerignore`
       stops excluding the value the build needs), and a build with
       `NEXT_PUBLIC_API_URL=https://gap.example.com` really puts that origin in the bundle — a test
-      asserts it (the bundle is inspectable: `grep` the built JS for the origin)
-- [ ] the build arg is **documented** in the web's Dockerfile comment and in `docs/RUNBOOK.md` §8,
+      asserts it (the bundle is inspectable: `grep` the built JS for the origin) → `ARG
+      NEXT_PUBLIC_API_URL` before `RUN pnpm build` in `apps/web/Dockerfile`; a build with the arg
+      produced `…(t.internalUrl??"https://gap.example.com"??"http://localhost:8000")` in
+      `/app/.next/static/chunks/*.js`, and `verify_deploy.ps1`'s new bundle check passes on it
+- [x] the build arg is **documented** in the web's Dockerfile comment and in `docs/RUNBOOK.md` §8,
       and the **default** (no arg) still produces the current behaviour (`http://localhost:8000`) so
-      the same-machine deployment is unchanged
-- [ ] the release **pre-flight** refuses an env file that leaves the provider **model names** unset
-      (or that sets a key without a model) — with a message that names what is missing
-- [ ] the pre-flight still accepts a complete env file (the release works)
-- [ ] `scripts/verify_deploy.ps1` gains a check for the web image's API origin (the bundle carries the
-      origin it was built with) — or a note saying why it cannot
-- [ ] `docs/RUNBOOK.md` §8's "known limits" is updated: the remote-origin item is now **fixed** (or
-      says exactly what the operator must do at build time)
-- [ ] the **dev** stack still comes up on this machine (`./scripts/dev.ps1` → exit 0, six services up)
-- [ ] nothing in `apps/api/app/**` or `apps/ai/app/**` changed
+      the same-machine deployment is unchanged → Dockerfile comment + §1/§8/§9; a no-arg build's
+      bundle still carries `http://localhost:8000` (checked by grep and by `verify_deploy.ps1` with
+      the repo's own `.env`)
+- [x] the release **pre-flight** refuses an env file that leaves the provider **model names** unset
+      (or that sets a key without a model) — with a message that names what is missing → it refuses
+      with `the env file sets a provider key but not its model name(s): AI_MANAGER_MODEL,
+      AI_MANAGER_FAST_MODEL, AI_WORKER_MODEL, AI_WORKER_FAST_MODEL.` and exit 1
+- [x] the pre-flight still accepts a complete env file (the release works) → the full release ran:
+      `models: manager minimax/minimax-m3.1-flash / minimax/minimax-m3`, `worker
+      deepseek/deepseek-v4-pro / deepseek/deepseek-v4.1-flash-1017`, `browser API origin:
+      https://gap.example.com (baked into the web bundle)`, then 0002/0006, the seed 350 ×2 and six
+      healthy services
+- [x] `scripts/verify_deploy.ps1` gains a check for the web image's API origin (the bundle carries the
+      origin it was built with) — or a note saying why it cannot → `the web bundle carries the API
+      origin it was built with` (greps `/app/.next/static` in the built image; SKIPs with a reason
+      when the image is not built yet)
+- [x] `docs/RUNBOOK.md` §8's "known limits" is updated: the remote-origin item is now **fixed** (or
+      says exactly what the operator must do at build time) → §8's first item is "fixed in T-045b",
+      with the build-arg rule and "changing it needs a rebuild, not a restart"; §1 and §2 say the
+      same
+- [x] the **dev** stack still comes up on this machine (`./scripts/dev.ps1` → exit 0, six services up)
+      → exit 0, six services up, `http://localhost:3000/api/v1/health` →
+      `{"status":"ok","db":"ok","redis":"ok"}`
+- [x] nothing in `apps/api/app/**` or `apps/ai/app/**` changed → `git diff --stat` touches only the
+      web Dockerfile, the dev compose file, three docs and the two scripts
 
 ## Files you may touch
 
@@ -93,7 +114,99 @@ verifying T-045; none of them is a product defect, and each is a handful of line
 
 ## Work log
 
+- 2026-11-16 s-20261116-1116: claimed. Fixed the dev probe, added the web build arg (and the
+  release plumbing for it) and the model-name pre-flight; added the bundle check to
+  `verify_deploy.ps1`; updated the Dockerfile comment and RUNBOOK §1/§2/§8/§9.
+
 ## Report
+
+### 2026-11-16 · worker s-20261116-1116
+
+- **changed**
+  - `docker-compose.yml` — the postgres healthcheck is now a **TCP** probe
+    (`pg_isready -h 127.0.0.1`), with the init-server reason in a comment. Nothing else in the dev
+    overlay changed.
+  - `apps/web/Dockerfile` — `ARG NEXT_PUBLIC_API_URL` immediately before `RUN pnpm build`, with a
+    comment explaining that Next inlines it at build time, that unset keeps the
+    `http://localhost:8000` fallback, and how a remote build passes it. No `ENV`: the value stays
+    a build-time constant, out of the runtime image.
+  - `scripts/release.ps1` — the pre-flight now **refuses** an env file that sets a provider key but
+    leaves that role's model name(s) empty (naming each missing variable), prints the resolved
+    models, and warns when `GAPFINDER_PUBLIC_ORIGIN` is remote while `NEXT_PUBLIC_API_URL` is unset.
+    The build step passes `--build-arg NEXT_PUBLIC_API_URL=…` to the **web** image when the env sets
+    it, and builds api/ai/worker normally; with it unset it builds everything with no arg (the
+    current behaviour).
+  - `scripts/verify_deploy.ps1` — a new check: the built web image's `/app/.next/static` carries the
+    API origin the env says it was built with (`SKIP` with a reason when the image is not built).
+  - `docs/RUNBOOK.md` — §1 (the origin is a build-time value, one origin in front), §2 (the env-table
+    row for `NEXT_PUBLIC_API_URL`), §3 (the release builds with it), §8 (the remote-origin limit is
+    **fixed**, with the rule), §9 (the checklist).
+  - `docs/tasks/README.md` + this file — the row, the work log, this report.
+
+- **verified** (real output, in order)
+  - `docker compose config --quiet` → exit 0; `docker compose up -d postgres` recreated the
+    container and `docker inspect … .Config.Healthcheck.Test` → `["CMD-SHELL","pg_isready -h
+    127.0.0.1 -U gapfinder -d gapfinder"]`; it reports **healthy**.
+  - **the bundle, with no arg** (the same-machine default):
+    `docker compose build web` → `docker run --rm --entrypoint grep gap-finder-web:latest -r -l -F
+    "http://localhost:8000" /app/.next/static` → `/app/.next/static/chunks/2ymm_f3nog1db.js`
+    (found).
+  - **the bundle, with the arg**:
+    `docker compose build --build-arg NEXT_PUBLIC_API_URL=https://gap.example.com web` →
+    `grep -o -E '.{30}(https://gap\.example\.com|http://localhost:8000).{20}'` →
+    ```
+    (t={}){return(t.internalUrl??"https://gap.example.com"??"http://localhost
+    ```
+    i.e. the origin is inlined where the code uses it and the old literal survives only as the dead
+    `??` fallback.
+  - **the pre-flight refusal** (an env with the keys but no model names):
+    ```
+    == pre-flight
+    release failed: the env file sets a provider key but not its model name(s): AI_MANAGER_MODEL,
+             AI_MANAGER_FAST_MODEL, AI_WORKER_MODEL, AI_WORKER_FAST_MODEL.
+    …exit=1
+    ```
+  - **the pre-flight accepts a complete env, and the release works end to end** (fresh project,
+    fresh volumes, `NEXT_PUBLIC_API_URL=https://gap.example.com`):
+    ```
+    models:    manager minimax/minimax-m3.1-flash / minimax/minimax-m3
+               worker  deepseek/deepseek-v4-pro / deepseek/deepseek-v4.1-flash-1017
+    browser API origin: https://gap.example.com (baked into the web bundle)
+    → 0002 (head)   → 0006 (head)   skill_catalog: 350 rows (stable across two runs)
+    release complete: web http://localhost:3100  api http://localhost:8100/api/v1/health
+    ```
+  - `./scripts/verify_deploy.ps1 -EnvFile <prod env> -Live -Job` → **22 passed, 0 failed**, including
+    `the web bundle carries the API origin it was built with` (`https://gap.example.com`) and the
+    live path (session cookie on the web origin, upload **201**, job **202 → done**, report **200
+    score=100.0 band=strong**).
+  - **the default is restored and checked:** the prod stack torn down, `docker compose build web`
+    again (no arg), then `./scripts/verify_deploy.ps1 -EnvFile .env` → **12 passed**, and its bundle
+    check looked for and found **`http://localhost:8000`**.
+  - **dev still works:** `./scripts/dev.ps1` → exit 0, six services up;
+    `http://localhost:3000/api/v1/health` → `{"status":"ok","db":"ok","redis":"ok"}`.
+  - `docker compose exec -T ai pytest -q tests/golden` → `15 passed` (nothing in `apps/**` changed,
+    but the stack was rebuilt on this machine).
+  - `git diff --stat` → the web Dockerfile, `docker-compose.yml`, three docs and two scripts; **no**
+    `apps/api/app/**` or `apps/ai/app/**`.
+
+- **issues**
+  - **One of my own assertions was wrong, and it is worth recording:** I first made
+    `verify_deploy.ps1` assert that a configured origin *removes* `http://localhost:8000` from the
+    bundle. It does not — webpack inlines the value into the `??` expression and leaves the old
+    string as dead code. The honest check is the positive one the brief asks for (the configured
+    origin is in the bundle); the fallback's presence proves nothing either way. The script prints a
+    note saying so, so nobody "fixes" it back.
+  - **The `NEXT_PUBLIC_API_URL` row in `.env.example`** still reads `http://localhost:8000` (a dev
+    value, unchanged by this task). On a remote server the operator replaces it with the public
+    origin; the release bakes it and warns if the public origin is remote while it is unset.
+  - **`docker-compose.prod.yml` was not touched**, as the brief requires: the build arg reaches the
+    web image through `release.ps1`'s `build --build-arg`, so the overlay stays exactly as the
+    manager verified it.
+  - The dev overlay's probe change only takes effect when the postgres container is **recreated**
+    (`docker compose up -d postgres` did that here); an operator on an older container sees the old
+    probe until then.
+
+- **next:** **T-046** ("New JD") is the last Q4 feature. Nothing else is open from this one.
 
 ## Blocker
 
