@@ -82,7 +82,8 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 
 | ID | Task | Status | Owner | Depends | Brief |
 |---|---|---|---|---|---|
-| T-047 | The chain must survive a real resume (the quote locator, the two prompts, the exclusion policy) | [ ] | - | T-024, T-025 | [T-047](T-047-the-chain-must-survive-a-real-resume.md) |
+| T-047 | The chain must survive a real resume (the quote locator, the two prompts, the exclusion policy) | [x] | - | T-024, T-025 | [T-047](T-047-the-chain-must-survive-a-real-resume.md) |
+| T-050 | The years claim must not kill the analysis (T-047's remainder) | [ ] | - | T-047 | [T-050](T-050-the-years-claim-must-not-kill-the-analysis.md) |
 | T-048 | Nothing vanishes: the report says what the catalogue could not name | [ ] | - | T-047, T-033 | [T-048](T-048-nothing-vanishes.md) |
 | T-049 | The loader tells the truth (the pulse, the current step, the shape of what is coming) | [ ] | - | T-040 | [T-049](T-049-the-loader-tells-the-truth.md) |
 
@@ -101,19 +102,25 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
   (the JD prompt says the opposite: *"keep skill names as written"*); (3) **one unsupported item out
   of ~15 killed the whole analysis** after two calls and ~14 500 tokens. Two unrelated models
   produced the **same** rejected claim on the same document ⇒ the prompt is the driver.
+  The worker's fix (T-047) closed (2) and (3) and half of (1); the manager's rework found **two
+  more**: the folded comparison is **one axis short** (the PDF's text layer drops the separator at a
+  line break — *"VishakhapatnamMay"* — so the quote is the document's own words but no longer a
+  substring), and the **years claim** is the last path that can still kill a run.
   **T-047** fixes the chain, **T-048** makes the report show what the catalogue could not name
   (today those skills **vanish silently** — the matcher computes them, the payload drops them), and
   **T-049** fixes the loader (the user: *"the loader bad jumps should have pulse some thing like
   that"*).
-- **T-047 is back with the worker** (the manager's first pass: the work is real and most boxes
-  pass, but the **Goal** is not met — the user's live retrial at 09:49 still died). The fix list:
-  the **years claim** is the only fatal path left (the item loops catch both evidence failures,
-  so the years quote is what kills the run); the folded comparison is **one axis short** (the PDF's
-  text layer drops the separator at a line break — "VishakhapatnamMay" — so the roles were all
-  dropped); the **repair prompt** must name which claim failed and say "character for character,
-  including any `+`" (the CV says *"5+ years"*); the **JD chain** needs the same per-item
-  exclusion; and a **dropped item must reach the user** — the chain's warnings stop at an artefact
-  (the manager's own brief was wrong about that; T-048's brief now carries it).
+- **T-047 is done** (every `## Done when` box passes — the locator's tolerance with the offsets on
+  the original text, the per-item exclusion with the quote never echoed, both prompts saying what
+  the validator enforces, the two golden edges, the baseline byte-identical, ai **299 passed, 9
+  skipped** with no key). The manager's verification found **three things the brief's boxes did not
+  ask for**, and they carry to **T-050**: the **years claim** is the last path that can still kill a
+  run (the user's live retrial at 09:49 died there — *"The model cited evidence that is not in the
+  document."*); the folded comparison is **one axis short** (the PDF's text layer drops the
+  separator at a line break — *"VishakhapatnamMay"* — so all five roles were dropped in one run);
+  and the **JD chain** still kills the analysis. The manager's own brief was also wrong about one
+  thing — the chain's warnings do **not** reach the report (they stop at an artefact); **T-048**'s
+  brief now carries that.
 - **"New JD" works** (T-046): the report page's **top** action bar carries the button; it opens
   **the wizard's own JD field** (the same component, the same 20 000 cap); submitting it analyses
   **the same resume** — the manager proved it in the browser from the **network log**: both job
@@ -134,7 +141,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
   `./scripts/dev.ps1`.
 - **The deployment works**: the manager ran the whole release **twice** from **fresh volumes** on a
   second compose project — pre-flight → build → TCP wait → **both** migrations (api 0002, ai 0006) →
-  **the catalogue seeded twice (350 rows, stable)** → six services healthy → **21 passed, 0 failed**
+  **the catalogue seeded twice (350 rows, stable)** → six services healthy → **22 passed, 0 failed**
   live (the cookie comes back on the web origin, the upload lands under the host data dir, the report
   comes back with a score and a band) → **15 passed, 0 failed** on the backup/restore proof (the
   restore refuses to overwrite a scratch database without `-Force`). Two failure paths were observed
@@ -144,9 +151,11 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
   **"OWASP Top 10"** now resolves. The fix's cost is exactly **two** catalogue rows changing key —
   and every canonical *and* every alias still resolves to its own skill. The **baseline did not
   move**; the dataset's label did.
-- **The gate is green and free**: the six metrics are **1.000**, the ai suite runs **277 passed,
-  8 skipped** with **no key**, and CI references **no secret** (a step fails the build if one ever
-  appears). The dataset is **22 pairs** with the hard edges.
+- **The gate is green and free**: the six metrics are **1.000**, the ai suite runs **299 passed,
+  9 skipped** with **no key** (**305 passed, 3 skipped** with one — the three skips are the two
+  "the docs are not in the image" ones and the intermittent *"the provider returned no reasoning"*),
+  and CI references **no secret** (a step fails the build if one ever appears). The dataset is
+  **22 pairs** with the hard edges.
 - **`/ops` works**: the aggregate matches the ledger **exactly** (the manager recomputed it by
   hand), the page shows the tokens and the failures **first** and the spend as **"unknown (no price
   table)"**, the drill-down opens a job, and the page scores **1.00 with zero Lighthouse
@@ -2034,4 +2043,4 @@ table.
 
 | # | found in | symptom | manager's own diagnosis | fix | status |
 |---|---|---|---|---|---|
-| — | — | — | — | — | — |
+| 1 | a user's PDF resume (2026-11-16) — the first task it ever reached | the analysis died with *"The cited evidence does not support the claim."*; four attempts, ~14 500 tokens each, no report | **ours, not the model's**: the quote locator matched exactly (a wrapped PDF line and an em dash), the profile prompt contradicted the validator (*"normalise skill names"*), and one unsupported item out of ~15 killed the whole run. Two unrelated models produced the **same** rejected claim ⇒ the prompt | **T-047** — **done** (every box passes); the remainder (the years claim is still the last fatal path, the folded comparison is one axis short, the JD chain has no exclusion) is **T-050**; **T-048** carries the excluded items to the user | **open** (T-050, T-048) |

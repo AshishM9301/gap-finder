@@ -413,10 +413,15 @@ gap-finder/
   which contradicts the validator that wants the claim inside its quote (the JD prompt says the
   opposite: *"keep skill names as written"*); (3) **one unsupported item out of ~15 killed the whole
   analysis** after two calls and ~14 500 tokens. Two unrelated models produced the **same**
-  rejected claim on the same document ⇒ the prompt is the driver. **T-047** (the chain must survive
-  a real resume) · **T-048** (nothing vanishes — the matcher computes the `unmapped` bucket and the
-  payload **drops it**, so a skill the catalogue cannot name **disappears silently**) · **T-049**
-  (the loader tells the truth: a pulse, the current step, the shape of what is coming).
+  rejected claim on the same document ⇒ the prompt is the driver. **T-047** is **done** (every box
+  passes) — the locator's tolerance, the per-item exclusion and both prompts; the manager's
+  verification found three things the boxes did not ask for and they carry to **T-050** (the
+  **years claim** is still the last path that can kill a run; the folded comparison is one axis
+  short — the PDF's text layer drops the separator at a line break; the **JD chain** still kills
+  the analysis). **T-048** makes the report show what the catalogue could not name **and** the
+  claims the chain could not evidence (today the matcher computes the `unmapped` bucket and the
+  payload **drops it**, so a skill the catalogue cannot name **disappears silently**).
+  **T-049** (the loader tells the truth: a pulse, the current step, the shape of what is coming).
   **The dev stack is one command**: `copy .env.example .env`, fill the two keys, `./scripts/dev.ps1`
   (build → migrate both trees → seed the catalogue → start → wait).
 - **Q3 · Matching & score is complete** (`docs/quests/Q3-matching-and-score.md`): **T-030** (the

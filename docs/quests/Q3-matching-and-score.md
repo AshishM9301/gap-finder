@@ -1,6 +1,6 @@
 # Q3 · Matching & score
 
-- **status:** open
+- **status:** done (2026-11-15 — every task verified by the manager: **T-030** … **T-035**)
 - **goal:** skills match, the score is computed by code, gaps become courses and certifications, and
   the result passes the self-check gate.
 
