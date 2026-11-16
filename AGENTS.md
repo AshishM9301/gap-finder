@@ -401,8 +401,11 @@ gap-finder/
   **Q3 is complete** (2026-11-15): T-030 … T-035, every task verified by the manager — the
   catalogue (350 skills, 203 courses, no dead links), the matcher, the score, the report row and
   the learning plan, and the gate (six checks, **one** repair pass, the doubt made visible).
-  **Next: Q4's briefs** — they are **written** (T-040 … T-046, seven files). **Next task: T-040**,
-  the report page. **Q4 · Report & polish is open.**
+  **Next task: T-042** (the `/ops` page) — spend, latency and failures **per model and per step**,
+  with a per-job drilldown; it needs a **new aggregate endpoint** on the ai service. The report page
+  (T-040) and the download (T-041) are done: the **Analyse** button is live, the four tabs render,
+  the SSE is **resumable**, both pages score **1.00 with zero Lighthouse violations**, the download
+  works in Markdown and JSON, and **"End session"** really deletes everything.
 - **Q3 · Matching & score is complete** (`docs/quests/Q3-matching-and-score.md`): **T-030** (the
   skill catalogue) → **T-030b** (the course and certification coverage) → **T-030c** (the missing
   common skills) → **T-031** (canonicalisation + the matcher) → **T-032** (the score) → **T-033**

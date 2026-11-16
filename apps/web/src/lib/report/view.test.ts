@@ -3,6 +3,7 @@ import test from "node:test";
 
 import type { JobEvent, JobReport } from "@/lib/api/client";
 
+import { downloadPath } from "../api/client.ts";
 import {
   analyseState,
   applyEvent,
@@ -242,6 +243,15 @@ test("a failed event is a failed phase", () => {
   assert.equal(state.phase, "failed");
   assert.equal(jobPhase("failed"), "failed");
   assert.equal(jobPhase(undefined), "empty");
+});
+
+test("the two download buttons point at the api's formats", () => {
+  assert.equal(downloadPath("job-1", "md"), "/api/v1/jobs/job-1/download?format=md");
+  assert.equal(downloadPath("job-1", "json"), "/api/v1/jobs/job-1/download?format=json");
+  assert.equal(
+    downloadPath("job/1", "json"),
+    "/api/v1/jobs/job%2F1/download?format=json",
+  );
 });
 
 test("the page shows only the payload: a marker outside it never reaches the view", () => {

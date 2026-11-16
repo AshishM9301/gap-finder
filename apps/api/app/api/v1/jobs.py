@@ -273,21 +273,113 @@ async def cancel_job(
 
 
 def _to_markdown(report: dict[str, Any]) -> str:
-    lines = ["# gap-finder report", ""]
-    if "score" in report or "band" in report:
-        lines.append(f"**Score:** {report.get('score', '—')} ({report.get('band', '—')})")
-    for heading, key in (
-        ("Matched", "matched"),
-        ("Missing", "missing"),
-        ("Excess", "excess"),
-        ("Learning plan", "learning_plan"),
-        ("Tips", "tips"),
-        ("Fit summary", "fit_summary"),
-    ):
-        value = report.get(key)
-        if value:
-            lines.extend(["", f"## {heading}", ""])
-            lines.append(value if isinstance(value, str) else json.dumps(value, indent=2))
+    """The whole report, rendered — the file says what the page says, including the doubt."""
+    lines: list[str] = ["# gap-finder report", ""]
+
+    score = report.get("score")
+    band = report.get("band")
+    lines.append(f"**Score:** {score if score is not None else '-'} / 100 — {band or '-'}")
+    if report.get("created_at"):
+        lines.append(f"**Created:** {report['created_at']}")
+    models = report.get("models") or {}
+    if models:
+        lines.append("**Models:** " + ", ".join(f"{role}: {name}" for role, name in models.items()))
+
+    if report.get("low_confidence"):
+        checks = ", ".join(report.get("failed_checks") or []) or "unnamed"
+        lines.extend(
+            [
+                "",
+                f"> **Low confidence** — the self-check failed: {checks}. The numbers are still "
+                "the computed ones.",
+            ]
+        )
+
+    factors = report.get("factors") or {}
+    if factors:
+        lines.extend(["", "## Factors", ""])
+        lines.extend(f"- {key.replace('_', ' ')}: {value}" for key, value in factors.items())
+
+    matched = report.get("matched") or []
+    lines.extend(["", f"## Matched ({len(matched)})", ""])
+    for entry in matched:
+        lines.extend(
+            [
+                f"- **{entry.get('skill', '')}**",
+                f"  - the job says: \u201c{entry.get('jd_evidence', '')}\u201d",
+                f"  - your document says: \u201c{entry.get('doc_evidence') or '-'}\u201d",
+            ]
+        )
+
+    missing = report.get("missing") or []
+    lines.extend(["", f"## Gaps ({len(missing)})", ""])
+    for entry in missing:
+        requirement = "required" if entry.get("required") else "nice to have"
+        lines.append(
+            f"- **{entry.get('skill', '')}** ({requirement}, importance "
+            f"{entry.get('importance', '-')})"
+        )
+        lines.append(f"  - the job says: \u201c{entry.get('jd_evidence', '')}\u201d")
+        courses = entry.get("courses") or []
+        if courses:
+            lines.append("  - courses:")
+            for course in courses:
+                price = "free" if course.get("free") else f"${course.get('price_usd', 0)}"
+                lines.append(
+                    f"    - {course.get('name')} — {course.get('provider')}, "
+                    f"{course.get('hours')} h, {price} — {course.get('url')}"
+                )
+        else:
+            lines.append("  - courses: none in the catalogue yet")
+        certs = entry.get("certs") or []
+        if certs:
+            lines.append(
+                "  - certifications: " + ", ".join(str(cert.get("name")) for cert in certs)
+            )
+
+    excess = report.get("excess") or []
+    if excess:
+        lines.extend(
+            [
+                "",
+                f"## Excess ({len(excess)})",
+                "",
+                *[f"- {entry.get('skill', '')}" for entry in excess],
+            ]
+        )
+
+    certifications = report.get("certs_required") or []
+    if certifications:
+        lines.extend(["", "## Certifications", ""])
+        for cert in certifications:
+            requirement = "required" if cert.get("required") else "preferred"
+            held = "held" if cert.get("held") else "missing"
+            lines.append(
+                f"- **{cert.get('name')}** — {requirement}, {held}; issuer: "
+                f"{cert.get('issuer') or 'unknown'}"
+            )
+            lines.append(f"  - the job says: \u201c{cert.get('evidence', '')}\u201d")
+            if cert.get("held"):
+                lines.append(f"  - your CV says: \u201c{cert.get('held_evidence') or '-'}\u201d")
+
+    plan = report.get("learning_plan") or []
+    lines.extend(["", "## Learning plan", ""])
+    if plan:
+        for step in plan:
+            prereqs = ", ".join(step.get("prereqs") or []) or "none"
+            cost = "free" if step.get("free") else "paid"
+            lines.append(
+                f"{step.get('step')}. **{step.get('skill')}** — {step.get('est_hours')} h, "
+                f"{cost}; prerequisites: {prereqs}"
+            )
+    else:
+        lines.append("No gaps — nothing to plan.")
+
+    tips = report.get("tips") or []
+    lines.extend(["", "## Resume tips", ""])
+    lines.extend([f"- {tip}" for tip in tips] or ["- none"])
+
+    lines.extend(["", "## Fit summary", "", str(report.get("fit_summary") or "")])
     return "\n".join(lines) + "\n"
 
 

@@ -369,6 +369,11 @@ export function getJobResult(jobId: string, options: RequestOptions = {}): Promi
   return request<JobReport>(`/api/v1/jobs/${encodeURIComponent(jobId)}/result`, options);
 }
 
+/** The same-origin download path; the response carries the file name and content type. */
+export function downloadPath(jobId: string, format: "md" | "json" = "md"): string {
+  return `/api/v1/jobs/${encodeURIComponent(jobId)}/download?format=${format}`;
+}
+
 export function cancelJob(jobId: string, options: RequestOptions = {}): Promise<JobStatus> {
   return request<JobStatus>(`/api/v1/jobs/${encodeURIComponent(jobId)}/cancel`, {
     ...options,
@@ -381,10 +386,7 @@ export function downloadJob(
   format: "md" | "json" = "md",
   options: RequestOptions = {},
 ): Promise<Blob> {
-  return requestBlob(
-    `/api/v1/jobs/${encodeURIComponent(jobId)}/download?format=${format}`,
-    options,
-  );
+  return requestBlob(downloadPath(jobId, format), options);
 }
 
 /**

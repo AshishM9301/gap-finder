@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
 import {
+  downloadPath,
   getJob,
   getJobResult,
   openJobEvents,
@@ -17,10 +19,32 @@ import {
   type ProgressState,
 } from "@/lib/report/view";
 import { markSessionActive } from "@/lib/session/active";
+import { EndSession } from "../end-session";
 import { ReportTabs } from "./report-tabs";
 import { ScoreHeader } from "./score-header";
 
 const TERMINAL = new Set(["done", "failed", "cancelled"]);
+
+function Downloads({ jobId }: Readonly<{ jobId: string }>) {
+  return (
+    <div className="flex flex-wrap gap-2">
+      <a
+        className="rounded-full border border-(--line) px-4 py-2 text-sm font-medium text-(--ink) hover:border-(--ink)"
+        href={downloadPath(jobId, "md")}
+        download
+      >
+        Download Markdown
+      </a>
+      <a
+        className="rounded-full border border-(--line) px-4 py-2 text-sm font-medium text-(--ink) hover:border-(--ink)"
+        href={downloadPath(jobId, "json")}
+        download
+      >
+        Download JSON
+      </a>
+    </div>
+  );
+}
 
 function Progress({ state }: Readonly<{ state: ProgressState }>) {
   return (
@@ -51,6 +75,7 @@ function Progress({ state }: Readonly<{ state: ProgressState }>) {
 }
 
 export function ReportPage({ jobId }: Readonly<{ jobId: string }>) {
+  const router = useRouter();
   const [job, setJob] = useState<JobStatus | null>(null);
   const [progress, setProgress] = useState<ProgressState>(initialProgress);
   const [report, setReport] = useState<JobReport | null>(null);
@@ -131,8 +156,10 @@ export function ReportPage({ jobId }: Readonly<{ jobId: string }>) {
 
   const phase = jobPhase(job?.status);
 
+  let body: React.ReactNode;
+
   if (problem) {
-    return (
+    body = (
       <section className="rounded-2xl border border-(--line) bg-white/60 p-6">
         <h2 className="text-lg font-semibold text-(--ink)">Something went wrong</h2>
         <p className="mt-2 text-sm text-(--muted)">{problem}</p>
@@ -144,14 +171,10 @@ export function ReportPage({ jobId }: Readonly<{ jobId: string }>) {
         </Link>
       </section>
     );
-  }
-
-  if (!job) {
-    return <p className="text-sm text-(--muted)">Loading the analysis…</p>;
-  }
-
-  if (phase === "failed") {
-    return (
+  } else if (!job) {
+    body = <p className="text-sm text-(--muted)">Loading the analysis…</p>;
+  } else if (phase === "failed") {
+    body = (
       <section className="rounded-2xl border border-(--line) bg-white/60 p-6">
         <h2 className="text-lg font-semibold text-(--ink)">The analysis failed</h2>
         <p className="mt-2 text-sm text-(--muted)">
@@ -169,10 +192,8 @@ export function ReportPage({ jobId }: Readonly<{ jobId: string }>) {
         </Link>
       </section>
     );
-  }
-
-  if (phase === "cancelled") {
-    return (
+  } else if (phase === "cancelled") {
+    body = (
       <section className="rounded-2xl border border-(--line) bg-white/60 p-6">
         <h2 className="text-lg font-semibold text-(--ink)">Analysis cancelled</h2>
         <p className="mt-2 text-sm text-(--muted)">You cancelled this run.</p>
@@ -184,29 +205,39 @@ export function ReportPage({ jobId }: Readonly<{ jobId: string }>) {
         </Link>
       </section>
     );
-  }
-
-  if (phase === "done" && report) {
-    return (
+  } else if (phase === "done" && report) {
+    body = (
       <div className="space-y-6">
         <ScoreHeader report={report} />
         <ReportTabs report={report} />
       </div>
     );
-  }
-
-  if (phase === "done") {
-    return <p className="text-sm text-(--muted)">Loading the report…</p>;
+  } else if (phase === "done") {
+    body = <p className="text-sm text-(--muted)">Loading the report…</p>;
+  } else {
+    body = (
+      <div className="space-y-4">
+        <p className="text-sm text-(--muted)">
+          {phase === "queued"
+            ? "Queued — a worker will pick this up shortly."
+            : "Running — the report appears here when the analysis finishes."}
+        </p>
+        <Progress state={{ ...progress, percent: job.progress_pct }} />
+      </div>
+    );
   }
 
   return (
-    <div className="space-y-4">
-      <p className="text-sm text-(--muted)">
-        {phase === "queued"
-          ? "Queued — a worker will pick this up shortly."
-          : "Running — the report appears here when the analysis finishes."}
-      </p>
-      <Progress state={{ ...progress, percent: job.progress_pct }} />
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        {phase === "done" && report ? (
+          <Downloads jobId={jobId} />
+        ) : (
+          <span />
+        )}
+        <EndSession onEnded={() => router.push("/")} />
+      </div>
+      {body}
     </div>
   );
 }

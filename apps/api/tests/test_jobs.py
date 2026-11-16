@@ -341,7 +341,18 @@ async def test_cancel_and_download(client: httpx.AsyncClient, dispatch: FakeDisp
     done = dispatch.add_job(
         session_id=session_id,
         status="done",
-        result={"score": 80, "band": "strong", "missing": ["Kafka"]},
+        result={
+            "score": 80,
+            "band": "strong",
+            "missing": [
+                {
+                    "skill": "Kafka",
+                    "importance": 0.7,
+                    "required": True,
+                    "jd_evidence": "Kafka is required.",
+                }
+            ],
+        },
     )
 
     cancel = await client.post(f"/api/v1/jobs/{running}/cancel")
@@ -362,6 +373,124 @@ async def test_cancel_and_download(client: httpx.AsyncClient, dispatch: FakeDisp
     assert as_json.json()["score"] == 80
 
     assert (await client.get(f"/api/v1/jobs/{running}/download")).status_code == 409
+
+
+FULL_REPORT = {
+    "job_id": "job-1",
+    "score": 72.5,
+    "band": "moderate",
+    "factors": {
+        "required_coverage": 0.5,
+        "nice_to_have": 1.0,
+        "experience_fit": 0.5,
+        "cert_gate": 1.0,
+        "experience_delta": 1.0,
+        "seniority_delta": 0,
+    },
+    "matched": [
+        {
+            "skill": "python",
+            "requirement": "Python",
+            "jd_evidence": "Python is required.",
+            "doc_evidence": "Python engineer with five years.",
+        }
+    ],
+    "missing": [
+        {
+            "skill": "kubernetes",
+            "requirement": "Kubernetes",
+            "importance": 0.9,
+            "required": True,
+            "jd_evidence": "Kubernetes is required.",
+            "doc_evidence": None,
+            "courses": [
+                {
+                    "name": "Kubernetes Basics",
+                    "provider": "Linux Foundation (edX)",
+                    "url": "https://example.test/k8s",
+                    "hours": 40,
+                    "price_usd": 0,
+                    "free": True,
+                }
+            ],
+            "certs": [{"name": "CKA", "issuer": "CNCF", "required": False, "url": "https://x"}],
+        }
+    ],
+    "excess": [{"skill": "redis"}],
+    "certs_required": [
+        {
+            "name": "AWS Certified Solutions Architect",
+            "issuer": "Amazon Web Services",
+            "required": True,
+            "held": True,
+            "evidence": "AWS Certified Solutions Architect is required.",
+            "held_evidence": "AWS Certified Solutions Architect (2024).",
+        }
+    ],
+    "certs_missing": [],
+    "learning_plan": [
+        {"step": 1, "skill": "kubernetes", "prereqs": ["docker"], "est_hours": 40, "free": True}
+    ],
+    "tips": ["Close the Kubernetes gap."],
+    "fit_summary": "A moderate read.",
+    "low_confidence": True,
+    "failed_checks": ["freshness"],
+    "models": {"manager": "m", "worker": "w"},
+    "created_at": "2026-01-01T00:00:00+00:00",
+}
+
+
+async def test_the_downloads_are_the_report(
+    client: httpx.AsyncClient, dispatch: FakeDispatch
+) -> None:
+    session_id, _ = await _session_with_document(client)
+    job_id = dispatch.add_job(session_id=session_id, status="done", result=FULL_REPORT)
+
+    served = await client.get(f"/api/v1/jobs/{job_id}/result")
+    as_json = await client.get(f"/api/v1/jobs/{job_id}/download?format=json")
+    markdown = await client.get(f"/api/v1/jobs/{job_id}/download?format=md")
+
+    assert as_json.headers["content-type"] == "application/json"
+    assert as_json.json() == served.json()
+    assert 'filename="report.json"' in as_json.headers["content-disposition"]
+
+    assert "text/markdown" in markdown.headers["content-type"]
+    assert 'filename="report.md"' in markdown.headers["content-disposition"]
+
+    body = markdown.text
+    # The file is the page: score, band, factors, gaps, plan, certs, tips, fit, and the doubt.
+    assert "72.5" in body
+    assert "moderate" in body
+    assert "required coverage" in body
+    assert "python" in body
+    assert "Python is required." in body
+    assert "Python engineer with five years." in body
+    assert "kubernetes" in body
+    assert "Kubernetes is required." in body
+    assert "Kubernetes Basics" in body
+    assert "Linux Foundation (edX)" in body
+    assert "CKA" in body
+    assert "AWS Certified Solutions Architect" in body
+    assert "Amazon Web Services" in body
+    assert "AWS Certified Solutions Architect (2024)." in body
+    assert "1. **kubernetes**" in body
+    assert "docker" in body
+    assert "Close the Kubernetes gap." in body
+    assert "A moderate read." in body
+    assert "Low confidence" in body
+    assert "freshness" in body
+    assert "redis" in body
+
+
+async def test_another_sessions_download_is_404(
+    client: httpx.AsyncClient, dispatch: FakeDispatch
+) -> None:
+    await _session_with_document(client)
+    foreign_job = dispatch.add_job(session_id=uuid.uuid4(), status="done", result=FULL_REPORT)
+
+    response = await client.get(f"/api/v1/jobs/{foreign_job}/download?format=md")
+
+    assert response.status_code == 404
 
 
 async def test_the_job_list_is_the_session_list(
@@ -414,9 +543,7 @@ async def test_the_dispatch_keeps_the_ai_services_message() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(404, json={"detail": "No result is available yet."})
 
-    dispatch = HttpJobDispatch(
-        base_url="http://ai.test", transport=httpx.MockTransport(handler)
-    )
+    dispatch = HttpJobDispatch(base_url="http://ai.test", transport=httpx.MockTransport(handler))
     with pytest.raises(AiNotFound) as caught:
         await dispatch.result(uuid.uuid4())
 
@@ -434,6 +561,7 @@ async def test_the_dispatch_falls_back_when_the_upstream_message_is_unsafe() -> 
     ]
 
     for response in cases:
+
         def handler(request: httpx.Request, response=response) -> httpx.Response:
             return response
 

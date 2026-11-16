@@ -69,7 +69,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 | ID | Task | Status | Owner | Depends | Brief |
 |---|---|---|---|---|---|
 | T-040 | Report API + SSE progress UI + the report page | [x] | s-20261115-1547 | T-023, T-035 | [T-040](T-040-the-report-page.md) |
-| T-041 | Download the report (md + json) + end session | [ ] | - | T-040, T-012 | [T-041](T-041-download-and-end-session.md) |
+| T-041 | Download the report (md + json) + end session | [x] | s-20261115-1628 | T-040, T-012 | [T-041](T-041-download-and-end-session.md) |
 | T-042 | The `/ops` usage page | [ ] | - | T-020 | [T-042](T-042-the-ops-page.md) |
 | T-043 | The golden dataset + the pytest gate + CI | [ ] | - | T-035 | [T-043](T-043-the-golden-dataset-and-ci.md) |
 | T-044 | Live course / cert search (needs a search key) | [ ] | - | T-034 | [T-044](T-044-live-course-search.md) |
@@ -82,12 +82,13 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 
 - **Q0, Q1 and Q2 are done**, and so is **Q3** (T-030 … T-035, every task verified by the
   manager). **Q4's briefs are written** (T-040 … T-046) and the quest is open.
-- **Next: T-041** — the download (**Markdown + JSON**) and **"End session"** on the report page.
-  Note the defect the manager found while writing the brief: **the download's `?format=json`
-  returns Markdown today** — a file that lies about its own type.
+- **Next: T-042** — the `/ops` page: spend, latency and failures **per model and per step**, with a
+  per-job drilldown. It needs a **new aggregate endpoint** on the ai service (the per-job view and
+  the per-session usage exist; nothing aggregates across the sessions yet).
 - **The report page works and is accessible**: the wizard's **Analyse** button is live, the progress
   streams, the four tabs render, the SSE is **resumable**, and both pages score **1.00 with zero
-  Lighthouse violations**.
+  Lighthouse violations**. The **download** works too (Markdown and JSON, the file matching the
+  page) and **"End session"** on the report page really deletes everything.
 - **One product note for the report page (Q4/T-040):** the **freshness** check fails when a
   certification the report claims is held carries **no date**, so most reports that mention a
   certification carry the badge. The contract stands (`ARCHITECTURE.md` §7 now records the
@@ -1530,6 +1531,42 @@ page can show *"held ✓ (no date in your CV)"*. A badge the user cannot act on 
 that says what is uncertain is information.
 
 **Q3 is complete.** T-030 … T-035, every task verified by the manager.
+
+### 2026-11-16 · manager s-20261116-1000 — T-041 verification (the download + "End session") — **accepted**
+
+T-041 came back at `review` (worker `s-20261115-1628`). **Verdict: accepted** — and the manager's
+own brief contained a **false claim**, which the worker caught and handled better than the manager
+wrote it.
+
+`pnpm test` → **48 passed** · lint / typecheck / build → all exit 0 · the api suite **76 passed** ·
+ruff clean.
+
+- The **Markdown** download: `text/markdown; charset=utf-8`, `filename="report.md"`, and the body
+  renders the **whole** report — the score and the band, the created time, the models, the **six
+  factors**, the matched with **both** quotes, every gap with its JD quote + its courses + its
+  certifications, the excess, the certifications, the **learning plan**, the tips and the fit
+  summary.
+- The **JSON** download: `application/json`, `filename="report.json"`, parses to the **16 keys**,
+  and the parsed body is **identical to the `/result` payload**.
+- **In a real browser**: the manager clicked **"Download Markdown"** on the report page and the
+  browser downloaded `report.md` (text/markdown, 2466 bytes) — and the file **is** the report.
+- Another session's download → **404**; the file's em dash and curly quotes are **intact UTF-8**.
+- **"End session"** asks first and says what goes — *"…every analysis and the report — permanently …
+  **Download the report first if you want to keep it.**"* — and the purge is **total**: 1 job,
+  1 analysis, 13 events, 1 task, 3 llm_calls and 4 artefact files before; **every one 0**, the
+  folder gone, `/result` → 404 after.
+
+### The manager's brief was wrong, and the worker did the right thing with it
+
+The brief said **"`?format=json` returns Markdown today — a file that lies about its own type. Fix
+it first."** That claim was **false**: the api has had the json branch since T-029, and the
+manager's "live verification" fetched the **default** (`?format=md`, which correctly answers
+Markdown) and read only half the function. The worker **checked, found the branch, and did not
+"fix" working code** — it wrote the test that **pins the content type** and the body's equality with
+the `/result` payload, so the worry is now covered and the report says plainly that the claimed
+defect did not reproduce. **The manager has corrected the brief, the quest's notes and this board.**
+The **real** gap was the Markdown renderer (raw JSON lists, no factors, certs, tips, fit or badge)
+and that is fixed.
 
 ### 2026-11-13 · manager s-20261113-1800 — T-040 verification (the report page) — **rework**
 

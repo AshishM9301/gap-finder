@@ -48,22 +48,9 @@ export function EndSession({ onEnded }: Readonly<{ onEnded: () => void }>) {
           End this session?
         </h2>
         <p className="mt-2 text-sm text-(--muted)">
-          This deletes your uploaded files, the job description and any results — permanently.
-          Nothing can be recovered.
+          This deletes your uploaded files, the job description, every analysis and the report —
+          permanently. Nothing can be recovered. Download the report first if you want to keep it.
         </p>
-
-        <div className="mt-5 rounded-xl border border-(--line) p-4">
-          <button
-            type="button"
-            disabled
-            className="rounded-full bg-(--pill) px-4 py-2 text-sm font-medium text-(--muted)"
-          >
-            Download report
-          </button>
-          <p className="mt-2 text-xs text-(--muted)">
-            Available when an analysis report exists — that workflow arrives in a later release.
-          </p>
-        </div>
 
         {error ? (
           <p role="alert" className="mt-4 text-sm text-(--bad)">

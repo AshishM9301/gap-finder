@@ -53,8 +53,11 @@ Each task has a file with runnable `## Done when` checks: [`T-040`](../tasks/T-0
   certification carry the badge — and a badge the user cannot act on is noise. The entry carries the
   CV's span, so the page can say *"held ✓ (no date in your CV)"*. The rule itself is the contract
   (`docs/ARCHITECTURE.md` §7, which records the trade-off).
-- **The download's `?format=json` returns Markdown today** — a file that lies about its own type.
-  T-041 fixes it; the JSON download is the payload, byte for byte.
+- **The download's `?format=json` always returned JSON** — the manager's T-041 brief claimed a
+  defect here ("the file lies about its own type") and the claim was **wrong**: the api had the
+  branch from the start, and the manager's live check only exercised the default (`?format=md`).
+  The worker did not "fix" a non-defect; it **wrote the test that pins the content type**. The
+  real gap was the **Markdown renderer**, which now renders the whole report.
 - **The wizard's "Analyse" button is still disabled** and the review step still says *"analysis is
   not wired yet"*. Both strings are false now — T-040 replaces them.
 - **The session's analyses list has no score or band** (`JobSummary` carries only the id, the
