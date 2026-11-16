@@ -2,10 +2,9 @@
 
 Dev environment for gap-finder. Verified on Windows 11 + PowerShell, Docker 29, Node 24, Python 3.14.
 
-> **State:** the compose file, `.env.example` and the docs exist. **The application images do not
-> exist yet** — they arrive with **T-002 (repo skeleton + compose)** and **T-003/T-004 (api/ai
-> skeletons)**. Until then `docker compose up` will fail on the missing build contexts. That is
-> expected, not a bug.
+> **State:** the stack runs. `scripts/dev.ps1` brings up the six dev services and prints the URLs;
+> **production is a different overlay and has its own procedure — read [`RUNBOOK.md`](RUNBOOK.md).**
+> This file is the developer's setup.
 
 ---
 
@@ -35,8 +34,11 @@ The only values you must fill in for the AI to work:
 | `AI_MANAGER_API_KEY` | MiniMax key — the **manager** |
 | `AI_WORKER_API_KEY` | DeepSeek key — the **worker** |
 
-Everything else has a working default. The model names, the bases and the reasoning effort are in
-`docs/research/01-minimax-api.md` and `02-deepseek-api.md`.
+Everything else has a working default: `.env.example` leaves `POSTGRES_PASSWORD` **empty on
+purpose** (no secret in the repo) and the dev stack falls back to `gapfinder`, which is what
+`DATABASE_URL` in the same file points at. The `GAPFINDER_*` block at the bottom of the example is
+for the **production** overlay, not for dev. The model names, the bases and the reasoning effort
+are in `docs/research/01-minimax-api.md` and `02-deepseek-api.md`.
 
 **Never commit `.env`.** It is gitignored. Only `.env.example` (with empty values) goes in the repo.
 
@@ -140,11 +142,11 @@ docker compose exec api ruff check .
 # ai
 docker compose exec ai pytest -q
 docker compose exec ai ruff check .
-docker compose exec ai pytest tests/evals -q     # golden eval - NO api key needed
+docker compose exec ai pytest -q tests/golden    # the golden gate - NO api key needed
 
 # web
 cd apps/web
-pnpm lint ; pnpm typecheck ; pnpm build
+pnpm lint ; pnpm typecheck ; pnpm test ; pnpm build
 ```
 
 ---
@@ -174,4 +176,20 @@ does not outlive the session.
 | The AI service returns empty content | MiniMax's `max_tokens` was too small (thinking tokens count against it) | see `docs/research/01-minimax-api.md` |
 | The AI service 400s on `reasoning_effort` | the model does not support that effort value | see `docs/research/01-minimax-api.md` |
 | The worker agent's tool calls lose their reasoning | `reasoning_content` not preserved across turns | the T-027 spike; see `docs/research/01-minimax-api.md` |
-| `pytest tests/evals` tries to reach the network | a test imported a live client | the eval suite must run with **no** API key — that is the contract |
+| `pytest -q tests/golden` fails on a metric | a change made the deterministic surface worse | do **not** lower the baseline: read `docs/EVAL.md` §5, fix the product, or justify the baseline change in the PR |
+| `pytest` tries to reach the network | a live test ran with a key in the environment | the golden gate must run with **no** API key — that is the contract |
+
+---
+
+## 10. Production
+
+Production is **not** this file's stack. It is `docker-compose.prod.yml` (the same six services and
+the same images, with the data outside the repo and only the web app + the API published) driven by
+the release scripts. The procedure, the failure modes and the backup/restore commands are in
+[`RUNBOOK.md`](RUNBOOK.md).
+
+```powershell
+./scripts/release.ps1                            # migrate -> seed -> start
+./scripts/verify_deploy.ps1 -Live -Job           # the deploy's own acceptance test
+./scripts/backup.ps1                             # database + uploads + artifacts
+```

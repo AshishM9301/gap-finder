@@ -1,0 +1,162 @@
+# gap-finder - the single-host production stack.
+#
+#   cp .env.example .env      # then set the production values (docs/RUNBOOK.md, "First deploy")
+#   ./scripts/release.ps1     # migrate -> seed -> start
+#
+# This file is deliberately the **same six services with the same images** as the dev overlay
+# (docker-compose.yml). What it changes is only:
+#
+#   * the user data lives OUTSIDE the repository  (GAPFINDER_DATA_DIR, default /var/lib/gapfinder/data)
+#   * only the web app and the API are published (the API is needed on its own origin for the
+#     upload and SSE paths - AD-013 - and both ports are on ONE host, so the host-only session
+#     cookie (AD-010) is sent to both; see docs/RUNBOOK.md section 1)
+#   * ENVIRONMENT defaults to production (Secure cookies - serve it over TLS)
+#   * no container migrates on boot: the release script is the migration step
+#   * the web container gets NO env_file - the model keys stay out of the service that faces the
+#     browser (it only needs API_INTERNAL_URL)
+#
+# Nothing here needs a third-party service: no S3, no hosted database, no error tracker.
+
+name: gapfinder-production
+
+# The three python services share their data-dir and Redis/DB wiring; keep it in one place so the
+# worker cannot drift from the ai service.
+x-python-env: &python-env
+  DATABASE_URL: ${DATABASE_URL:-}
+  REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+  DATA_DIR: /app/data
+  # LangSmith is a cloud tracer shipped with langchain. Nothing may leave this machine, so it is
+  # pinned off here rather than left to the env (docs/PLAN.md section 8).
+  LANGCHAIN_TRACING_V2: "false"
+  LANGSMITH_TRACING: "false"
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-gapfinder}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+      POSTGRES_DB: ${POSTGRES_DB:-gapfinder}
+    volumes:
+      # A named volume: it lives in Docker's own area, never in the repository. The database is
+      # backed up with pg_dump (scripts/backup.ps1), not by copying this volume.
+      - pgdata:/var/lib/postgresql/data
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/10-init.sql:ro
+    healthcheck:
+      # -h 127.0.0.1 makes this a **TCP** probe. The entrypoint's temporary init server listens on
+      # the unix socket only, so the default socket probe reports "ready" while initdb/init.sql is
+      # still running and a release would race it. TCP is what the app actually connects to.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${POSTGRES_USER:-gapfinder} -d ${POSTGRES_DB:-gapfinder}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      # A machine restart replays the WAL; the window keeps the healthcheck from giving up first.
+      start_period: 120s
+    # no published port: nothing outside the stack needs the database
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "60", "1", "--loglevel", "warning"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    # no published port either
+
+  api:
+    image: gap-finder-api:latest
+    build:
+      context: ./apps/api
+    restart: unless-stopped
+    env_file:
+      - ${GAPFINDER_ENV_FILE:-.env}
+    environment:
+      <<: *python-env
+      AI_SERVICE_URL: ${AI_SERVICE_URL:-http://ai:8001}
+      ENVIRONMENT: ${GAPFINDER_ENVIRONMENT:-production}
+      # The browser uploads straight to this origin (AD-013), so CORS must allow the web origin.
+      ALLOWED_ORIGINS: ${GAPFINDER_PUBLIC_ORIGIN:-http://localhost:3000}
+    ports:
+      - "${GAPFINDER_BIND_ADDRESS:-0.0.0.0}:${GAPFINDER_API_PORT:-8000}:8000"
+    volumes:
+      - ${GAPFINDER_DATA_DIR:-/var/lib/gapfinder/data}:/app/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request;urllib.request.urlopen('http://localhost:8000/api/v1/health')\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  ai:
+    image: gap-finder-ai:latest
+    build:
+      context: ./apps/ai
+    restart: unless-stopped
+    env_file:
+      - ${GAPFINDER_ENV_FILE:-.env}
+    environment:
+      <<: *python-env
+    volumes:
+      - ${GAPFINDER_DATA_DIR:-/var/lib/gapfinder/data}:/app/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request;urllib.request.urlopen('http://localhost:8001/health')\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    # no published port: the api reaches it over the compose network, and its /admin views are
+    # deliberately not on the public side of this stack
+
+  worker:
+    # The queue worker is its own process (arq) - and the ai service must not import it (AD-002).
+    image: gap-finder-ai:latest
+    build:
+      context: ./apps/ai
+    restart: unless-stopped
+    env_file:
+      - ${GAPFINDER_ENV_FILE:-.env}
+    environment:
+      <<: *python-env
+    command: ["arq", "app.worker.WorkerSettings"]
+    volumes:
+      - ${GAPFINDER_DATA_DIR:-/var/lib/gapfinder/data}:/app/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  web:
+    image: gap-finder-web:latest
+    build:
+      context: ./apps/web
+    restart: unless-stopped
+    environment:
+      # Server-side only: the browser's `/api/*` calls are proxied here (next.config.ts).
+      API_INTERNAL_URL: http://api:8000
+    ports:
+      - "${GAPFINDER_BIND_ADDRESS:-0.0.0.0}:${GAPFINDER_WEB_PORT:-3000}:3000"
+    depends_on:
+      api:
+        condition: service_started
+    # NOTE: the browser's direct API origin (uploads, SSE) is NEXT_PUBLIC_API_URL, which Next
+    # INLINES AT BUILD TIME - a runtime value here would do nothing. With no value at build the
+    # bundle falls back to http://localhost:8000, which is correct for the app's own host and a
+    # known limitation for a remote server (docs/RUNBOOK.md, "Known limits").
+
+volumes:
+  pgdata:
+  redisdata:
