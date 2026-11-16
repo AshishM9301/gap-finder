@@ -1,10 +1,10 @@
 # T-045b · Three sharp edges the deployment still has
 
-- status: ready
+- status: review
 - quest: Q4
 - depends: T-045
-- owner: -
-- updated: 2026-11-16 23:00
+- owner: s-20261116-1209
+- updated: 2026-11-16
 - files: docker-compose.yml, apps/web/Dockerfile, apps/web/.dockerignore, scripts/release.ps1, scripts/verify_deploy.ps1, scripts/dev.ps1, docs/RUNBOOK.md, docs/SETUP.md
 
 ## Goal
@@ -83,16 +83,24 @@ verifying T-045; none of them is a product defect, and each is a handful of line
       `{"status":"ok","db":"ok","redis":"ok"}`
 - [x] nothing in `apps/api/app/**` or `apps/ai/app/**` changed → `git diff --stat` touches only the
       web Dockerfile, the dev compose file, three docs and the two scripts
-- [ ] **`scripts/dev.ps1` migrates and seeds** — both Alembic trees (the api's, then the ai's) and the
+- [x] **`scripts/dev.ps1` migrates and seeds** — both Alembic trees (the api's, then the ai's) and the
       catalogue, so a fresh machine is one command and the dev flow matches the prod release
-      (migrate → seed → start). The dev stack has no replicas, so there is no race
-- [ ] `dev.ps1` is **idempotent** — running it twice changes nothing (the migrations are no-ops and
-      the seed is stable)
-- [ ] `docs/SETUP.md`'s docker flow says what `dev.ps1` now does, and the host-venv flow still works
-      as documented
-- [ ] the **dev** stack still comes up on this machine (`./scripts/dev.ps1` → exit 0, six services up)
+      (migrate → seed → start). The dev stack has no replicas, so there is no race → after
+      `docker compose down -v` (no containers, no volumes) `./scripts/dev.ps1` printed
+      `0002 (head)`, `0006 (head)`, `skill_catalog: 350 rows`, six services healthy, exit 0. The
+      script builds → waits for TCP → migrates → seeds → starts, with every step's exit code checked
+- [x] `dev.ps1` is **idempotent** — running it twice changes nothing (the migrations are no-ops and
+      the seed is stable) → a second `./scripts/dev.ps1 -NoBuild`: `0002 (head)`, `0006 (head)`,
+      `skill_catalog: 350 rows`, exit 0, and no container was recreated
+- [x] `docs/SETUP.md`'s docker flow says what `dev.ps1` now does, and the host-venv flow still works
+      as documented → new §2 "The stack — one command" (the six steps, the idempotency, the
+      `down -v` → `dev.ps1` path); §3/§4 keep the host-venv flow, now with the catalogue seed and the
+      localhost reachability note (proved from the host: `skill_catalog: 350 rows (350 in the data)`)
+- [x] the **dev** stack still comes up on this machine (`./scripts/dev.ps1` → exit 0, six services up)
       **and the database is usable**: the tables exist, the catalogue has 350 rows, and a session can
-      be created
+      be created → exit 0, six services; `information_schema.tables` = **15**,
+      `skill_catalog` = **350**, revisions **0002 / 0006**, `POST /api/v1/session` → **201** with
+      `gapfinder_session` in `Set-Cookie`
 
 ## Files you may touch
 
@@ -136,6 +144,9 @@ verifying T-045; none of them is a product defect, and each is a handful of line
 - 2026-11-16 s-20261116-1116: claimed. Fixed the dev probe, added the web build arg (and the
   release plumbing for it) and the model-name pre-flight; added the bundle check to
   `verify_deploy.ps1`; updated the Dockerfile comment and RUNBOOK §1/§2/§8/§9.
+- 2026-11-16 s-20261116-1209: re-claimed after the manager's rework. `scripts/dev.ps1` now migrates
+  both trees and seeds the catalogue before starting; SETUP §2 documents it and §3/§4 gained the
+  seed step and the localhost note. Verified from wiped volumes and by a second run.
 
 ## Report
 
@@ -226,6 +237,67 @@ verifying T-045; none of them is a product defect, and each is a handful of line
     probe until then.
 
 - **next:** **T-046** ("New JD") is the last Q4 feature. Nothing else is open from this one.
+
+### 2026-11-16 · worker s-20261116-1209 — the fourth edge (rework)
+
+- **changed**
+  - `scripts/dev.ps1` — now **migrate → seed → start**, the same order as the production release:
+    build (unless `-NoBuild`) → start postgres+redis and wait for a real **TCP** connection →
+    `alembic upgrade head` + `alembic current` for the **api** → the same for the **ai** → seed the
+    catalogue through `scripts/seed_catalog.py` (run against the ai image, stdin) → start the six
+    services, wait, and print the schema revisions, the catalogue size and the URLs. Every step's
+    exit code is checked; a failure stops before the next step. The old health-wait loop and the
+    `-TimeoutSeconds`/`-NoBuild` flags are unchanged.
+  - `docs/SETUP.md` — §2 is now "The stack — one command": the six steps, why a fresh machine is
+    `copy .env.example .env` + `dev.ps1`, the idempotency, and `down -v` → `dev.ps1`. §3/§4 (the
+    host-venv flow) keep their commands and gain the **catalogue seed** plus the note that from the
+    host the service must point at `localhost`, not the compose names. §10 still points at the
+    runbook.
+  - `docs/RUNBOOK.md` — §3 notes that the dev script runs the same three steps (safe there because
+    the dev stack has no replicas).
+  - `docs/tasks/README.md` + this file — the row, the work log, this report.
+
+- **verified** (real output)
+  - **a genuinely fresh machine**: `docker compose down -v` → *"Volume gap-finder_pgdata Removed /
+    Volume gap-finder_redisdata Removed"*, then `./scripts/dev.ps1`:
+    ```
+    == start postgres and redis
+    postgres accepts connections (TCP)
+    == migrate the api schema (alembic_version)     0002 (head)
+    == migrate the ai schema (alembic_version_ai)   0006 (head)
+    == seed the skill catalogue                     skill_catalog: 350 rows
+    == start the stack
+    stack is up:
+      schema     api 0002 (head) / ai 0006 (head)
+      catalogue  350 skills
+      web        http://localhost:3000
+    ```
+    exit 0, six services (postgres/redis/api/ai/worker/web) healthy.
+  - **the database is usable**, from the wiped volumes: `information_schema.tables` → **15**,
+    `skill_catalog` → **350**, `alembic_version` → **0002**, `alembic_version_ai` → **0006**,
+    `POST /api/v1/session` → **201** with `gapfinder_session` in `Set-Cookie`.
+  - **idempotent**: a second `./scripts/dev.ps1 -NoBuild` → `0002 (head)`, `0006 (head)`,
+    `skill_catalog: 350 rows`, exit 0, and `docker compose ps` shows the containers were **not**
+    recreated.
+  - **the host-venv seed command documented in §4 works**: from `apps/ai`, with
+    `DATABASE_URL=…@localhost:5432/gapfinder` and `PYTHONPATH` set to `apps/ai`,
+    `python ..\..\scripts\seed_catalog.py` → `skill_catalog: 350 rows (350 in the data)`, exit 0
+    (proved; the first attempt without `PYTHONPATH` failed with `No module named 'app'`, which is
+    why the note is there).
+
+- **issues**
+  - The dev script builds **before** migrating and starts the api only **after** the migrations, so
+    nothing ever serves an empty schema. That needs the build and `up` to be separate calls; the
+    script does that explicitly rather than `up --build`.
+  - The seed is run **once** per invocation (not twice like the release, which asserts idempotency
+    on every deploy). `dev.ps1` proves its own idempotency by being re-runnable; the seed is an
+    upsert, and the second run printed the same 350.
+  - The dev stack was rebuilt from wiped volumes to prove the fresh path, so the machine's dev
+    database now contains only the schema + catalogue (no old sessions — which is the product's
+    promise anyway).
+  - The first three fixes are untouched by this rework; `docker-compose.prod.yml` and
+    `apps/*/app/**` are still untouched.
+
 
 ## Blocker
 

@@ -104,6 +104,10 @@ Every step checks its exit code and **stops** on failure — a failed migration 
 started, so you can fix it and re-run. `-SkipBuild` reuses the images; `-SkipSeed` is for a
 config-only restart (do not use it on a fresh install).
 
+**The dev script runs the same three steps.** `./scripts/dev.ps1` on a developer machine builds,
+migrates both trees, seeds the catalogue and starts the six dev services (it may safely do so
+because the dev stack has no replicas) — so a fresh machine is one command there too.
+
 **Rollback.** There is no `-Downgrade` flag on purpose: a downgrade can lose data. If a release must
 be undone, restore the last backup (§5) — that is what it is for.
 

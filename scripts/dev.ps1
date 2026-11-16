@@ -1,11 +1,24 @@
 # scripts/dev.ps1
 # Brings the local stack up, waits until it is actually usable, and prints the URLs.
 #
-#   ./scripts/dev.ps1                # build images if needed, wait for health
-#   ./scripts/dev.ps1 -NoBuild       # reuse the current images
+#   ./scripts/dev.ps1                # build, migrate, seed, start, wait for health
+#   ./scripts/dev.ps1 -NoBuild       # reuse the current images (still migrates and seeds)
 #   ./scripts/dev.ps1 -TimeoutSeconds 300
 #
-# Exit code: 0 = all services healthy (web: running), 1 = timeout / compose failure.
+# The steps are the production release's steps (migrate -> seed -> start), because a dev machine is
+# just a single-host deployment with the dev overlay:
+#
+#   1. build the images (unless -NoBuild)
+#   2. start postgres + redis and wait for a real TCP connection
+#   3. migrate the api schema, then the ai schema (AD-012: two trees, one database)
+#   4. seed the skill catalogue (it is DATA, not a migration - an empty catalogue reports a false
+#      "strong match", so a fresh machine must not start without it)
+#   5. start the six services and wait for them
+#
+# No replicas, so there is no migration race here. Running it twice is a no-op: the migrations say
+# "already at head" and the catalogue seed is an upsert.
+#
+# Exit code: 0 = migrated, seeded and every service healthy (web/worker: running), 1 = failure.
 
 [CmdletBinding()]
 param(
@@ -24,6 +37,19 @@ $ErrorActionPreference = 'Continue'
 $Root = Split-Path -Parent $PSScriptRoot
 Set-Location $Root
 
+function Fail([string]$Message) {
+    Write-Host ''
+    Write-Host "dev stack failed: $Message" -ForegroundColor Red
+    exit 1
+}
+
+function Step([string]$Message) {
+    Write-Host ''
+    Write-Host "== $Message" -ForegroundColor Cyan
+}
+
+# --- the env -------------------------------------------------------------------------------------
+
 # docker-compose.yml reads .env through env_file. First run: create it from the example.
 $envPath = Join-Path $Root '.env'
 if (-not (Test-Path -LiteralPath $envPath)) {
@@ -33,19 +59,87 @@ if (-not (Test-Path -LiteralPath $envPath)) {
     Write-Host ''
 }
 
-$composeArgs = @('compose', 'up', '-d')
-if (-not $NoBuild) { $composeArgs += '--build' }
-
-Write-Host ('docker ' + ($composeArgs -join ' '))
-& docker @composeArgs
-if ($LASTEXITCODE -ne 0) {
-    Write-Host 'docker compose up failed' -ForegroundColor Red
-    exit 1
+$dbUser = 'gapfinder'
+$dbName = 'gapfinder'
+foreach ($line in Get-Content -LiteralPath $envPath) {
+    $trimmed = $line.Trim()
+    if ($trimmed -match '^POSTGRES_USER=(.+)$') { $dbUser = $Matches[1].Trim() }
+    if ($trimmed -match '^POSTGRES_DB=(.+)$') { $dbName = $Matches[1].Trim() }
 }
 
+# --- 1. build ------------------------------------------------------------------------------------
+
+if (-not $NoBuild) {
+    Step 'build the images'
+    & docker compose build
+    if ($LASTEXITCODE -ne 0) { Fail 'docker compose build failed.' }
+}
+
+# --- 2. the datastores, before anything can migrate ----------------------------------------------
+
+Step 'start postgres and redis'
+& docker compose up -d --wait --wait-timeout 180 postgres redis
+if ($LASTEXITCODE -ne 0) { Fail 'postgres/redis did not become healthy.' }
+
+# The healthcheck is a TCP probe, but do not trust one line of YAML: wait until a TCP connection is
+# accepted (a fresh volume initialises the cluster and restarts the server).
+$deadline = (Get-Date).AddSeconds(120)
+$ready = $false
+while ((Get-Date) -lt $deadline) {
+    & docker compose exec -T postgres pg_isready -h 127.0.0.1 -U $dbUser -d $dbName *> $null
+    if ($LASTEXITCODE -eq 0) { $ready = $true; break }
+    Start-Sleep -Seconds 2
+}
+if (-not $ready) { Fail 'postgres never accepted a TCP connection within 120 s.' }
+Write-Host 'postgres accepts connections (TCP)'
+
+# --- 3. the migrations: the api FIRST, the ai SECOND (AD-012) ------------------------------------
+
+Step 'migrate the api schema (alembic_version)'
+& docker compose run --rm --no-deps api alembic upgrade head
+if ($LASTEXITCODE -ne 0) { Fail 'the api migration failed.' }
+$apiRevision = @(& docker compose run --rm --no-deps api alembic current 2>&1)
+$apiText = $apiRevision -join "`n"
+if ($apiText -notmatch '\(head\)') { Fail "the api schema is not at head:`n$apiText" }
+$apiHead = (($apiRevision | Where-Object { $_ -match '^\s*[0-9a-f]+ \(head\)' }) -join ' ').Trim()
+Write-Host $apiHead
+
+Step 'migrate the ai schema (alembic_version_ai)'
+& docker compose run --rm --no-deps ai alembic upgrade head
+if ($LASTEXITCODE -ne 0) { Fail 'the ai migration failed.' }
+$aiRevision = @(& docker compose run --rm --no-deps ai alembic current 2>&1)
+$aiText = $aiRevision -join "`n"
+if ($aiText -notmatch '\(head\)') { Fail "the ai schema is not at head:`n$aiText" }
+$aiHead = (($aiRevision | Where-Object { $_ -match '^\s*[0-9a-f]+ \(head\)' }) -join ' ').Trim()
+Write-Host $aiHead
+
+# --- 4. the catalogue: data, not a migration -----------------------------------------------------
+
+Step 'seed the skill catalogue'
+$seed = Get-Content -LiteralPath (Join-Path $Root 'scripts/seed_catalog.py') -Raw
+$seedOutput = @($seed | & docker compose run --rm -T --no-deps ai python - 2>&1)
+if ($LASTEXITCODE -ne 0) { Fail "the catalogue seed failed:`n$($seedOutput -join "`n")" }
+$match = [regex]::Match(($seedOutput -join "`n"), 'skill_catalog: (\d+) rows')
+if (-not $match.Success) { Fail "the seed did not report the catalogue size:`n$($seedOutput -join "`n")" }
+$catalogueRows = [int]$match.Groups[1].Value
+if ($catalogueRows -le 0) {
+    Fail 'the catalogue is empty after seeding - every analysis would report a false "strong match".'
+}
+Write-Host "skill_catalog: $catalogueRows rows"
+
+# --- 5. start the rest ---------------------------------------------------------------------------
+
+Step 'start the stack'
+& docker compose up -d --wait --wait-timeout $TimeoutSeconds
+if ($LASTEXITCODE -ne 0) {
+    Fail "the stack did not become healthy within $TimeoutSeconds s. See: docker compose logs --tail 50 api ai web"
+}
+
+# `--wait` already gated on the healthchecks; this loop is the explicit, readable verdict (and it
+# names the service that is not ready). `web` and `worker` have no healthcheck - "running" is their
+# ready state.
 $services = @('postgres', 'redis', 'api', 'ai', 'worker', 'web')
 $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
-
 Write-Host ''
 Write-Host "waiting up to $TimeoutSeconds s for: $($services -join ', ')"
 
@@ -65,8 +159,6 @@ while ((Get-Date) -lt $deadline) {
 
     $pending = @($services | Where-Object {
             $state = $states[$_]
-            # `web` and `worker` have no healthcheck in the compose contract - "running" is
-            # the correct ready state for them.
             $ok = ($state -eq 'healthy') -or ($_ -in @('web', 'worker') -and $state -eq 'running')
             -not $ok
         })
@@ -76,9 +168,11 @@ while ((Get-Date) -lt $deadline) {
         & docker compose ps
         Write-Host ''
         Write-Host 'stack is up:' -ForegroundColor Green
-        Write-Host '  web   http://localhost:3000'
-        Write-Host '  api   http://localhost:8000/api/v1/health'
-        Write-Host '  ai    http://localhost:8001/health'
+        Write-Host "  schema     api $apiHead / ai $aiHead"
+        Write-Host "  catalogue  $catalogueRows skills"
+        Write-Host '  web        http://localhost:3000'
+        Write-Host '  api        http://localhost:8000/api/v1/health'
+        Write-Host '  ai         http://localhost:8001/health'
         exit 0
     }
 
