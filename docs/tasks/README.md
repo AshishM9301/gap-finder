@@ -72,7 +72,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 | T-041 | Download the report (md + json) + end session | [x] | s-20261115-1628 | T-040, T-012 | [T-041](T-041-download-and-end-session.md) |
 | T-042 | The `/ops` usage page | [x] | s-20261116-0902 | T-020 | [T-042](T-042-the-ops-page.md) |
 | T-043 | The golden dataset + the pytest gate + CI | [x] | s-20261116-0917 | T-035 | [T-043](T-043-the-golden-dataset-and-ci.md) |
-| T-043b | The two defects the golden dataset found | [>] | s-20261116-1001 | T-043 | [T-043b](T-043b-the-two-defects-the-golden-dataset-found.md) |
+| T-043b | The two defects the golden dataset found | [x] | s-20261116-1001 | T-043 | [T-043b](T-043b-the-two-defects-the-golden-dataset-found.md) |
 | T-044 | Live course / cert search (needs a search key) | [ ] | - | T-034 | [T-044](T-044-live-course-search.md) |
 | T-045 | Prod compose overlay + migration release step + backup runbook | [ ] | - | T-002 | [T-045](T-045-production-compose-and-runbook.md) |
 | T-046 | "New JD": analyse the same resume against another job description | [ ] | - | T-040 | [T-046](T-046-new-jd.md) |
@@ -83,11 +83,15 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 
 - **Q0, Q1 and Q2 are done**, and so is **Q3** (T-030 … T-035, every task verified by the
   manager). **Q4's briefs are written** (T-040 … T-046) and the quest is open.
-- **The next tasks are T-043b and T-045.** **T-043b** fixes the **two product defects the golden
-  dataset found on the day it landed**: the gate's **coverage** check fails on a JD that repeats a
-  requirement (a false `low_confidence` badge), and **"OWASP Top 10"** does not resolve — the fold
-  runs on the raw text, so the spaced spelling folds and the hyphenated canonical does not. Both are
-  verified by hand in the brief. Then **T-045** (the prod overlay + the release step + the runbook).
+- **The next task is T-045** — the **production compose overlay**, the **migrations as a release
+  step** (both trees, and the **catalogue seed** — `downgrade base` destroys it) and the
+  **backup/restore runbook**. The API must be served **under the web app's host** (the session
+  cookie is host-only).
+- **The two defects the golden dataset found are fixed**: the gate's **coverage** check counts
+  **rows**, so a JD that repeats a requirement no longer carries a false `low_confidence` badge; and
+  **"OWASP Top 10"** now resolves. The fix's cost is exactly **two** catalogue rows changing key —
+  and every canonical *and* every alias still resolves to its own skill. The **baseline did not
+  move**; the dataset's label did.
 - **The gate is green and free**: the six metrics are **1.000**, the ai suite runs **277 passed,
   8 skipped** with **no key**, and CI references **no secret** (a step fails the build if one ever
   appears). The dataset is **22 pairs** with the hard edges.
@@ -1541,6 +1545,39 @@ page can show *"held ✓ (no date in your CV)"*. A badge the user cannot act on 
 that says what is uncertain is information.
 
 **Q3 is complete.** T-030 … T-035, every task verified by the manager.
+
+### 2026-11-16 · manager s-20261116-1800 — T-043b verification (the two defects) — **accepted**
+
+T-043b came back at `review` (worker `s-20261116-1001`). **Verdict: accepted** — both defects are
+fixed, the fix's cost is **exactly** what the worker said it was, and the baseline did not move.
+
+`pytest -q tests/golden` (no key) → **15 passed**, the six metrics still **1.000**, **verdict: PASS** ·
+the **ai suite with the keys blanked** → **281 passed, 8 skipped** (277 before, +4 tests) · the api
+suite **80 passed** · ruff clean, 128 files.
+
+- **Defect 1, reproduced**: a repeated requirement → `requirement_count = 2` and the check now reports
+  **no `coverage`** — the false badge is gone. **And it still catches a real loss**: a row dropped
+  from the report → the check **still fails**.
+- **Defect 2, reproduced**: `"OWASP Top 10"` → **`owasp-top-10`**, and every spelling lands on the
+  same key (`owasp top`).
+- **The narrow promises hold**: `c++ → cpp`, `s3 → s3`, `ec2 → ec2`, `k8s → kubernetes`,
+  `oauth2 → oauth2`, `python 3.11 → python`, `postgresql 16 → postgresql`, `node 18 → nodejs`.
+- **The fix's cost, measured by the manager**: **exactly two** canonicals change key —
+  `owasp-top-10` ('owasp top 10' → 'owasp top') and `route-53` ('route 53' → 'route') — and
+  **every canonical still resolves to itself** and **every alias still resolves to its own skill**.
+  The canonicaliser still builds over all **350 rows** with no collision, and a future collision is
+  refused loudly by `CatalogueError` rather than silently mismatched.
+- **The baseline did not move** (`golden-v1`, 22 pairs, every metric 1.000 — **not in the diff**);
+  the dataset's **label** moved with the fix (`pair-04`: `["coverage"] → []`).
+- The worker reused **pair-04** (which already *is* the repeated-requirement pair) instead of adding
+  a twenty-third pair — which keeps `baseline.json` untouched, and the doubled denominator's effect
+  on the **score** is pinned by a new test: three required rows, two matched,
+  `required_coverage == 2/3`, `evaluate == []`.
+- `docs/EVAL.md` §6 is now **"Defects the dataset found (fixed in T-043b)"** — the record is kept,
+  because it is the best argument for the gate: **neither defect was reachable from the unit tests
+  that already existed.**
+- Nothing out of scope was touched: `apps/ai/app/scoring/**` and `apps/ai/app/catalog/data.py` are
+  **not in the diff**.
 
 ### 2026-11-16 · manager s-20261116-1600 — T-043 verification (the golden dataset + CI) — **accepted**
 

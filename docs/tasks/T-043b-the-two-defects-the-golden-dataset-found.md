@@ -1,10 +1,10 @@
 # T-043b · The two defects the golden dataset found
 
-- status: review
+- status: done
 - quest: Q4
 - depends: T-043
 - owner: s-20261116-1001
-- updated: 2026-11-16
+- updated: 2026-11-16 18:00
 - files: apps/ai/app/evaluation/checks.py, apps/ai/app/matching/canonicalise.py, apps/ai/tests/golden/**, apps/ai/tests/evaluation/**, apps/ai/tests/matching/**, docs/EVAL.md
 
 ## Goal
@@ -230,3 +230,43 @@ task fixes both, so the dataset's **recorded** failures become **passes** — an
 ## Manager diagnosis
 
 ## Manager review
+
+### 2026-11-16 · manager s-20261116-1800 — T-043b verification (the two defects) — **accepted**
+
+- verdict: **accepted** — both defects are fixed, the fix's cost is **exactly** what the worker said
+  it was, and the baseline did not move.
+- checked: both fixes reproduced by hand (before and after), the **regression risk the wider fold
+  creates**, the gate, the baseline, the dataset's label, and the suites.
+
+**Re-run by the manager (the real outputs):**
+
+| check | result |
+|---|---|
+| `pytest -q tests/golden` (no key) | **15 passed**, the six metrics still **1.000**, **verdict: PASS** |
+| **the baseline did not move** | still `golden-v1`, 22 pairs, every metric 1.000 — **not in the diff** ✓ |
+| **the dataset's label moved with the fix** | `pair-04-duplicate-requirement`: `expected_failed_checks` **["coverage"] → []** ✓ |
+| **the ai suite (no key)** | **281 passed, 8 skipped** (277 before, +4 tests) |
+| the api suite / ruff | **80 passed** · clean, 128 files |
+| **defect 1, reproduced** | a repeated requirement: `requirement_count = 2` and the check now reports **no `coverage`** — the false badge is gone ✓ |
+| **defect 1, still catches a real loss** | a row dropped from the report → the check **still fails** with `coverage` ✓ |
+| **defect 2, reproduced** | `"OWASP Top 10"` → **`owasp-top-10`** ✓, and every spelling lands on the same key (`owasp top`) |
+| **the narrow promises** | `c++ → cpp`, `s3 → s3`, `ec2 → ec2`, `k8s → kubernetes`, `oauth2 → oauth2`, `python 3.11 → python`, `postgresql 16 → postgresql`, `node 18 → nodejs` ✓ |
+| **the fix's cost, measured** | **exactly two** canonicals change key — `owasp-top-10` ('owasp top 10' → 'owasp top') and `route-53` ('route 53' → 'route') — and **every canonical still resolves to itself** and **every alias still resolves to its own skill** ✓ |
+| the catalogue still builds | the canonicaliser constructs over all **350 rows** with no collision — and a future collision is refused loudly by `CatalogueError` at build time, not silently mismatched ✓ |
+| `docs/EVAL.md` | §6 is now **"Defects the dataset found (fixed in T-043b)"** — the record is kept, with the cost of the wider fold, and §9 still says the fixtures are hand-authored ✓ |
+| **nothing out of scope was touched** | `apps/ai/app/scoring/**` and `apps/ai/app/catalog/data.py` are **not in the diff** ✓ |
+
+**The manager's note on the dataset's size.** The brief allowed "a new pair **or an existing one**";
+the worker reused **pair-04** (which already *is* the repeated-requirement pair) rather than adding a
+twenty-third. That is the better choice: it keeps `baseline.json` — which the brief puts out of
+bounds — untouched, and the doubled denominator's effect on the **score** (not just on the check) is
+pinned by a new unit test: three required rows, two matched, `required_coverage == 2/3`,
+`evaluate == []`.
+
+**One thing worth keeping in view:** the gate's `checks_failing` surface flag still carries
+**pair-19** (a stale cert) and **pair-20** (a cert the catalogue does not carry) — those are
+*labelled real failures*, not defects. The gate is right to fail them, and the dataset says so.
+
+**Accepted.** The two defects the dataset found are fixed, and the dataset's record of them is kept
+as the argument for the gate.
+

@@ -401,11 +401,11 @@ gap-finder/
   **Q3 is complete** (2026-11-15): T-030 … T-035, every task verified by the manager — the
   catalogue (350 skills, 203 courses, no dead links), the matcher, the score, the report row and
   the learning plan, and the gate (six checks, **one** repair pass, the doubt made visible).
-  **Next tasks: T-043b and T-045.** **T-043b** fixes the **two product defects the golden dataset
-  found**: the gate's **coverage** check fails on a JD that repeats a requirement (a false
-  `low_confidence` badge), and **"OWASP Top 10"** does not resolve. The golden gate (T-043) is
-  **green and free** — the six metrics are **1.000**, the ai suite runs **277 passed, 8 skipped**
-  with **no key**, and CI references **no secret**.
+  **Next task: T-045** (the production compose overlay, the migrations as a **release step** — both
+  trees **and the catalogue seed**, which `downgrade base` destroys — and the backup/restore
+  runbook). The API must be served **under the web app's host** (the session cookie is host-only).
+  The golden gate (T-043) and its two fixes (T-043b) are done: the six metrics are **1.000**, the
+  ai suite runs **281 passed, 8 skipped** with **no key**, and CI references **no secret**.
 - **Q3 · Matching & score is complete** (`docs/quests/Q3-matching-and-score.md`): **T-030** (the
   skill catalogue) → **T-030b** (the course and certification coverage) → **T-030c** (the missing
   common skills) → **T-031** (canonicalisation + the matcher) → **T-032** (the score) → **T-033**
