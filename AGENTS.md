@@ -237,7 +237,7 @@ docker compose exec api alembic current
 docker compose exec ai pytest -q
 docker compose exec ai ruff check .
 docker compose exec ai ruff format --check .
-docker compose exec ai pytest tests/evals -q      # golden eval - runs with NO api key
+docker compose exec ai pytest tests/golden -q      # the golden gate - runs with NO api key
 docker compose exec ai alembic upgrade head        # the AI service's own migration tree
 docker compose exec ai alembic current
 docker compose exec ai alembic downgrade base      # then upgrade head again
@@ -406,6 +406,17 @@ gap-finder/
   three sharp edges), and **T-046** ("New JD": the same resume against another job description —
   one upload, two analyses, the list with each score and band). **T-044** (the live search) stays
   **optional** and is parked in the backlog until there is a search key.
+  **Q5 is open** (2026-11-16) — *Truth & clarity*, born from a **real** failure: a user's PDF resume
+  died four times in a row and the cause was ours, not the model's. (1) The **quote locator**
+  matched exactly, so a correct quote from a **wrapped** PDF line — and an em dash — was rejected as
+  *"not in the document"*; (2) the **profile prompt** told the model to *"normalise skill names"*,
+  which contradicts the validator that wants the claim inside its quote (the JD prompt says the
+  opposite: *"keep skill names as written"*); (3) **one unsupported item out of ~15 killed the whole
+  analysis** after two calls and ~14 500 tokens. Two unrelated models produced the **same**
+  rejected claim on the same document ⇒ the prompt is the driver. **T-047** (the chain must survive
+  a real resume) · **T-048** (nothing vanishes — the matcher computes the `unmapped` bucket and the
+  payload **drops it**, so a skill the catalogue cannot name **disappears silently**) · **T-049**
+  (the loader tells the truth: a pulse, the current step, the shape of what is coming).
   **The dev stack is one command**: `copy .env.example .env`, fill the two keys, `./scripts/dev.ps1`
   (build → migrate both trees → seed the catalogue → start → wait).
 - **Q3 · Matching & score is complete** (`docs/quests/Q3-matching-and-score.md`): **T-030** (the

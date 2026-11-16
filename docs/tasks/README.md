@@ -78,6 +78,14 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 | T-045b | Three sharp edges the deployment still has | [x] | - | T-045 | [T-045b](T-045b-three-sharp-edges-the-deployment-still-has.md) |
 | T-046 | "New JD": analyse the same resume against another job description | [x] | - | T-040 | [T-046](T-046-new-jd.md) |
 
+## Q5 — Truth & clarity - *goal: the product tells the user the truth about what it knows*
+
+| ID | Task | Status | Owner | Depends | Brief |
+|---|---|---|---|---|---|
+| T-047 | The chain must survive a real resume (the quote locator, the two prompts, the exclusion policy) | [ ] | - | T-024, T-025 | [T-047](T-047-the-chain-must-survive-a-real-resume.md) |
+| T-048 | Nothing vanishes: the report says what the catalogue could not name | [ ] | - | T-047, T-033 | [T-048](T-048-nothing-vanishes.md) |
+| T-049 | The loader tells the truth (the pulse, the current step, the shape of what is coming) | [ ] | - | T-040 | [T-049](T-049-the-loader-tells-the-truth.md) |
+
 ---
 
 ## Notes
@@ -85,6 +93,18 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 - **Q0, Q1, Q2 and Q3 are done**, and so is **Q4** (T-040 … T-046, every task verified by the
   manager). **The quest is closed** — 2026-11-16, with T-046 ("New JD") accepted. **T-044** (the live
   search) stays **optional** and is parked in the backlog until there is a search key.
+- **Q5 is open** — *Truth & clarity*. It came out of a **real** failure: on 2026-11-16 a user's PDF
+  resume died four times in a row, and the cause was ours, not the model's. Three defects:
+  (1) the **quote locator** matched exactly, so a correct quote from a **wrapped** PDF line (and an
+  em dash) was rejected as "not in the document"; (2) the **profile prompt** told the model to
+  *"normalise skill names"*, which contradicts the validator that wants the claim inside its quote
+  (the JD prompt says the opposite: *"keep skill names as written"*); (3) **one unsupported item out
+  of ~15 killed the whole analysis** after two calls and ~14 500 tokens. Two unrelated models
+  produced the **same** rejected claim on the same document ⇒ the prompt is the driver.
+  **T-047** fixes the chain, **T-048** makes the report show what the catalogue could not name
+  (today those skills **vanish silently** — the matcher computes them, the payload drops them), and
+  **T-049** fixes the loader (the user: *"the loader bad jumps should have pulse some thing like
+  that"*).
 - **"New JD" works** (T-046): the report page's **top** action bar carries the button; it opens
   **the wizard's own JD field** (the same component, the same 20 000 cap); submitting it analyses
   **the same resume** — the manager proved it in the browser from the **network log**: both job
