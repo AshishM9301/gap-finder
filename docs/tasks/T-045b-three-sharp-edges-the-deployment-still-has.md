@@ -1,11 +1,11 @@
 # T-045b · Three sharp edges the deployment still has
 
-- status: review
+- status: ready
 - quest: Q4
 - depends: T-045
-- owner: s-20261116-1116
-- updated: 2026-11-16
-- files: docker-compose.yml, apps/web/Dockerfile, apps/web/.dockerignore, scripts/release.ps1, scripts/verify_deploy.ps1, docs/RUNBOOK.md
+- owner: -
+- updated: 2026-11-16 23:00
+- files: docker-compose.yml, apps/web/Dockerfile, apps/web/.dockerignore, scripts/release.ps1, scripts/verify_deploy.ps1, scripts/dev.ps1, docs/RUNBOOK.md, docs/SETUP.md
 
 ## Goal
 
@@ -33,6 +33,14 @@ verifying T-045; none of them is a product defect, and each is a handful of line
   the job failed with *"The profile extraction call failed."* and the ledger showed
   `OpenAIAuthenticationError`. Nothing in the pre-flight noticed: the env file existed, the password
   matched, the data dir was outside the repo and the compose file was valid.
+- **4. `scripts/dev.ps1` leaves the database empty on a fresh machine.** The manager found this by
+  wiping the dev volumes: `dev.ps1` brings the six services up and prints *"stack is up"* — and the
+  database has **no tables at all** (the api's first request fails, and the seed cannot even run:
+  *"relation skill_catalog does not exist"*). The production release does **migrate → seed → start**;
+  the dev script does neither, so the dev flow is the odd one out. `docs/SETUP.md` documents the
+  migrations only for the **host venv** flow (§3/§4), not for the docker one.
+  **The dev stack has no replicas, so there is no race** — the dev script can migrate and seed
+  safely, and then a fresh machine really is one command.
 
 ## Done when
 
@@ -75,13 +83,24 @@ verifying T-045; none of them is a product defect, and each is a handful of line
       `{"status":"ok","db":"ok","redis":"ok"}`
 - [x] nothing in `apps/api/app/**` or `apps/ai/app/**` changed → `git diff --stat` touches only the
       web Dockerfile, the dev compose file, three docs and the two scripts
+- [ ] **`scripts/dev.ps1` migrates and seeds** — both Alembic trees (the api's, then the ai's) and the
+      catalogue, so a fresh machine is one command and the dev flow matches the prod release
+      (migrate → seed → start). The dev stack has no replicas, so there is no race
+- [ ] `dev.ps1` is **idempotent** — running it twice changes nothing (the migrations are no-ops and
+      the seed is stable)
+- [ ] `docs/SETUP.md`'s docker flow says what `dev.ps1` now does, and the host-venv flow still works
+      as documented
+- [ ] the **dev** stack still comes up on this machine (`./scripts/dev.ps1` → exit 0, six services up)
+      **and the database is usable**: the tables exist, the catalogue has 350 rows, and a session can
+      be created
 
 ## Files you may touch
 
 - `docker-compose.yml` (the dev overlay's healthcheck)
 - `apps/web/Dockerfile`, `apps/web/.dockerignore` (the build arg)
 - `scripts/release.ps1` (the pre-flight), `scripts/verify_deploy.ps1` (the check)
-- `docs/RUNBOOK.md`
+- `scripts/dev.ps1` (migrate → seed → start)
+- `docs/RUNBOOK.md`, `docs/SETUP.md`
 
 ## Do not touch
 
@@ -213,3 +232,50 @@ verifying T-045; none of them is a product defect, and each is a handful of line
 ## Manager diagnosis
 
 ## Manager review
+
+### 2026-11-16 · manager s-20261116-2300 — T-045b verification (the three sharp edges) — **rework**
+
+- verdict: **rework** — all **three** of the sharp edges are fixed and verified, and the manager
+  found a **fourth** one while tearing the stack down.
+- checked: each fix reproduced by hand, the whole release re-run, the live deployment re-verified,
+  and the dev stack rebuilt from **fresh volumes**.
+
+**Re-run by the manager (the real outputs):**
+
+| check | result |
+|---|---|
+| **1. the dev overlay's postgres probe** | `docker compose config` → `pg_isready -h 127.0.0.1 -U gapfinder -d gapfinder` ✓ **TCP**, like the prod one; and the dev stack came up on **fresh volumes** with the new probe ✓ |
+| **2. the web image's build arg** | a build with `--build-arg NEXT_PUBLIC_API_URL=https://gap.example.com` puts the origin in the bundle: the built JS reads `…(t.internalUrl??"https://gap.example.com"??"http://localhost:8000")` — **the remote origin comes first**, so the browser uses it ✓. A build **without** the arg keeps `…(t.internalUrl??e.default.env.NEXT_PUBLIC_API_URL??"http://localhost:8000")` — the same-machine behaviour is **unchanged** ✓. `release.ps1` passes the arg when the env sets it ✓ |
+| **3. the pre-flight** | refuses the env file the manager used by accident: **"the env file sets a provider key but not its model name(s): AI_MANAGER_MODEL, AI_MANAGER_FAST_MODEL, AI_WORKER_MODEL, AI_WORKER_FAST_MODEL."** — with the consequence (*"the service would fall back to its built-in default (a bare slug), which an OpenRouter-style gateway rejects — the job then fails at its first model call"*) and how to fix it. Exit 1, nothing started ✓. And a complete env file **passes**: the pre-flight prints the resolved models ✓ |
+| **the release, again** | pre-flight → build → TCP wait → api 0002 → ai 0006 → **the seed twice: 350 rows, stable** → six services healthy → **exit 0** ✓ |
+| **the live deployment, again** | **22 passed, 0 failed** — including the new check **"the web bundle carries the API origin it was built with"** ✓ |
+
+### The fourth sharp edge — found by tearing the stack down
+
+The manager wiped the dev volumes to test the new probe, and `dev.ps1` brought the six services up
+and printed **"stack is up"** — and the database had **no tables at all**. The api's health still
+said `{"status":"ok","db":"ok"}` (it queries the database, not the tables), the first request would
+fail, and the seed could not even run: ***"relation skill_catalog does not exist"***.
+
+**`scripts/dev.ps1` never migrates and never seeds**, while the production release does
+**migrate → seed → start**. `docs/SETUP.md` documents the migrations only for the **host venv**
+flow (§3/§4), not for the docker one — so on a fresh machine the documented path leaves an empty
+database. The dev stack has **no replicas**, so there is no race: the dev script can migrate and
+seed safely, and then a fresh machine really is one command.
+
+**The manager has added this as the fourth item in the task's `## Done when`** (it is the only
+unchecked box). The manager restored the machine's dev stack by hand while verifying (both
+migrations + the seed → 350 rows, the api's session endpoint → 201).
+
+**Three of the four are done and verified; the fourth is the manager's own finding and is now in the
+brief.**
+
+### Accepted as they stand
+
+Everything else the worker did is accepted: the bundle check in `verify_deploy.ps1` (with a SKIP and
+a reason when the image is not built), the runbook's §8 updated to say the remote-origin item is
+**fixed in T-045b** ("changing it needs a rebuild, not a restart"), and nothing in `apps/api/app/**`
+or `apps/ai/app/**` touched.
+
+**Rework.** One item: make the dev flow migrate and seed.
+

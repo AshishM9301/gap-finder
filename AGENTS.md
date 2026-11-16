@@ -401,15 +401,13 @@ gap-finder/
   **Q3 is complete** (2026-11-15): T-030 … T-035, every task verified by the manager — the
   catalogue (350 skills, 203 courses, no dead links), the matcher, the score, the report row and
   the learning plan, and the gate (six checks, **one** repair pass, the doubt made visible).
-  **Next tasks: T-045b and T-046.** **T-045b** fixes three sharp edges: the **dev** overlay's
-  postgres probe still uses the unix socket (the prod one is TCP — the entrypoint's temporary init
-  server listens on the socket only, so the probe lies on a new machine's first `up`); the **web
-  image's `NEXT_PUBLIC_API_URL`** is inlined at build time (correct on the app's own host, wrong for
-  a remote server); and the **pre-flight** does not notice an env file that leaves the model names
-  unset. **T-046** ("New JD") is the last Q4 feature. The deployment itself is verified: the
-  manager ran the whole release **twice** from fresh volumes — **both** migrations, the catalogue
-  seeded twice (350 rows), **21 passed** live, **15 passed** on the backup/restore proof, and the
-  failure paths are loud ("Nothing was started").
+  **Next tasks: T-045b and T-046.** **T-045b**: three of its four sharp edges are **done and
+  verified** (the **dev** overlay's postgres probe is **TCP**; the **web image takes
+  `NEXT_PUBLIC_API_URL` as a build arg** — the built bundle carries the remote origin *ahead of* the
+  fallback; the **pre-flight refuses an env file with a key but no model**). The **fourth** is the
+  manager's own finding: **`scripts/dev.ps1` never migrates and never seeds**, so a fresh machine gets
+  six services and an **empty database** — the prod release does migrate → seed → start. Then
+  **T-046** ("New JD"), the last Q4 feature.
 - **Q3 · Matching & score is complete** (`docs/quests/Q3-matching-and-score.md`): **T-030** (the
   skill catalogue) → **T-030b** (the course and certification coverage) → **T-030c** (the missing
   common skills) → **T-031** (canonicalisation + the matcher) → **T-032** (the score) → **T-033**

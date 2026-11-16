@@ -75,7 +75,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 | T-043b | The two defects the golden dataset found | [x] | s-20261116-1001 | T-043 | [T-043b](T-043b-the-two-defects-the-golden-dataset-found.md) |
 | T-044 | Live course / cert search (needs a search key) | [ ] | - | T-034 | [T-044](T-044-live-course-search.md) |
 | T-045 | Prod compose overlay + migration release step + backup runbook | [x] | s-20261116-1001 | T-002 | [T-045](T-045-production-compose-and-runbook.md) |
-| T-045b | Three sharp edges the deployment still has | [>] | s-20261116-1116 | T-045 | [T-045b](T-045b-three-sharp-edges-the-deployment-still-has.md) |
+| T-045b | Three sharp edges the deployment still has | [ ] | - | T-045 | [T-045b](T-045b-three-sharp-edges-the-deployment-still-has.md) |
 | T-046 | "New JD": analyse the same resume against another job description | [ ] | - | T-040 | [T-046](T-046-new-jd.md) |
 
 ---
@@ -84,14 +84,15 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 
 - **Q0, Q1 and Q2 are done**, and so is **Q3** (T-030 … T-035, every task verified by the
   manager). **Q4's briefs are written** (T-040 … T-046) and the quest is open.
-- **The next tasks are T-045b and T-046.** **T-045b** fixes three sharp edges: the **dev**
-  overlay's postgres healthcheck still probes the unix socket (the prod one was fixed to TCP — the
-  entrypoint's temporary init server listens on the socket only, so the probe lies on a new
-  machine's first `up`); the **web image's `NEXT_PUBLIC_API_URL`** is inlined at build time, so a
-  remote server's browser would upload to its own localhost; and the **pre-flight** does not notice
-  an env file that leaves the model names unset (the manager hit this by accident: the bare default
-  `deepseek-v4-pro` was rejected by the gateway and the first analysis failed with an auth error).
-  **T-046** is the last Q4 feature ("New JD").
+- **The next tasks are T-045b and T-046.** **T-045b**: three of its four sharp edges are **done and
+  verified** — the **dev** overlay's postgres probe is **TCP** (like the prod one), the **web image
+  takes `NEXT_PUBLIC_API_URL` as a build arg** (the manager proved the built bundle carries
+  `"https://gap.example.com"` *ahead of* the fallback, and that a no-arg build is unchanged), and the
+  **pre-flight refuses an env file with a key but no model** (the exact failure the manager hit by
+  accident). The **fourth** is the manager's own finding: **`scripts/dev.ps1` never migrates and never
+  seeds**, so a fresh machine gets six services and an **empty database** — the prod release does
+  migrate → seed → start, and the dev flow is the odd one out. Then **T-046** ("New JD"), the last
+  Q4 feature.
 - **The deployment works**: the manager ran the whole release **twice** from **fresh volumes** on a
   second compose project — pre-flight → build → TCP wait → **both** migrations (api 0002, ai 0006) →
   **the catalogue seeded twice (350 rows, stable)** → six services healthy → **21 passed, 0 failed**
