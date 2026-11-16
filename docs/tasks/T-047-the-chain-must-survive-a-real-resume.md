@@ -1,10 +1,10 @@
 # T-047 · The chain must survive a real resume
 
-- status: review
+- status: ready
 - quest: Q5
 - depends: T-024, T-025
-- owner: s-20261116-1240
-- updated: 2026-11-16
+- owner: -
+- updated: 2026-11-16 23:30
 - files: apps/ai/app/chains/support.py, apps/ai/app/chains/profile.py, apps/ai/app/chains/requirements.py, apps/ai/app/prompts/profile.py, apps/ai/app/prompts/requirements.py, apps/ai/tests/chains/**, apps/ai/tests/fixtures/**, apps/ai/tests/golden/**
 
 ## Goal
@@ -263,3 +263,113 @@ spelling, every quote is locatable in the parsed text, and an item that cannot b
 ## Manager diagnosis
 
 ## Manager review
+
+### 2026-11-16 · manager s-20261116-2330 — T-047 verification — **rework**
+
+- verdict: **rework** — the work is real, most of the brief's boxes pass, and the failure it was
+  written for is **half fixed**. But the brief's **Goal** is not met: the user's document still
+  produced a dead end **with this code in the running container**.
+- checked: every `## Done when` box re-run by the manager, the diff read line by line, the user's
+  **live** session inspected, and the chain re-run against the user's PDF three times with the
+  failing check instrumented.
+
+**What passes (re-run by the manager, the real numbers):**
+
+| box | result |
+|---|---|
+| the locator's tolerance | 9 tests, all pass: a wrapped line resolves to the **original** span (`"dependencies (custom SDKs,\ndeep-link customisation)"`), an em dash and a hyphen are the same quote, the offsets point at the original text, the page number is right |
+| the tolerance is not "accept anything" | a quote with a different word, and a quote from another document, are still rejected with the same fixed sentence ✓ |
+| an unsupported item is dropped and named | the stub-model tests pass: the item goes, the warning names it, **the quote is never echoed**, and the rest of the profile survives (`roles`, `years`, `certifications` intact) ✓ |
+| an empty document still fails loudly | `"The document has no text to profile."` ✓ |
+| the prompts agree | neither asks for canonicalisation; the profile prompt says a title belongs in `roles`; the repair prompt says change the **claim** ✓ — and the profile prompt's *"Normalise skill names"* bullet is **gone** ✓ |
+| the two golden edges | `pair-08-alias-only` → **matched** with the alias named; `pair-22-profile-unmapped` → **unmapped**, never a gap, never excess ✓ (reusing the existing pairs was the right reading of the brief) |
+| the baseline does not move | `baseline.json` is not in the diff ✓ |
+| the api's contract did not change | api **82 passed**, `git diff --stat` touches nothing under `apps/api/` ✓ |
+| the suites | ai **305 passed, 3 skipped** (the three are the known ones: the docs-not-in-the-image pair and the intermittent *"the provider returned no reasoning"*); ruff **clean** in both services, `130 files already formatted` ✓ |
+
+**The live evidence that the Goal is not met.** The user retried with the new code running in the
+container (the image was rebuilt at 12:39 UTC, the commit is 12:43 UTC — the code under test was
+`p2`):
+
+```
+032f2ad7  failed  "The model cited evidence that is not in the document."  09:49:24 → 09:51:54
+  attempt 1  extract_profile  deepseek/deepseek-v4-pro  ok=f  EvidenceError  853 in / 2165 out
+  attempt 2  extract_profile  deepseek/deepseek-v4-pro  ok=f  EvidenceError  896 in / 5716 out
+```
+
+**Two attempts, both fatal.** The manager's own instrumented re-runs of the chain against the same
+PDF (three times) show why, and they also show the fix working:
+
+```
+run 1: succeeded — 1 skill, 1 role, 1 education
+run 2: succeeded — 14 skills, 5 roles, 2 education
+run 3: succeeded — 15 skills, 0 roles, 2 education
+        warning: Excluded 'Application Developer' from roles: its claim is not supported by the quote it cited.
+        warning: Excluded 'UI/UX & Frontend Developer' from roles: …
+        warning: Excluded 'Software Development Engineer' from roles: …
+        warning: Excluded 'Web Developer' from roles: …
+        warning: Excluded 'App Development Intern' from roles: …
+```
+
+So the exclusion policy works and the profile is now **rich** — but the run is **stochastic**, and
+on the user's live attempt the one remaining fatal path was taken.
+
+**The three findings, with the evidence.**
+
+**R1 — the only fatal path left is the **years claim**.** The item loops catch *both* evidence
+failures (the claim-not-in-quote **and** the quote-not-in-the-document, because `_resolve_claim`
+raises from both), so skills, roles, education and certifications are all droppable. The years
+claim is not: `_resolve_years` sits outside any per-item guard, so when the model's years quote
+does not resolve the whole analysis dies — and *"The model cited evidence that is not in the
+document."* is exactly the message the user's live job ended with. The worker chose this on
+purpose (*"the years claim stays strict — it has no per-item bucket to drop into"*), and the
+argument is defensible; but the brief's Goal says **an item that cannot be evidenced is excluded,
+not fatal**, and the goal wins. Fix it one of two ways: (a) **resolve the years evidence in code**
+when the model's quote does not resolve — find the document's own span that states the number (the
+code computes, the model explains: the project's own rule), or (b) give the years claim a bucket
+too and let the scorer degrade deterministically, **without the golden baseline moving**.
+
+**R2 — the folded comparison is one axis short: whitespace *presence*.** The PDF's text layer puts
+each text run on its own line and renders headings letter-spaced (`'A B O U T  M E'`). The model
+reproduces a sentence as one line and **drops the separator** at a break. The manager captured the
+model's own quotes on this document:
+
+```
+quote: 'School of Mechanical Engineering, KIITJul 2017 – Jun 2021Bachelor of Technology, Mechanical Engineering'
+quote: 'Sri Chaitanya Techno School, VishakhapatnamMay 2013 – Apr 2016Intermediate — Science (MPC / BiPC)'
+  found if only alphanumerics count: True      <- the document's own words
+  found folded (today's tolerance):            False
+  the document says: 'sri chaitanya techno school, vishakhapatnam may 2013 - apr 2016 intermediate - science (mpc / bipc)'
+```
+
+Today's folding collapses whitespace **runs** to one space — that repairs a wrapped line, but not a
+quote that dropped the separator. The comparison form must ignore whitespace **presence**, and
+keep the index mapping so the span still points at the original text. This is not fatal today
+(the items are dropped) — but it is why **all five roles were dropped** in the run above, and the
+roles feed the seniority read and the narrative.
+
+**R3 — a dropped item must reach the user, and it does not.** The profile's `warnings` are written
+to the `extracted-profile` artefact and **stop there**: the report payload
+(`apps/ai/app/analysis/report.py`) does not carry them, so a user whose five job titles were
+dropped is never told. **My brief said "the report already carries them" — that was wrong, and I
+checked it only now.** The fix belongs with T-048 (the payload and the page); the manager has added
+it to T-048's brief.
+
+**R4 — the repair prompt must say *which* claim failed, and "character for character".** It must
+name the **kind** of claim (never the document's text) and say: copy the quote character for
+character, **including any `+`** — the CV says *"with 5+ years of experience"* and a model that
+writes *"5 years"* is quoting correctly but not byte-for-byte.
+
+**R5 — the JD chain still kills the analysis.** `apps/ai/app/chains/requirements.py` has the same
+structure and **no per-item exclusion**: one requirement whose quote does not resolve raises and the
+job dies. The worker flagged this as optional per the brief (*"the same ten lines"*) and the
+argument is fair — but the JD is the other half of the input, and the quest is about a chain that
+survives real documents. If the requirement is dropped, it must **not** become a gap and must not
+change any existing golden pair's score.
+
+**Also, for the record:** the exclusion policy without a corrective signal can silently thin a
+profile (15 skills, 0 roles). The brief's own rule applies — *a silent drop is the same sin as a
+silent gap* — so R3 is not optional.
+
+**Rework.** R1, R2, R3 (with T-048), R4, R5. Everything else in the commit is accepted and must
+not be undone.

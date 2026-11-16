@@ -82,7 +82,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 
 | ID | Task | Status | Owner | Depends | Brief |
 |---|---|---|---|---|---|
-| T-047 | The chain must survive a real resume (the quote locator, the two prompts, the exclusion policy) | [>] | s-20261116-1240 | T-024, T-025 | [T-047](T-047-the-chain-must-survive-a-real-resume.md) |
+| T-047 | The chain must survive a real resume (the quote locator, the two prompts, the exclusion policy) | [ ] | - | T-024, T-025 | [T-047](T-047-the-chain-must-survive-a-real-resume.md) |
 | T-048 | Nothing vanishes: the report says what the catalogue could not name | [ ] | - | T-047, T-033 | [T-048](T-048-nothing-vanishes.md) |
 | T-049 | The loader tells the truth (the pulse, the current step, the shape of what is coming) | [ ] | - | T-040 | [T-049](T-049-the-loader-tells-the-truth.md) |
 
@@ -105,6 +105,15 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
   (today those skills **vanish silently** — the matcher computes them, the payload drops them), and
   **T-049** fixes the loader (the user: *"the loader bad jumps should have pulse some thing like
   that"*).
+- **T-047 is back with the worker** (the manager's first pass: the work is real and most boxes
+  pass, but the **Goal** is not met — the user's live retrial at 09:49 still died). The fix list:
+  the **years claim** is the only fatal path left (the item loops catch both evidence failures,
+  so the years quote is what kills the run); the folded comparison is **one axis short** (the PDF's
+  text layer drops the separator at a line break — "VishakhapatnamMay" — so the roles were all
+  dropped); the **repair prompt** must name which claim failed and say "character for character,
+  including any `+`" (the CV says *"5+ years"*); the **JD chain** needs the same per-item
+  exclusion; and a **dropped item must reach the user** — the chain's warnings stop at an artefact
+  (the manager's own brief was wrong about that; T-048's brief now carries it).
 - **"New JD" works** (T-046): the report page's **top** action bar carries the button; it opens
   **the wizard's own JD field** (the same component, the same 20 000 cap); submitting it analyses
   **the same resume** — the manager proved it in the browser from the **network log**: both job

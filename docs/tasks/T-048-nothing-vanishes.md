@@ -31,6 +31,12 @@ and never invisible. The score states what it was computed over.
   framework, an internal tool, a language). Today those **silently vanish**: the report shows
   *Extra 0*, a lower score and a longer gap list, and never says why. That is the worst failure
   mode in the product: it reads as a verdict about the person.
+- **The chain's `warnings` do not reach the payload either.** `apps/ai/app/chains/profile.py`
+  drops an item it cannot cite and names it in the profile's `warnings` (T-047), and the pipeline
+  writes those warnings into the `extracted-profile` **artefact** — and stops there. The payload
+  (`apps/ai/app/analysis/report.py`) carries no warnings, so a user whose five job titles were
+  dropped is **never told**. (The manager's T-047 brief said "the report already carries them";
+  that was **wrong** — checked and corrected on 2026-11-16.)
 - The report page's tabs are `Gaps` / `Learning plan` / `Certifications` / `Resume tips & Fit`
   (`apps/web/src/components/report/report-tabs.tsx`), and the score header shows the
   matched / gaps / extra counts (`score-header.tsx`).
@@ -40,6 +46,11 @@ and never invisible. The score states what it was computed over.
 - [ ] the **ai's report payload** carries the unmapped items from **both** sides, with their text
       and their evidence → `docker compose exec -T ai pytest -q tests/analysis` → the new test in
       `tests/analysis/test_report.py` passes
+- [ ] the payload also carries the **chain's warnings** — the items T-047 drops ("Excluded 'X'
+      from roles: …") — so a dropped claim is **visible** to the user and not only in an artefact →
+      same command
+- [ ] the page shows the exclusions in plain words (*"We could not support 5 of the claims in your
+      resume, so they are not in the report"*) → `cd apps/web && pnpm test` → the new test passes
 - [ ] a profile skill the catalogue cannot resolve appears in the payload as **unmapped** and does
       **not** appear in `excess` and does **not** become a `missing` requirement → same command
 - [ ] a requirement the catalogue cannot resolve appears as **unmapped**, and the **score is
