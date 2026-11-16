@@ -1,10 +1,10 @@
 # T-045 · The production compose overlay, migrations as a release step, and the backup runbook
 
-- status: review
+- status: done
 - quest: Q4
 - depends: T-002
 - owner: s-20261116-1001
-- updated: 2026-11-16
+- updated: 2026-11-16 22:00
 - files: docker-compose.prod.yml, scripts/backup.ps1, scripts/restore.ps1, scripts/release.ps1, docs/RUNBOOK.md, docs/SETUP.md, .env.example, apps/api/alembic/**, apps/ai/alembic/**
 
 ## Goal
@@ -275,3 +275,57 @@ without thinking about it.
 ## Manager diagnosis
 
 ## Manager review
+
+### 2026-11-16 · manager s-20261116-2200 — T-045 verification (the prod overlay, the release step, the runbook) — **accepted**
+
+- verdict: **accepted** — and the manager ran the whole deployment **twice**, from **fresh volumes**,
+  on a second compose project, and watched it work.
+- checked: the overlay, the release, the live deployment, the backup and restore proof, the runbook,
+  and the **failure paths** (two of them, both observed by accident).
+
+**Re-run by the manager (the real outputs):**
+
+| check | result |
+|---|---|
+| `docker compose -f docker-compose.prod.yml config` | exit 0, **six services**: postgres, redis, ai, api, web, worker |
+| the **same images and contexts** as dev | ✓ — the prod overlay builds from `./apps/api`, `./apps/ai`, `./apps/web`; the worker runs **the ai image** (one build, two services) |
+| the data lands **outside the repository** | ✓ the bind mount is `GAPFINDER_DATA_DIR` (default `/var/lib/gapfinder/data`); the database is a named volume |
+| only the **web and api** ports are published | ✓ `3100->3000` and `8100->8000`; postgres 5432, redis 6379 and **ai 8001 stay unpublished** — the `/admin/*` views never reach the public side |
+| **no container migrates on boot** | ✓ — the release script is the migration step |
+| the **release, from fresh volumes** | pre-flight → build → postgres+redis (**"postgres accepts connections (TCP)"**) → api **0002 (head)** → ai **0006 (head)** → **the catalogue seeded twice: "skill_catalog: 350 rows (stable across two runs)"** → the six services healthy → **exit 0** |
+| **the live deployment** (`verify_deploy.ps1 -Live -Job`) | **21 passed, 0 failed** — the web origin serves the app and `/api/v1/health`, **the session cookie comes back on the web origin** (host-only, `AD-010`), a document uploads through the API origin and **lands under the host data dir**, a job is accepted, the analysis reaches a terminal state and **the report comes back with a score and a band** (`200 score=100.0 band=strong`) |
+| **the backup and restore proof** (`-BackupProof`) | **15 passed, 0 failed** — the backup writes **the database, the files and a manifest** (`db=1 files=1 manifest=1`), the dump is verified with `pg_restore --list`, the restore goes into a **scratch database** (`skill_catalog=350 rows`), **the documents and artefacts restore too** (`uploads=2 artifacts=5`), and **the second restore is refused** (`exit=1`, the message captured) |
+| **the dev stack still works** | `./scripts/dev.ps1` → **exit 0**, six services up, the URLs printed ✓ |
+| **CI is unaffected** | `docker compose --env-file .env.example config` still resolves `POSTGRES_PASSWORD: gapfinder` (the empty example falls through compose's `:-`) — so CI, which copies the example, is fine ✓ |
+| `docs/RUNBOOK.md` | the nine sections (topology, first deploy, release, backup, restore, a stuck job, **the failure modes we know**, the known limits, the checklist) and it names them: the empty catalogue's false "strong match", the stuck job, the session's hard ceiling, "interrupted twice", the stale-certification badge ✓ |
+| `.env.example` | the production block with the `GAPFINDER_*` names, and **`POSTGRES_PASSWORD` is now empty** — no working secret in the repo ✓ |
+
+### Two failure paths the manager observed by accident — and they worked
+
+1. **The first deployment attempt failed at the api migration** with `password authentication failed`
+   (the manager had rotated the password while the volume kept the old one). The release printed
+   **`release failed: the api migration failed. Nothing was started; fix it and re-run.`** and exited
+   1 — **nothing was started**, which is exactly the promise.
+2. **The first live analysis failed** with *"The profile extraction call failed."* The manager's env
+   file carried the provider **keys** but not the **model names**, so the service fell back to the
+   bare defaults (`deepseek-v4-pro`) and the gateway rejected it (`OpenAIAuthenticationError` in the
+   ledger). **That one is the manager's own test setup**, not a defect — but it is a sharp edge
+   worth a pre-flight check, so **T-045b** includes it.
+
+### The manager's verdict on the two follow-ups the worker raised
+
+- **The dev overlay still probes postgres over the unix socket.** The prod overlay was fixed to a
+  **TCP** probe (the entrypoint's temporary init server listens on the socket only, so a socket probe
+  reports "ready" while `initdb` is still running). The **dev** overlay has the same trap on a
+  machine's first `docker compose up` — and `docker-compose.yml` was out of this task's file list.
+- **The web image's `NEXT_PUBLIC_API_URL` is inlined at build time.** The web Dockerfile takes no
+  build arg and its `.dockerignore` excludes `.env.*`, so the bundle always falls back to
+  `http://localhost:8000`. That is **correct for the app's own host** (the product's posture) and
+  **wrong for a remote server** — the browser would upload to its own machine. `docs/RUNBOOK.md` §8
+  says so and gives the SSH-tunnel workaround, but the fix is two lines.
+
+**Both are filed as T-045b**, with the third item the manager's own accident produced.
+
+**Accepted.** A fresh server can be deployed, released, backed up and restored with one command each —
+and the failure paths are loud.
+

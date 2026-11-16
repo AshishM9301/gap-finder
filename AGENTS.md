@@ -401,11 +401,15 @@ gap-finder/
   **Q3 is complete** (2026-11-15): T-030 … T-035, every task verified by the manager — the
   catalogue (350 skills, 203 courses, no dead links), the matcher, the score, the report row and
   the learning plan, and the gate (six checks, **one** repair pass, the doubt made visible).
-  **Next task: T-045** (the production compose overlay, the migrations as a **release step** — both
-  trees **and the catalogue seed**, which `downgrade base` destroys — and the backup/restore
-  runbook). The API must be served **under the web app's host** (the session cookie is host-only).
-  The golden gate (T-043) and its two fixes (T-043b) are done: the six metrics are **1.000**, the
-  ai suite runs **281 passed, 8 skipped** with **no key**, and CI references **no secret**.
+  **Next tasks: T-045b and T-046.** **T-045b** fixes three sharp edges: the **dev** overlay's
+  postgres probe still uses the unix socket (the prod one is TCP — the entrypoint's temporary init
+  server listens on the socket only, so the probe lies on a new machine's first `up`); the **web
+  image's `NEXT_PUBLIC_API_URL`** is inlined at build time (correct on the app's own host, wrong for
+  a remote server); and the **pre-flight** does not notice an env file that leaves the model names
+  unset. **T-046** ("New JD") is the last Q4 feature. The deployment itself is verified: the
+  manager ran the whole release **twice** from fresh volumes — **both** migrations, the catalogue
+  seeded twice (350 rows), **21 passed** live, **15 passed** on the backup/restore proof, and the
+  failure paths are loud ("Nothing was started").
 - **Q3 · Matching & score is complete** (`docs/quests/Q3-matching-and-score.md`): **T-030** (the
   skill catalogue) → **T-030b** (the course and certification coverage) → **T-030c** (the missing
   common skills) → **T-031** (canonicalisation + the matcher) → **T-032** (the score) → **T-033**

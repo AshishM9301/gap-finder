@@ -74,7 +74,8 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 | T-043 | The golden dataset + the pytest gate + CI | [x] | s-20261116-0917 | T-035 | [T-043](T-043-the-golden-dataset-and-ci.md) |
 | T-043b | The two defects the golden dataset found | [x] | s-20261116-1001 | T-043 | [T-043b](T-043b-the-two-defects-the-golden-dataset-found.md) |
 | T-044 | Live course / cert search (needs a search key) | [ ] | - | T-034 | [T-044](T-044-live-course-search.md) |
-| T-045 | Prod compose overlay + migration release step + backup runbook | [>] | s-20261116-1001 | T-002 | [T-045](T-045-production-compose-and-runbook.md) |
+| T-045 | Prod compose overlay + migration release step + backup runbook | [x] | s-20261116-1001 | T-002 | [T-045](T-045-production-compose-and-runbook.md) |
+| T-045b | Three sharp edges the deployment still has | [ ] | - | T-045 | [T-045b](T-045b-three-sharp-edges-the-deployment-still-has.md) |
 | T-046 | "New JD": analyse the same resume against another job description | [ ] | - | T-040 | [T-046](T-046-new-jd.md) |
 
 ---
@@ -83,10 +84,21 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 
 - **Q0, Q1 and Q2 are done**, and so is **Q3** (T-030 … T-035, every task verified by the
   manager). **Q4's briefs are written** (T-040 … T-046) and the quest is open.
-- **The next task is T-045** — the **production compose overlay**, the **migrations as a release
-  step** (both trees, and the **catalogue seed** — `downgrade base` destroys it) and the
-  **backup/restore runbook**. The API must be served **under the web app's host** (the session
-  cookie is host-only).
+- **The next tasks are T-045b and T-046.** **T-045b** fixes three sharp edges: the **dev**
+  overlay's postgres healthcheck still probes the unix socket (the prod one was fixed to TCP — the
+  entrypoint's temporary init server listens on the socket only, so the probe lies on a new
+  machine's first `up`); the **web image's `NEXT_PUBLIC_API_URL`** is inlined at build time, so a
+  remote server's browser would upload to its own localhost; and the **pre-flight** does not notice
+  an env file that leaves the model names unset (the manager hit this by accident: the bare default
+  `deepseek-v4-pro` was rejected by the gateway and the first analysis failed with an auth error).
+  **T-046** is the last Q4 feature ("New JD").
+- **The deployment works**: the manager ran the whole release **twice** from **fresh volumes** on a
+  second compose project — pre-flight → build → TCP wait → **both** migrations (api 0002, ai 0006) →
+  **the catalogue seeded twice (350 rows, stable)** → six services healthy → **21 passed, 0 failed**
+  live (the cookie comes back on the web origin, the upload lands under the host data dir, the report
+  comes back with a score and a band) → **15 passed, 0 failed** on the backup/restore proof (the
+  restore refuses to overwrite a scratch database without `-Force`). Two failure paths were observed
+  by accident and both worked: **"the api migration failed. Nothing was started."**
 - **The two defects the golden dataset found are fixed**: the gate's **coverage** check counts
   **rows**, so a JD that repeats a requirement no longer carries a false `low_confidence` badge; and
   **"OWASP Top 10"** now resolves. The fix's cost is exactly **two** catalogue rows changing key —
@@ -1545,6 +1557,49 @@ page can show *"held ✓ (no date in your CV)"*. A badge the user cannot act on 
 that says what is uncertain is information.
 
 **Q3 is complete.** T-030 … T-035, every task verified by the manager.
+
+### 2026-11-16 · manager s-20261116-2200 — T-045 verification (the prod overlay, the release, the runbook) — **accepted**
+
+T-045 came back at `review` (worker `s-20261116-1001`). **Verdict: accepted** — and the manager ran
+the whole deployment **twice**, from **fresh volumes**, on a second compose project.
+
+`docker compose -f docker-compose.prod.yml config` → six services · the **same images and contexts**
+as dev (the worker runs **the ai image** — one build, two services) · the data lands **outside the
+repository** · only the **web and api** ports are published (postgres, redis and **ai stay
+unpublished**) · **no container migrates on boot**.
+
+- **The release, from fresh volumes**: pre-flight → build → postgres+redis (**"postgres accepts
+  connections (TCP)"**) → api **0002 (head)** → ai **0006 (head)** → **the catalogue seeded twice:
+  "skill_catalog: 350 rows (stable across two runs)"** → the six services healthy → **exit 0**.
+- **The live deployment** (`verify_deploy.ps1 -Live -Job`) → **21 passed, 0 failed**: the web origin
+  serves the app **and** `/api/v1/health`, **the session cookie comes back on the web origin**
+  (host-only, `AD-010`), a document uploads through the API origin and **lands under the host data
+  dir**, a job is accepted, the analysis reaches a terminal state, and **the report comes back with
+  a score and a band** (`200 score=100.0 band=strong`).
+- **The backup and restore proof** (`-BackupProof`) → **15 passed, 0 failed**: the backup writes
+  **the database, the files and a manifest**, the dump is verified with `pg_restore --list`, the
+  restore goes into a **scratch database** (`skill_catalog=350 rows`), **the documents and artefacts
+  restore too** (`uploads=2 artifacts=5`), and **the second restore is refused** (`exit=1`).
+- **The dev stack still works**: `./scripts/dev.ps1` → exit 0, six services up. **CI is
+  unaffected**: `docker compose --env-file .env.example config` still resolves
+  `POSTGRES_PASSWORD: gapfinder` (the empty example falls through compose's `:-`).
+- `docs/RUNBOOK.md` has the nine sections and names the failure modes we know: the empty
+  catalogue's false "strong match", the stuck job, the session's hard ceiling, "interrupted twice",
+  the stale-certification badge. `.env.example` now has the production block and an **empty**
+  `POSTGRES_PASSWORD` — no working secret in the repo.
+
+**Two failure paths the manager observed by accident, and they worked.** The first release attempt
+died at the api migration with `password authentication failed` (the manager had rotated the password
+while the volume kept the old one) and printed **"release failed: the api migration failed. Nothing
+was started; fix it and re-run."** — exit 1, nothing started.
+
+**T-045b** is written for the three sharp edges that remain: the **dev** overlay's socket-based
+postgres probe (the prod one was fixed to TCP — the entrypoint's temporary init server listens on
+the socket only, so the probe lies on a new machine's first `up`); the **web image's
+`NEXT_PUBLIC_API_URL`** being inlined at build time (correct on the app's own host, wrong for a
+remote server); and the **pre-flight** not noticing an env file that leaves the model names unset
+(the manager hit that by accident: the bare default was rejected by the gateway and the first
+analysis failed with an auth error).
 
 ### 2026-11-16 · manager s-20261116-1800 — T-043b verification (the two defects) — **accepted**
 
