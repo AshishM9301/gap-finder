@@ -70,7 +70,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 |---|---|---|---|---|---|
 | T-040 | Report API + SSE progress UI + the report page | [x] | s-20261115-1547 | T-023, T-035 | [T-040](T-040-the-report-page.md) |
 | T-041 | Download the report (md + json) + end session | [x] | s-20261115-1628 | T-040, T-012 | [T-041](T-041-download-and-end-session.md) |
-| T-042 | The `/ops` usage page | [ ] | - | T-020 | [T-042](T-042-the-ops-page.md) |
+| T-042 | The `/ops` usage page | [x] | s-20261116-0902 | T-020 | [T-042](T-042-the-ops-page.md) |
 | T-043 | The golden dataset + the pytest gate + CI | [ ] | - | T-035 | [T-043](T-043-the-golden-dataset-and-ci.md) |
 | T-044 | Live course / cert search (needs a search key) | [ ] | - | T-034 | [T-044](T-044-live-course-search.md) |
 | T-045 | Prod compose overlay + migration release step + backup runbook | [ ] | - | T-002 | [T-045](T-045-production-compose-and-runbook.md) |
@@ -82,9 +82,13 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 
 - **Q0, Q1 and Q2 are done**, and so is **Q3** (T-030 … T-035, every task verified by the
   manager). **Q4's briefs are written** (T-040 … T-046) and the quest is open.
-- **Next: T-042** — the `/ops` page: spend, latency and failures **per model and per step**, with a
-  per-job drilldown. It needs a **new aggregate endpoint** on the ai service (the per-job view and
-  the per-session usage exist; nothing aggregates across the sessions yet).
+- **Next: T-043** — the **golden dataset** (≥ 20 labelled pairs), the **offline** pytest gate and
+  **CI**. The gate must run with **no API key** and fail the build when match recall or citation
+  correctness drops below the recorded baseline.
+- **`/ops` works**: the aggregate matches the ledger **exactly** (the manager recomputed it by
+  hand), the page shows the tokens and the failures **first** and the spend as **"unknown (no price
+  table)"**, the drill-down opens a job, and the page scores **1.00 with zero Lighthouse
+  violations**. It is **unlinked and noindex**, not authenticated — v1 has no auth anywhere.
 - **The report page works and is accessible**: the wizard's **Analyse** button is live, the progress
   streams, the four tabs render, the SSE is **resumable**, and both pages score **1.00 with zero
   Lighthouse violations**. The **download** works too (Markdown and JSON, the file matching the
@@ -1531,6 +1535,45 @@ page can show *"held ✓ (no date in your CV)"*. A badge the user cannot act on 
 that says what is uncertain is information.
 
 **Q3 is complete.** T-030 … T-035, every task verified by the manager.
+
+### 2026-11-16 · manager s-20261116-1300 — T-042 verification (the `/ops` page) — **accepted**
+
+T-042 came back at `review` (worker `s-20261116-0902`). **Verdict: accepted** — the numbers are
+right, the page is right, and the manager checked both against the ledger **by hand**.
+
+`pnpm test` → **56 passed** · lint / typecheck / build → all exit 0 (the route table lists
+**`○ /ops`**) · the api suite **80 passed** · the ai suite **267 passed, 3 skipped** · ruff clean on
+both.
+
+- **The aggregate against the ledger**: the manager ran the **same SQL by hand** — 119 calls,
+  11 362 in, 20 125 out, 28 failures, mean 3195 ms, p50 0, p95 21 712, cost 0 — and the endpoint
+  said **exactly the same numbers**.
+- **The cost is honest**: `cost_known: false` and the page says **"unknown (no price table)"** — it
+  never claims "$0.00 spent" (the price table is still `0`; that is the user's call).
+- **The latencies** come from `percentile_cont` in Postgres, not a client-side guess:
+  `extract_profile` shows mean **20 717 ms**, p50 **18 936 ms**, p95 **36 411 ms**.
+- **The two tables render** — the manager has a **screenshot** of the whole page: the per-model rows
+  (with the failure rate, the p50/p95 and the job chips) and the per-step rows.
+- **The drill-down** works through the relay (the job's status, its score 81.7 and band, its 3
+  calls, its task, its 4 artefacts); a **purged** job's drill-down → **404**.
+- **The Lighthouse audit**: accessibility **1.00**, best-practices **1.00**, SEO **1.00**, **zero
+  violations**.
+- **"Local" means local**: the served HTML carries **`<meta name="robots" content="noindex,
+  nofollow"/>`** and **no page links to `/ops`**. It is a convention, not a security boundary —
+  v1 has **no auth anywhere in the api**.
+
+**Two things the worker flagged, and the manager's position.** (1) The **dev ledger is noisy** — the
+test suites leave `fake-*` rows behind, so the local page lists them; the manager checked the failed
+`deepseek` rows and they are the live chain tests' `EvidenceError`s, not a product problem. A
+fixture cleanup is a sensible follow-up, not this task's work. (2) **`/ops` is unlinked and
+unindexed, not authenticated** — consistent with the rest of the product (it runs on the user's
+machine), and the worker said so plainly instead of implying a protection it does not have.
+
+**One thing the manager could not drive:** the accessibility tree this browser tool builds **does
+not expose table cells or the buttons inside them**, so the manager could not click a job chip to
+open the drill-down in the browser. Every other link of that path was verified (the relay's
+response, the tested `drilldownView`, the component, and a screenshot showing the chips). The click
+is three lines of `onClick`/`setOpenJob` — but the manager says plainly that it was not clicked.
 
 ### 2026-11-16 · manager s-20261116-1000 — T-041 verification (the download + "End session") — **accepted**
 

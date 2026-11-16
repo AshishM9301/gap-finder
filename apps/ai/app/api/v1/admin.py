@@ -3,12 +3,14 @@
 No raw document text. The rows hold pointers and counts; the artefacts hold the content.
 """
 
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.db.models import (
     Analysis,
     Decision,
@@ -130,4 +132,148 @@ async def job_run(job_id: UUID, db: AsyncSession = Depends(get_session)) -> dict
             }
             for call in calls
         ],
+    }
+
+
+def _cost_known(total_cost: float) -> bool:
+    """The cost table is `0` ("unknown") until the user prices the models."""
+    settings = get_settings()
+    configured = any(
+        value > 0
+        for value in (
+            settings.ai_manager_input_cost_per_mtok,
+            settings.ai_manager_output_cost_per_mtok,
+            settings.ai_worker_input_cost_per_mtok,
+            settings.ai_worker_output_cost_per_mtok,
+        )
+    )
+    return configured or total_cost > 0
+
+
+def _latency(mean: float | None, p50: float | None, p95: float | None) -> dict:
+    return {
+        "mean_ms": round(float(mean or 0), 1),
+        "p50_ms": round(float(p50 or 0), 1),
+        "p95_ms": round(float(p95 or 0), 1),
+    }
+
+
+def _percentile(fraction: float):
+    return func.coalesce(func.percentile_cont(fraction).within_group(LLMCall.latency_ms), 0)
+
+
+def _failures():
+    return func.count().filter(~LLMCall.ok)
+
+
+@router.get("/usage")
+async def usage(
+    since: datetime | None = None,
+    model: str | None = None,
+    db: AsyncSession = Depends(get_session),
+) -> dict:
+    """Spend, tokens, failures and latency over a window — per model and per step.
+
+    Numbers only: the ledger has no document text, and this view must not become a user-data view.
+    """
+    until = datetime.now(UTC)
+    window_start = since or (until - timedelta(hours=24))
+
+    base = [LLMCall.created_at >= window_start, LLMCall.created_at <= until]
+    if model:
+        base.append(LLMCall.model == model)
+
+    def fields():
+        return (
+            func.count().label("calls"),
+            func.coalesce(func.sum(LLMCall.input_tokens), 0).label("input_tokens"),
+            func.coalesce(func.sum(LLMCall.output_tokens), 0).label("output_tokens"),
+            _failures().label("failures"),
+            func.coalesce(func.avg(LLMCall.latency_ms), 0).label("mean_ms"),
+            _percentile(0.5).label("p50_ms"),
+            _percentile(0.95).label("p95_ms"),
+            func.coalesce(func.sum(LLMCall.cost_usd), 0).label("cost_usd"),
+        )
+
+    by_model_rows = await db.execute(
+        select(LLMCall.model, LLMCall.provider, LLMCall.role, *fields())
+        .where(*base)
+        .group_by(LLMCall.model, LLMCall.provider, LLMCall.role)
+        .order_by(func.count().desc())
+    )
+    by_step_rows = await db.execute(
+        select(LLMCall.step, *fields())
+        .where(*base)
+        .group_by(LLMCall.step)
+        .order_by(func.count().desc())
+    )
+    job_rows = await db.execute(
+        select(
+            LLMCall.model,
+            LLMCall.job_id,
+            func.count().label("calls"),
+            _failures().label("failures"),
+            func.max(LLMCall.created_at).label("last_at"),
+        )
+        .where(*base)
+        .group_by(LLMCall.model, LLMCall.job_id)
+        .order_by(func.max(LLMCall.created_at).desc())
+    )
+
+    jobs_by_model: dict[str, list[dict]] = {}
+    for model_name, job_id, calls, failures, last_at in job_rows:
+        bucket = jobs_by_model.setdefault(model_name, [])
+        if len(bucket) < 25:
+            bucket.append(
+                {
+                    "job_id": str(job_id),
+                    "calls": int(calls),
+                    "failures": int(failures),
+                    "last_at": last_at.isoformat() if last_at else None,
+                }
+            )
+
+    by_model = [
+        {
+            "model": row.model,
+            "provider": row.provider,
+            "role": row.role,
+            "calls": int(row.calls),
+            "input_tokens": int(row.input_tokens),
+            "output_tokens": int(row.output_tokens),
+            "failures": int(row.failures),
+            "latency": _latency(row.mean_ms, row.p50_ms, row.p95_ms),
+            "cost_usd": float(row.cost_usd),
+            "jobs": jobs_by_model.get(row.model, []),
+        }
+        for row in by_model_rows
+    ]
+    by_step = [
+        {
+            "step": row.step,
+            "calls": int(row.calls),
+            "input_tokens": int(row.input_tokens),
+            "output_tokens": int(row.output_tokens),
+            "failures": int(row.failures),
+            "latency": _latency(row.mean_ms, row.p50_ms, row.p95_ms),
+            "cost_usd": float(row.cost_usd),
+        }
+        for row in by_step_rows
+    ]
+
+    total_cost = round(sum(entry["cost_usd"] for entry in by_model), 6)
+    return {
+        "since": window_start.isoformat(),
+        "until": until.isoformat(),
+        "model": model,
+        "cost_known": _cost_known(total_cost),
+        "totals": {
+            "calls": sum(entry["calls"] for entry in by_model),
+            "input_tokens": sum(entry["input_tokens"] for entry in by_model),
+            "output_tokens": sum(entry["output_tokens"] for entry in by_model),
+            "failures": sum(entry["failures"] for entry in by_model),
+            "cost_usd": total_cost,
+        },
+        "by_model": by_model,
+        "by_step": by_step,
     }

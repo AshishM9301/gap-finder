@@ -52,6 +52,98 @@ export interface JobSummary {
   created_at: string;
 }
 
+/** `/ops` — the ai service's aggregate over the ledger, relayed by the api. */
+export interface OpsLatency {
+  mean_ms: number;
+  p50_ms: number;
+  p95_ms: number;
+}
+
+export interface OpsJobRef {
+  job_id: string;
+  calls: number;
+  failures: number;
+  last_at: string | null;
+}
+
+export interface OpsModelRow {
+  model: string;
+  provider: string;
+  role: string;
+  calls: number;
+  input_tokens: number;
+  output_tokens: number;
+  failures: number;
+  latency: OpsLatency;
+  cost_usd: number;
+  jobs: OpsJobRef[];
+}
+
+export interface OpsStepRow {
+  step: string;
+  calls: number;
+  input_tokens: number;
+  output_tokens: number;
+  failures: number;
+  latency: OpsLatency;
+  cost_usd: number;
+}
+
+export interface OpsUsage {
+  since: string;
+  until: string;
+  model: string | null;
+  cost_known: boolean;
+  totals: {
+    calls: number;
+    input_tokens: number;
+    output_tokens: number;
+    failures: number;
+    cost_usd: number;
+  };
+  by_model: OpsModelRow[];
+  by_step: OpsStepRow[];
+}
+
+/** The ai service's per-job run view, relayed by the api (numbers and pointers only). */
+export interface OpsJobView {
+  job: {
+    id: string;
+    status: string;
+    step: string;
+    progress_pct: number;
+    error: string | null;
+  };
+  analysis: {
+    id: string;
+    score: number;
+    band: string;
+    created_at: string;
+  } | null;
+  tasks: Array<{
+    id: string;
+    seq: number;
+    title: string;
+    status: string;
+    role: string;
+    attempt: number;
+  }>;
+  reports: Array<{ task_id: string; status: string; claim_count: number }>;
+  verifications: Array<{ task_id: string; decision: string; rationale: string }>;
+  decisions: Array<{ decision: string; rationale: string }>;
+  artifacts: Array<{ kind: string; path: string; sha256: string }>;
+  llm_calls: Array<{
+    step: string;
+    role: string;
+    model: string;
+    input_tokens: number;
+    output_tokens: number;
+    cost_usd: number;
+    latency_ms: number;
+    ok: boolean;
+  }>;
+}
+
 /** The report payload, exactly the 16 keys of `docs/API.md` §4. */
 export type Band = "strong" | "moderate" | "weak";
 
@@ -363,6 +455,19 @@ export function getJob(jobId: string, options: RequestOptions = {}): Promise<Job
 /** The session's analyses, newest first. */
 export function listJobs(options: RequestOptions = {}): Promise<JobSummary[]> {
   return request<JobSummary[]>("/api/v1/jobs", options);
+}
+
+/** The operator's aggregate over the ledger (relayed from the ai service). */
+export function opsUsage(since: string, options: RequestOptions = {}): Promise<OpsUsage> {
+  return request<OpsUsage>(
+    `/api/v1/ops/usage?since=${encodeURIComponent(since)}`,
+    options,
+  );
+}
+
+/** One job's run view for the drill-down. */
+export function opsJob(jobId: string, options: RequestOptions = {}): Promise<OpsJobView> {
+  return request<OpsJobView>(`/api/v1/ops/jobs/${encodeURIComponent(jobId)}`, options);
 }
 
 export function getJobResult(jobId: string, options: RequestOptions = {}): Promise<JobReport> {
