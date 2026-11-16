@@ -83,7 +83,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 | ID | Task | Status | Owner | Depends | Brief |
 |---|---|---|---|---|---|
 | T-047 | The chain must survive a real resume (the quote locator, the two prompts, the exclusion policy) | [x] | - | T-024, T-025 | [T-047](T-047-the-chain-must-survive-a-real-resume.md) |
-| T-050 | The years claim must not kill the analysis (T-047's remainder) | [>] | s-20261116-1240 | T-047 | [T-050](T-050-the-years-claim-must-not-kill-the-analysis.md) |
+| T-050 | The years claim must not kill the analysis (T-047's remainder) | [x] | - | T-047 | [T-050](T-050-the-years-claim-must-not-kill-the-analysis.md) |
 | T-048 | Nothing vanishes: the report says what the catalogue could not name | [ ] | - | T-047, T-033 | [T-048](T-048-nothing-vanishes.md) |
 | T-049 | The loader tells the truth (the pulse, the current step, the shape of what is coming) | [ ] | - | T-040 | [T-049](T-049-the-loader-tells-the-truth.md) |
 
@@ -112,15 +112,22 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
   that"*).
 - **T-047 is done** (every `## Done when` box passes — the locator's tolerance with the offsets on
   the original text, the per-item exclusion with the quote never echoed, both prompts saying what
-  the validator enforces, the two golden edges, the baseline byte-identical, ai **299 passed, 9
-  skipped** with no key). The manager's verification found **three things the brief's boxes did not
-  ask for**, and they carry to **T-050**: the **years claim** is the last path that can still kill a
-  run (the user's live retrial at 09:49 died there — *"The model cited evidence that is not in the
-  document."*); the folded comparison is **one axis short** (the PDF's text layer drops the
-  separator at a line break — *"VishakhapatnamMay"* — so all five roles were dropped in one run);
-  and the **JD chain** still kills the analysis. The manager's own brief was also wrong about one
-  thing — the chain's warnings do **not** reach the report (they stop at an artefact); **T-048**'s
-  brief now carries that.
+  the validator enforces, the two golden edges, the baseline byte-identical) and **T-050 is done
+  too** — **no single item can end an analysis** now. The **years claim** is resolved **in code**
+  when the model's quote does not locate: the chain cites the **document's own line that states the
+  number** (the code computes, the model explains) — the user's CV says *"with 5+ years of
+  experience"* and that line is what gets cited. The locator gained a **squeezed** pass (whitespace
+  and dashes removed for comparison, mapped back to the original offsets), so the PDF's bare line
+  breaks (*"KIITJul 2017"*), its letter-spaced headings (*"A B O U T  M E"*) and its hyphenated words
+  all resolve — and the pass refuses a hit that starts or ends inside a longer word (*"ABOUT ME"*
+  is not inside *"ABOUT MEANING"*). The **JD chain** has the same per-item exclusion (a dropped
+  requirement is a question, never a gap; the scorer was not touched). The **repair prompt** names
+  the failed claim (a kind, never the document's text) and asks for quotes copied *character for
+  character, including any `+`*. The manager's live check: **five consecutive extractions of a
+  resume-shaped document, five completed, zero failed**, the years cited from the document's own
+  line every time and the **roles surviving** every run. The last piece of the user's failure is
+  **T-048** (the excluded claims and the `unmapped` bucket must reach the page — today they stop
+  at an artefact; the manager's own brief was wrong about that, and T-048's brief now carries it).
 - **"New JD" works** (T-046): the report page's **top** action bar carries the button; it opens
   **the wizard's own JD field** (the same component, the same 20 000 cap); submitting it analyses
   **the same resume** — the manager proved it in the browser from the **network log**: both job
@@ -2043,4 +2050,4 @@ table.
 
 | # | found in | symptom | manager's own diagnosis | fix | status |
 |---|---|---|---|---|---|
-| 1 | a user's PDF resume (2026-11-16) — the first task it ever reached | the analysis died with *"The cited evidence does not support the claim."*; four attempts, ~14 500 tokens each, no report | **ours, not the model's**: the quote locator matched exactly (a wrapped PDF line and an em dash), the profile prompt contradicted the validator (*"normalise skill names"*), and one unsupported item out of ~15 killed the whole run. Two unrelated models produced the **same** rejected claim ⇒ the prompt | **T-047** — **done** (every box passes); the remainder (the years claim is still the last fatal path, the folded comparison is one axis short, the JD chain has no exclusion) is **T-050**; **T-048** carries the excluded items to the user | **open** (T-050, T-048) |
+| 1 | a user's PDF resume (2026-11-16) — the first task it ever reached | the analysis died with *"The cited evidence does not support the claim."*; four attempts, ~14 500 tokens each, no report | **ours, not the model's**: the quote locator matched exactly (a wrapped PDF line and an em dash), the profile prompt contradicted the validator (*"normalise skill names"*), and one unsupported item out of ~15 killed the whole run. Two unrelated models produced the **same** rejected claim ⇒ the prompt | **T-047** — **done**; **T-050** — **done** (the years claim is resolved in code, the locator tolerates a bare line break, the JD chain excludes too). The chain can no longer end an analysis on one item. What is left is **T-048**: the excluded claims and the `unmapped` bucket must reach the page — today they stop at an artefact | **open** (T-048) |

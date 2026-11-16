@@ -1,10 +1,10 @@
 # T-050 · The years claim must not kill the analysis
 
-- status: review
+- status: done
 - quest: Q5
 - depends: T-047
-- owner: s-20261116-1240
-- updated: 2026-11-16
+- owner: -
+- updated: 2026-11-16 23:45
 - files: apps/ai/app/chains/support.py, apps/ai/app/chains/profile.py, apps/ai/app/chains/requirements.py, apps/ai/app/prompts/profile.py, apps/ai/app/prompts/requirements.py, apps/ai/tests/chains/**, apps/ai/tests/golden/**
 
 ## Goal
@@ -242,3 +242,41 @@ first one is why a user's live run still died.
 ## Manager diagnosis
 
 ## Manager review
+
+### 2026-11-16 · manager s-20261116-2330 — T-050 verification — **accepted**
+
+- verdict: **accepted** — every `## Done when` check passes, re-run by the manager, and the live
+  check is the decisive one: **five consecutive live extractions of a resume-shaped document, five
+  completed, zero failed.**
+- checked: the diff line by line, every box re-run, the locator's new passes probed for
+  false positives, and the chain run live five times with the outcome of every item counted.
+
+**What passes (re-run by the manager, the real numbers):**
+
+| box | result |
+|---|---|
+| the locator ignores whitespace **presence** | 14 evidence tests pass. The **squeezed** pass removes whitespace and dashes for comparison and maps the hit back through the same per-character index, so the span still points at the **original** text: a line break with no separator (*"KIITJul 2017"*), a letter-spaced heading (*"A B O U T  M E"* ↔ *"ABOUT ME"*) and a word hyphenated across a line (*"deep-\nlink"*) all resolve |
+| the tolerance is still not "accept anything" | a different word, another document, and the case the worker found themselves (*"ABOUT ME"* is **not** inside *"ABOUT MEANING"*) are all rejected — the squeezed pass refuses a hit whose edges sit inside a longer word (`_edges_are_words`) |
+| the years claim can no longer kill an analysis | the chain now resolves it **in code**: the model's quote when it holds, otherwise the **document's own line that states the number** (`find_number_span` — a years-ish line wins, then document order, so it is deterministic). A document that states no such number still fails, and that is a document problem, not an item problem ✓ |
+| the baseline does not move | `baseline.json` is **not in the diff**; the gate prints the six metrics at **1.000** and `verdict: PASS` ✓ |
+| the repair prompt names which claim failed | `RetryableFailure` carries a `claim` — a **kind** (*"profile"*, *"years of experience"*, *"job description"*), never the document's text — and the prompt asks for quotes *"character for character ... including any '+' sign"* ✓ |
+| the JD chain gets the same exclusion | a requirement that cannot be evidenced is dropped and named, the quote never echoed; the overall minimum is droppable too, and the scorer treats the years as unknown **deterministically** — the scorer was **not touched** (its `years_required is None → experience_delta = 0.0` path is pre-existing) ✓ |
+| the suites | ai **313 passed, 3 skipped** with a key and **307 passed, 9 skipped** without one (no new skip); api **82 passed**; ruff **clean**, `130 files already formatted` ✓ |
+| the api's contract did not change | `git diff --stat` touches **nothing** under `apps/api/` or `apps/web/` ✓ |
+| the **live check** | the manager's own script, five consecutive runs of the resume-shaped document: **5 completed, 0 failed.** The years claim was cited from the document's own line every time — *"Passionate full-stack and mobile developer with 5+ years of experience"* (the **"5+"** and all) — and the **roles survived** every run, which was the T-047 regression (all five roles dropped) |
+
+**The shape of the fix, as the manager sees it.** The worker's answer to the years claim is the
+right one: **the code computes, the model explains** — the chain looks for the number the model
+claimed and cites the document's line that states it, instead of guessing or dying. The exclusion
+policy now covers **both** chains and **every** item, and the repair prompt says which claim
+failed so the retry can actually fix it.
+
+**One note for the record:** the user's own PDF is **gone** — the session was purged and the file
+deleted with it (the privacy promise working as designed), so the manager could not re-run that
+exact document. The live evidence is the **resume-shaped fixture**, which encodes the document's
+exact failure shapes (the wrapped run, the bare line break, the letter-spaced heading, the em
+dash, the *"5+ years"*, the title that looks like a skill, the skill outside the catalogue) — five
+consecutive runs, five completions, and the worker's own ten consecutive live extractions.
+
+**Accepted.** T-050 is done. The last piece of the user's failure is **T-048** (the excluded
+claims and the `unmapped` bucket must reach the page — today they stop at an artefact).
