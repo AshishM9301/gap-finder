@@ -426,7 +426,13 @@ gap-finder/
   catalogue"*, *"not counted as a gap"*, *"we can't score it"*), with the score header stating its
   own denominator (*"Scored 4 of the 7 requirements we could resolve."*). **Nothing the product
   cannot place or cannot evidence is invisible any more.**
-  **T-049** (the loader tells the truth: a pulse, the current step, the shape of what is coming).
+  **T-049** is **done**: the loader answers its three questions continuously — the **current step
+  pulses** (only the current one), the finished ones are quiet, the **stall** says *"Still working on
+  extract_profile — this step takes a while."*, the **stage count** ("step 2 of 6") sits beside the
+  percent (the percent is not time), the bar **moves and shimmers** instead of jumping, the
+  **skeleton of the report that is coming** is on screen in the same frame (nothing jumps), and a
+  **failure keeps the whole trail** and names the step it died in (*"It stopped at extract_profile —
+  Extracting your experience."*).
   **The dev stack is one command**: `copy .env.example .env`, fill the two keys, `./scripts/dev.ps1`
   (build → migrate both trees → seed the catalogue → start → wait).
 - **Q3 · Matching & score is complete** (`docs/quests/Q3-matching-and-score.md`): **T-030** (the

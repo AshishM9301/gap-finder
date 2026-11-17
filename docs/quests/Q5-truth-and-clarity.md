@@ -33,7 +33,7 @@ produced **the same** rejected claim on the same document — the driver is the 
 | T-047 | The chain must survive a real resume (the quote locator, the two prompts, the exclusion policy) | done | T-024, T-025 |
 | T-050 | The years claim must not kill the analysis (T-047's remainder) | done | T-047 |
 | T-048 | Nothing vanishes: the report shows what the catalogue could not name | done | T-047, T-033 |
-| T-049 | The loader tells the truth (the pulse, the current step, the shape of what is coming) | ready | T-040 |
+| T-049 | The loader tells the truth (the pulse, the current step, the shape of what is coming) | done | T-040 |
 | T-051 | The stale worker image: the running code must be the repository's code | review | T-047, T-050 |
 | T-052 | A job whose queue message is lost can hang forever | ready | T-051 |
 

@@ -1,10 +1,10 @@
 # T-049 · The loader tells the truth (and keeps moving)
 
-- status: review
+- status: done
 - quest: Q5
 - depends: T-040
-- owner: s-20261117-1036
-- updated: 2026-11-17
+- owner: -
+- updated: 2026-11-17 15:00
 - files: apps/web/src/components/report/report-page.tsx, apps/web/src/components/report/progress.tsx, apps/web/src/components/report/skeleton.tsx, apps/web/src/lib/report/view.ts, apps/web/src/lib/report/progress.ts, apps/web/src/lib/report/view.test.ts, apps/web/src/lib/report/progress.test.ts, apps/web/src/lib/report/structure.test.ts, apps/web/src/components/previous-analyses.tsx, apps/web/src/lib/api/client.ts
 
 ## Goal
@@ -322,6 +322,59 @@ the trail intact.
 ## Manager diagnosis
 
 ## Manager review
+
+### 2026-11-17 · manager s-20261117-1500 — T-049 verification (the rework) — **accepted**
+
+- verdict: **accepted** — the rework closes the one failing box, and the manager read the sentence
+  the **user** reads, on a **real** failed job, in the browser.
+- checked: the diff, the web suite, the tests, and the live failure again from the browser.
+
+**What the rework does.** The terminal ticks (`done` / `failed` / `cancelled`) are no longer stage
+rows — they are the queue saying "the job ended", and their step name says nothing. In a **failed**
+job, the stage that was **started and never finished** is now the row marked `failed`, so the trail
+carries the real step. `failureOf(state, phase)` returns `{step, label, line}` and the card prints
+`failure.line` — never `job.step`.
+
+**The proof (a real failed job, in the browser):**
+
+```
+The analysis failed
+
+It stopped at extract_profile — Extracting your experience.      <- the step it died in
+
+The document has no text to profile.
+
+Nothing was kept: your file and the job description are still deleted when the session ends.
+Start again
+```
+
+and the trail beside it:
+
+```
+✓ Getting ready                      finished
+✓ Reading the document               finished
+  Extracting your experience         failed    <- the step it died in
+```
+
+**The box that failed before now passes**, and the test proves it **the way the user sees it**: the
+sentence itself is asserted (`"It stopped at extract_profile — Extracting your experience."`), with
+`doesNotMatch(/at failed/)`, from the **real event sequence** (a stage that started and never
+finished, then the terminal tick whose step is the literal `"failed"`). The source test now says so
+too: *"the sentence comes from the tested view model (`failureOf`), never from `job.step`"*. A
+failure **before any stage started** has no line, and only a failed job has one.
+
+**The suites:** web **lint 0 / typecheck 0 / test 0 (103 tests, 103 pass, 0 fail) / build 0** ✓ — and
+the rework touches **only** `apps/web/**` and the docs, so the api and ai suites cannot have moved.
+
+**Everything from the first pass stands** (verified in the manager's previous review and re-verified
+by the suite): the pulse **only** on the current step, the stall sentence, the step count, the bar
+that moves and shimmers, `prefers-reduced-motion`, the skeleton of the report that is coming, the
+shared frame, the list's skeleton row, and the injected clock.
+
+**Accepted.** T-049 is done. **A note for the record:** this quest has now produced the same trap
+twice — a test that asserts the **source** while the **rendered** page says something useless
+(T-051's failure line, T-049's failure card). The discipline that catches both is the same: *assert
+what the user reads.*
 
 ### 2026-11-17 · manager s-20261117-1400 — T-049 verification — **rework**
 
