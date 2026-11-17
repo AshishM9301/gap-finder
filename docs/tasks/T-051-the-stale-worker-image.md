@@ -1,11 +1,11 @@
 # T-051 · The stale worker image (the unblock and the guards)
 
-- status: review
+- status: ready
 - quest: Q5
 - depends: T-047, T-050
-- owner: s-20261117-0830
-- updated: 2026-11-17
-- files: scripts/dev.ps1, scripts/check-drift.ps1, scripts/check_drift.py, .github/workflows/ci.yml, apps/ai/app/queue/processor.py, apps/ai/app/core/logging.py, apps/ai/tests/queue/test_pipeline.py, apps/api/app/main.py, apps/api/tests/test_database_unavailable.py, docs/tasks/T-051-the-stale-worker-image.md, docs/tasks/README.md, docs/quests/Q5-truth-and-clarity.md, docs/RUNBOOK.md, docs/BACKLOG.md
+- owner: -
+- updated: 2026-11-17 12:00
+- files: scripts/dev.ps1, scripts/release.ps1, scripts/check-drift.ps1, scripts/check_drift.py, .github/workflows/ci.yml, apps/ai/app/queue/processor.py, apps/ai/app/worker.py, apps/ai/app/core/logging.py, apps/ai/tests/queue/test_pipeline.py, apps/api/app/main.py, apps/api/tests/test_database_unavailable.py, docs/tasks/T-051-the-stale-worker-image.md, docs/tasks/README.md, docs/quests/Q5-truth-and-clarity.md, docs/RUNBOOK.md, docs/BACKLOG.md
 
 ## Goal
 
@@ -190,3 +190,80 @@ container - and the old code - running. This task unblocks the user, makes the s
 ## Manager diagnosis
 
 ## Manager review
+
+### 2026-11-17 · manager s-20261117-1200 — T-051 verification — **rework**
+
+- verdict: **rework** — the unblock is real and the drift check is excellent, but **the box that
+  makes the next failure diagnosable is not met**: the worker's log line renders as one word.
+- checked: every box re-run, the drift check's **negative** case proved by hand, the 503 proved
+  live (postgres stopped → back), the user's own PDF driven end to end through the real API, and a
+  **real failed job** produced so the trace could be read the way an operator reads it.
+
+**What passes (re-run by the manager, the real numbers):**
+
+| box | result |
+|---|---|
+| the worker runs the fixed code | `p2 True True` ✓ (and the worker's image was on `<none>` before) |
+| the drift check exists and passes | three `MATCH` lines and *"no drift: every service runs the repository's code."*, **exit 0** ✓ — and the **ai and the worker carry the same hash** (`11bc8c31…`), so the pair check is real |
+| **the drift check fails when the code moves** | a probe file in `apps/ai/app` → **exit 1**, naming both services and both hashes (*"the running container is NOT the repository's code"*) → the file removed → **exit 0** again ✓. **A check that cannot fail is worth nothing; this one can.** |
+| the start-up path cannot leave a stale container | `./scripts/dev.ps1` → **exit 0** in 133 s: build → TCP wait → api 0002 → ai 0006 → the seed (350 rows) → the six services → **the drift check green inside it** ✓ |
+| a database that is not ready is a 503 | proved **live** by the manager: postgres stopped → `POST /api/v1/session` → **503** `{"error":{"code":"service_unavailable","message":"The database is not ready. Try again in a moment."}}`, and the same for `POST /api/v1/documents` **with the real file** → postgres back → **201** ✓ |
+| the suites | api **85 passed** · ai **314 passed, 3 skipped** · ruff clean in both · the golden gate: *"verdict: PASS"* ✓ |
+| the user's own document end to end | the manager drove it through the real API: upload → job → **`done`** in **88 s**, **score 75.0, band moderate**, 4 matched / 4 missing / 6 excess, a **4 158-byte** payload ✓ (the worker's own run: 63.0 / moderate with a different JD — the score depends on the JD) |
+
+**The box that fails: the failure line renders as one word.**
+
+The manager made a **real** job fail (a document with no text) and read the worker's log:
+
+```
+worker-1  | 03:51:05:   0.25s → ae2757ff-…:1:run_job('ae2757ff-…')
+worker-1  | analysis_failed
+worker-1  | 03:51:05:   0.41s ← ae2757ff-…:1:run_job ●
+```
+
+**No job id, no step, no error class.** The brief's box says the line logs *"the error **class** and
+the **step** … the message never reaches the log"* — the message is indeed absent ✓, but the class
+and the step are absent too.
+
+**Why.** `configure_logging()` — the project's JSON formatter, the one that renders the allow-listed
+extras — is called in **`apps/ai/app/main.py` only** (the FastAPI app). The **worker is a separate
+process** (`arq app.worker.WorkerSettings`) and never installs it, so arq's default formatter prints
+`record.getMessage()` and nothing else. The extras *are* on the record — the allow-list was
+extended correctly — but **nothing renders them**.
+
+**And the test missed it, in exactly the way the 503 missed it.** The new test asserts the
+**LogRecord's** attributes (`record.error_class == "ProfileExtractionError"`, `record.step ==
+"extract_profile"`) — true, because the extras are set. It never asserts the **rendered line**,
+which is what an operator reads. The worker's own report says it about the 503: *"the unit test
+passed while the live behaviour was wrong — the live proof is what caught it."* **The same trap,
+one box later.**
+
+**The fix list:**
+
+1. **The worker's log line must carry the facts when it is rendered.** Either install
+   `configure_logging()` in the worker process (arq's `on_startup` is the natural place) or put
+   the job id, the step and the class **in the message** — the message is rendered by whatever
+   formatter is installed. A line an operator can grep must exist:
+   `analysis_failed job=… step=extract_profile error_class=EvidenceError`.
+2. **The test must assert the rendered line**, not the record's attributes — format the record the
+   way the worker process formats it and assert the fields are in the string. A test that asserts
+   the record cannot catch a formatter that drops the extras.
+3. **A live proof**: a real failed job → the worker's log line carries the class and the step, and
+   not the message.
+4. **The production release has the same trap** — `scripts/release.ps1:253` still runs
+   `up -d --wait` **without** `--force-recreate`, so a deployment can keep the old image exactly
+   the way dev did. The worker filed it in the backlog; **my brief's file list excluded it, so it
+   was out of scope by my error.** The manager widens the scope: the prod path is the one the user
+   actually deploys, and it must recreate the services it rebuilds (and run the drift check) the
+   way `dev.ps1` now does.
+
+**And the manager's own error, for the record.** The manager verified T-047 and T-050 by running
+the chain **inside the `ai` container** — and the runtime path is the **`worker`** container. That
+is why the manager's checks said *"5 completed, 0 failed"* while the user's document kept dying:
+the manager was testing the fixed code in a container that the product's own queue never used. **The
+verification must run the path the product runs.** The drift check is the durable answer to that,
+and it is why this task exists.
+
+**Rework.** The unblock, the drift check, the dev script, the 503 and the failure-line *mechanism*
+are accepted and must not be undone. The failure line's **rendering**, its **test**, a **live
+proof**, and the **production release** are not.
