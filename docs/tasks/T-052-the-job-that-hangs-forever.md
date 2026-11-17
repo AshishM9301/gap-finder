@@ -1,11 +1,11 @@
 # T-052 · A job whose queue message is lost can hang forever
 
-- status: review
+- status: done
 - quest: Q5
 - depends: T-051
-- owner: s-20261117-1249
-- updated: 2026-11-17
-- files: apps/ai/app/queue/lease.py, apps/ai/app/queue/jobs.py, apps/ai/app/queue/processor.py, apps/ai/app/api/v1/jobs.py, apps/ai/tests/queue/**, docs/tasks/T-052-the-job-that-hangs-forever.md, docs/tasks/README.md
+- owner: -
+- updated: 2026-11-17 17:00
+- files: apps/ai/app/queue/lease.py, apps/ai/app/queue/jobs.py, apps/ai/app/queue/processor.py, apps/ai/app/worker.py, apps/ai/app/api/v1/jobs.py, apps/ai/tests/queue/**, docs/tasks/T-052-the-job-that-hangs-forever.md, docs/tasks/README.md
 
 ## Goal
 
@@ -248,3 +248,62 @@ job that could not move, forever.
 ## Manager diagnosis
 
 ## Manager review
+
+### 2026-11-17 · manager s-20261117-1700 — T-052 verification — **accepted**
+
+- verdict: **accepted** — every `## Done when` check passes, and the manager proved the whole thing
+  **twice, live**: a lost job that is **recovered** and a lost job that is **finished with the fixed
+  sentence**.
+- checked: the diff, the eleven new tests, the queue tests, the suites, the drift check, and two
+  live runs with the worker stopped (so the message could not be popped by accident).
+
+**The design, as the manager reads it.** A `queued` row is **not** evidence of a message — Redis can
+be restarted, its volume reset, or a worker can consume the message and die. So **the queue is the
+authority**: one `ZRANGE arq:queue` (the queue is a sorted set whose members are `<job_id>:<attempt>`)
+and the rows that are **not** in it are candidates. Two cheap reads whatever the row count. A job
+that **is** in the queue is never enqueued again (a duplicate delivery would run the pipeline twice
+and spend twice), and a running row is not a `queued` row at all. An **unreadable** queue fails
+nothing — *"failing a job because the queue blinked would cost the user a whole analysis"*. The
+recovery spends one start to get a **fresh** arq id (the old id's key can outlive a lost message,
+and arq refuses an id that exists — the job would stay queued for a day), and the bump is committed
+**before** the enqueue, so a crash in between cannot loop forever. The terminal write carries
+`WHERE status = 'queued'`, so the **database** decides whether a delayed message claimed the job.
+
+**Live proof 1 — a lost job is recovered, not lost.** The manager stopped the worker, created a
+job, deleted its message (`ZREM arq:queue <id>:1`, `DEL arq:job:<id>:1`), aged the row past the
+grace and started the worker:
+
+```
+the api's status: done   (the job was never dead - only its message was)
+the trail:  1 | queued | info | The job was requeued after its queue message was lost.
+             2 | starting | started | Job started.
+             3 | parsed-text … 12 | score … (the whole pipeline, normally)
+the row:    done | done | attempt=2 | 100
+```
+
+**Live proof 2 — a lost job with no budget left ends with the fixed sentence.** The same run with
+the budget already spent:
+
+```
+the api's status: failed / failed
+  error: "The analysis could not start because the queue lost the job."
+the trail:  1 | failed | failed | The analysis could not start because the queue lost the job. | QueueLost
+the row:    failed | failed | attempt=1 | 100 | finished=t
+```
+
+The **api** needed no change — its `failed` + `error` contract already carries it, and the report
+page prints it.
+
+**The suites:** the queue tests **36 passed** (the new `test_lost_jobs.py`: **11** — the requeue on a
+fresh id, the in-queue and running rows untouched, a young row left alone, no budget, a failing
+enqueue, arq refusing the id, an unreadable queue, both cron passes, the queue read, the status
+endpoint) · ai **329 passed, 3 skipped** · api **86 passed** · ruff clean in both ✓ · the drift check
+**exit 0** ✓.
+
+**One observation, filed as a backlog line rather than a rework** (the brief did not ask for it, and
+adding a requirement after the fact would move the goalposts): the **no-budget** path writes the row
+and the event — but leaves **no log line**, and both are deleted with the session. The enqueue-failure
+path does log (`lost_job_requeue_failed job=… error_class=…`). A one-line
+`logger.warning("lost_job_failed job=%s error_class=QueueLost", …)` would close it.
+
+**Accepted.** T-052 is done, and with it **Q5 is closed**.

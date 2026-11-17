@@ -1,6 +1,8 @@
 # Q5 · Truth & clarity
 
-- **status:** open
+- **status:** closed (2026-11-17 — every task verified by the manager: the chain survives a real
+  resume · nothing invisible · the loader tells the truth · the running code is the repository's code
+  · a lost queue message is noticed instead of hanging)
 - **goal:** the product tells the user the truth about what it knows. An analysis of a **real**
   resume finishes instead of dying on one badly-spelled line, nothing the user wrote disappears
   from the report, and the loader says what is happening while it happens.
@@ -35,7 +37,7 @@ produced **the same** rejected claim on the same document — the driver is the 
 | T-048 | Nothing vanishes: the report shows what the catalogue could not name | done | T-047, T-033 |
 | T-049 | The loader tells the truth (the pulse, the current step, the shape of what is coming) | done | T-040 |
 | T-051 | The stale worker image: the running code must be the repository's code | done | T-047, T-050 |
-| T-052 | A job whose queue message is lost can hang forever | ready | T-051 |
+| T-052 | A job whose queue message is lost can hang forever | done | T-051 |
 
 ## Acceptance
 

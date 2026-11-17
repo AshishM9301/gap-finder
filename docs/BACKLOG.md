@@ -77,6 +77,11 @@ Raw ideas. **The manager** owns this file. A one-liner here is not a task — a 
       `git` exist). The matcher is right — it never invents a match — so the fix is **aliases in
       `apps/ai/app/catalog/data.py`** (a seed change: re-seed, new fingerprint). Until then the
       requirements are invisible in the report (T-048).
+- [ ] **The no-budget path of the lost-job sweeper leaves no log line** — it writes the row and
+      the event (`error_class: "QueueLost"`), but both are deleted with the session, so after the
+      user leaves there is no trace of the failure. The enqueue-failure path does log
+      (`lost_job_requeue_failed job=… error_class=…`). One warning line would close it (found
+      during T-052, 2026-11-17).
 - [ ] **The ai test suite writes into the live dev database** — `apps/ai/tests/**` calls
       `create_job(db, …)` against `get_settings().database_url`, so every run leaves orphan rows
       (the `jobs` table held **130** `queued` rows whose sessions were gone). Point the suite at a
