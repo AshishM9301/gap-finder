@@ -109,7 +109,7 @@ def _table(profile: CandidateProfile | None = None):
     )
 
 
-def _payload(profile: CandidateProfile | None = None):
+def _payload(profile: CandidateProfile | None = None, *, warnings: list[str] | None = None):
     table = _table(profile)
     scored = score_match_table(table, years_required=5, years_evidence=5)
     certification = certification_report(
@@ -128,6 +128,7 @@ def _payload(profile: CandidateProfile | None = None):
         cv_text=CV,
         jd_text=JD,
         models={"manager": "fake-manager", "worker": "fake-worker"},
+        warnings=warnings or (),
     )
     return table, scored, certification, payload
 
@@ -136,6 +137,79 @@ async def test_the_payload_has_exactly_the_contract_keys() -> None:
     _, _, _, payload = _payload()
 
     assert set(payload) == REPORT_KEYS
+
+
+async def test_the_unmapped_bucket_reaches_the_payload_from_both_sides() -> None:
+    """T-048: a skill the catalogue cannot name is a question — never a gap, never an extra."""
+    profile = _profile()
+    profile.skills.append(Skill(name="Underwater Origami", evidence=_ev(CV, "Python", "cv.pdf")))
+    requirements = _requirements()
+    requirements.skills.append(
+        SkillRequirement(
+            name="Quantum Basket Weaving",
+            required=True,
+            evidence=_ev(JD, "Python", "jd.txt"),
+        )
+    )
+    table = build_match_table(
+        profile=profile, requirements=requirements, canonicaliser=Canonicaliser(CATALOGUE)
+    )
+    scored = score_match_table(table, years_required=5, years_evidence=5)
+    certification = certification_report(
+        requirements=requirements,
+        profile=profile,
+        catalogue=catalogue_certs(CATALOGUE),
+        jd_text=JD,
+    )
+    payload = build_report(
+        job_id=uuid.uuid4(),
+        table=table,
+        score=scored,
+        certification=certification,
+        narrative=Narrative(fit_summary="A plain read.", tips=[]),
+        catalogue_rows=CATALOGUE,
+        cv_text=CV,
+        jd_text=JD,
+        models={"manager": "m", "worker": "w"},
+    )
+
+    sides = {(entry["side"], entry["text"]) for entry in payload["unmapped"]}
+    assert sides == {
+        ("profile", "Underwater Origami"),
+        ("requirement", "Quantum Basket Weaving"),
+    }
+    assert all(entry["evidence"] for entry in payload["unmapped"])
+
+    # Neither side is smuggled into a bucket that would blame the candidate.
+    assert "underwater-origami" not in {row["skill"] for row in payload["excess"]}
+    assert "quantum-basket-weaving" not in {row["skill"] for row in payload["missing"]}
+
+    # The catalogue size is in the payload, so the page does not hard-code it.
+    assert payload["catalogue_rows"] == len(CATALOGUE)
+
+    # The score is computed over the resolvable requirements only: the unmapped one changes nothing.
+    baseline = score_match_table(_table(), years_required=5, years_evidence=5)
+    assert scored.score == baseline.score
+    assert scored.required_total == baseline.required_total
+
+
+async def test_the_chain_warnings_reach_the_payload() -> None:
+    """A dropped claim is visible to the user, not only in the artefact (T-047/T-050 → T-048)."""
+    warning = (
+        "Excluded 'Application Developer' from skills: its claim is not supported by the quote "
+        "it cited."
+    )
+
+    _, _, _, payload = _payload(warnings=[warning])
+
+    assert payload["warnings"] == [warning]
+
+
+async def test_a_report_with_no_unmapped_text_says_so_with_an_empty_list() -> None:
+    _, _, _, payload = _payload()
+
+    assert payload["unmapped"] == []
+    assert payload["warnings"] == []
 
 
 async def test_every_gap_cites_the_jd_span_that_requires_it() -> None:

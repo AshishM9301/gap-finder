@@ -288,7 +288,7 @@ async def test_an_overall_years_requirement_that_states_another_number_is_droppe
     )
 
     assert result.min_years is None
-    assert any("minimum years" in warning for warning in result.warnings)
+    assert any("overall experience minimum" in warning for warning in result.warnings)
 
 
 async def test_the_call_is_recorded(

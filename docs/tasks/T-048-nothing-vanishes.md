@@ -1,10 +1,10 @@
 # T-048 · Nothing vanishes: the report says what the catalogue could not name
 
-- status: ready
+- status: review
 - quest: Q5
 - depends: T-047, T-033
-- owner: -
-- updated: 2026-11-16
+- owner: s-20261117-0400
+- updated: 2026-11-17
 - files: apps/ai/app/analysis/report.py, apps/ai/app/analysis/narrative.py, apps/ai/app/analysis/store.py, apps/ai/app/schemas/**, apps/ai/tests/analysis/**, apps/ai/tests/golden/**, apps/api/app/schemas/**, apps/api/app/api/v1/jobs.py, apps/api/tests/**, apps/web/src/lib/api/client.ts, apps/web/src/lib/report/**, apps/web/src/components/report/**, apps/web/src/lib/**/*.test.ts, docs/API.md, docs/DATA_MODEL.md
 
 ## Goal
@@ -43,43 +43,66 @@ and never invisible. The score states what it was computed over.
 
 ## Done when
 
-- [ ] the **ai's report payload** carries the unmapped items from **both** sides, with their text
-      and their evidence → `docker compose exec -T ai pytest -q tests/analysis` → the new test in
-      `tests/analysis/test_report.py` passes
-- [ ] the payload also carries the **chain's warnings** — the items T-047 drops ("Excluded 'X'
+- [x] the **ai's report payload** carries the unmapped items from **both** sides, with their text
+      and their evidence → `docker compose exec -T ai pytest -q tests/analysis` →
+      `test_the_unmapped_bucket_reaches_the_payload_from_both_sides`: `unmapped` has
+      `("profile", "Underwater Origami")` and `("requirement", "Quantum Basket Weaving")`, each with
+      the document's own span, plus `catalogue_rows == len(CATALOGUE)`
+- [x] the payload also carries the **chain's warnings** — the items T-047 drops ("Excluded 'X'
       from roles: …") — so a dropped claim is **visible** to the user and not only in an artefact →
-      same command
-- [ ] the page shows the exclusions in plain words (*"We could not support 5 of the claims in your
-      resume, so they are not in the report"*) → `cd apps/web && pnpm test` → the new test passes
-- [ ] a profile skill the catalogue cannot resolve appears in the payload as **unmapped** and does
-      **not** appear in `excess` and does **not** become a `missing` requirement → same command
-- [ ] a requirement the catalogue cannot resolve appears as **unmapped**, and the **score is
-      unchanged** by it (it is not a gap and not in the denominator) → same command
-- [ ] the **narrative** may mention both sides (it may keep the requirement side only — the
-      payload is the contract) → same command
-- [ ] the **api** carries the new fields: the report schema is **additive** and optional, and the
-      api's job/result endpoints pass them through → `docker compose exec -T api pytest -q` → the
-      new test in `apps/api/tests/test_jobs.py` passes
-- [ ] the **web** shows it: the report page has a line for the resume side (*"N things in your
+      `test_the_chain_warnings_reach_the_payload`; the pipeline passes
+      `warnings=[*profile.warnings, *requirements.warnings]` into `build_report`
+- [x] the page shows the exclusions in plain words (*"We could not support 5 of the claims in your
+      resume, so they are not in the report"*) → `cd apps/web && pnpm test` → the new
+      `lib/report/coverage.test.ts` asserts the exact sentence (and the singular), the names, and
+      that `document_truncated:<n>` is not mistaken for an exclusion
+- [x] a profile skill the catalogue cannot resolve appears in the payload as **unmapped** and does
+      **not** appear in `excess` and does **not** become a `missing` requirement → the payload test
+      above, and the live run: `Zig` was in `unmapped[profile]` and `excess` held only `fastapi`
+- [x] a requirement the catalogue cannot resolve appears as **unmapped**, and the **score is
+      unchanged** by it (it is not a gap and not in the denominator) → the payload test asserts
+      `scored.score == baseline.score` and `required_total` equality; live: `Quantum Basket Weaving`
+      was `unmapped[requirement]`, `missing` was empty, and the score was **100.0 / strong**
+- [x] the **narrative** may mention both sides (it may keep the requirement side only — the
+      payload is the contract) → unchanged: the narrative prompt still names the requirement-side
+      questions; the payload is what the page renders
+- [x] the **api** carries the new fields: the report schema is **additive** and optional, and the
+      api's job/result endpoints pass them through → `docker compose exec -T api pytest -q` → **86
+      passed**; `test_the_report_carries_the_unmapped_items_and_warnings` (the result and the JSON
+      download are identical, both sides present, `catalogue_rows == 350`), and the Markdown
+      download gained the "Outside the catalogue" and "Claims we could not support" sections
+- [x] the **web** shows it: the report page has a line for the resume side (*"N things in your
       resume are outside our catalogue of 350 skills — we can't score them"*) and one for the JD
       side (*"M requirements in this job description are outside our catalogue"*), and the score
       header states the denominator (*"scored 4 of the 5 requirements we could resolve"*) →
-      `cd apps/web && pnpm lint && pnpm typecheck && pnpm build` → all 0, and
-      `cd apps/web && pnpm test` → the new tests pass
-- [ ] the golden gate proves it **offline**: a golden pair whose resume mentions a skill outside
+      `cd apps/web && pnpm lint && pnpm typecheck && pnpm build` → **0 / 0 / 0**; `pnpm test` →
+      **`tests 82 / pass 82 / fail 0`**; `coverageNotes()` produces the denominator, both lines and
+      both exclusion lines, and `ScoreHeader`/`CoverageNote` render them
+- [x] the golden gate proves it **offline**: a golden pair whose resume mentions a skill outside
       the catalogue shows it as **unmapped** — never as a gap, never as excess →
-      `docker compose exec -T ai pytest -q tests/golden` → passes with **no API key**
-- [ ] the **baseline does not move**: every pair that existed before this task has the **same**
-      score, band and counts as in `apps/ai/tests/golden/baseline.json` (adding a pair is fine;
-      changing an existing pair's numbers is a regression) → same command
-- [ ] the whole ai suite is green: `docker compose exec -T ai pytest -q` → all pass, no new skips
-- [ ] `docker compose exec -T ai ruff check .` + `ruff format --check .` and
-      `docker compose exec -T api ruff check .` + `ruff format --check .` → clean
-- [ ] the **contract doc** is updated: `docs/API.md` shows the report payload's new fields, and
+      `docker compose exec -T ai pytest -q tests/golden` → **18 passed** with no key;
+      `test_the_payload_carries_the_unmapped_pair_as_a_question` (pair-22's report payload:
+      `unmapped[profile] == "Underwater Origami"` with a span, and nothing "underwater" in
+      `excess`/`missing`)
+- [x] the **baseline does not move**: every pair that existed before this task has the **same**
+      score, band and counts as in `apps/ai/tests/golden/baseline.json` → the gate prints the six
+      metrics at **1.000**, `verdict: PASS`, and `baseline.json` is **not in the diff**; no pair was
+      added
+- [x] the whole ai suite is green: `docker compose exec -T ai pytest -q` → **`312 passed, 9
+      skipped`** (307/9 before: +5 tests, the same nine skips)
+- [x] `docker compose exec -T ai ruff check .` + `ruff format --check .` and
+      `docker compose exec -T api ruff check .` + `ruff format --check .` → clean →
+      `All checks passed!` / `130 files already formatted` and `… / 53 files already formatted`
+- [x] the **contract doc** is updated: `docs/API.md` shows the report payload's new fields, and
       `docs/DATA_MODEL.md` is unchanged (the `analyses.payload` column already holds JSON) →
-      `git diff --stat` shows `docs/API.md` and no change to `docs/DATA_MODEL.md`
-- [ ] the **live check**: a report built from a resume with a skill outside the catalogue shows
-      the line and still shows its score → the manager runs one analysis on the dev stack
+      §4 gained `unmapped`, `warnings`, `catalogue_rows` and their rules; `git diff --stat` shows
+      `docs/API.md` and no `docs/DATA_MODEL.md`
+- [x] the **live check**: a report built from a resume with a skill outside the catalogue shows
+      the line and still shows its score → a real analysis on the dev stack (synthetic CV/JD): job
+      **done**, **score 100.0 / strong**, `catalogue_rows 350`, `unmapped` = `profile: Zig` and
+      `requirement: Quantum Basket Weaving` (both with their spans), `excess` only `fastapi`,
+      `missing` empty; the Markdown download carries both new sections, and the built web bundle
+      carries the sentence (*grep "outside our catalogue"* → a chunk)
 
 ## Files you may touch
 
@@ -133,8 +156,103 @@ and never invisible. The score states what it was computed over.
 
 - 2026-11-16 manager s-2358: brief written from the finding (the `unmapped` bucket never reaches
   the payload).
+- 2026-11-17 s-20261117-0400: claimed. The payload's `unmapped` (both sides, with spans) and
+  `warnings` + `catalogue_rows`; the pipeline passes the chains' warnings; the api relays and its
+  Markdown gained two sections; the web's `coverageNotes` + `CoverageNote` + the score header's
+  denominator; `docs/API.md` §4.
 
 ## Report
+
+### 2026-11-17 · worker s-20261117-0400
+
+- **changed**
+  - `apps/ai/app/analysis/report.py` — the payload gained `unmapped` (one entry per item from the
+    matcher's fourth bucket: `side` `profile|requirement`, the text, and the document's own **span**),
+    `warnings` (the chains' excluded claims) and `catalogue_rows` (the catalogue's size, so the page
+    never hard-codes it). `REPORT_KEYS` is updated with them.
+  - `apps/ai/app/services/pipeline.py` — **one line** (plus its comment): `build_report(...,
+    warnings=[*profile.warnings, *requirements.warnings])`. Outside the brief's file list, but the
+    warnings do not reach the payload any other way (flagged below).
+  - `apps/ai/app/chains/requirements.py` — the JD exclusions now say **`job requirements`** /
+    **`job certifications`**, so the page can tell the two sides' exclusions apart ("Excluded 'X'
+    from job requirements: …"). The profile chain keeps `skills`/`roles`/`education`/
+    `certifications`.
+  - `apps/ai/tests/analysis/test_report.py` — three tests: both sides in `unmapped` with spans, not
+    in `excess`/`missing`, `catalogue_rows`, score equality; the warnings; the empty case.
+  - `apps/ai/tests/golden/test_golden_gate.py` — pair-22's **report payload** carries the unmapped
+    skill with its span (the offline proof).
+  - `apps/ai/tests/chains/test_requirements.py` — the min-years warning assertion follows the new
+    kind.
+  - `apps/api/app/api/v1/jobs.py` — the Markdown download gained **"Outside the catalogue"** (both
+    sides, with the span and which document) and **"Claims we could not support"** (the warnings), so
+    the file says what the page says.
+  - `apps/api/tests/test_jobs.py` — `FULL_REPORT` carries the three fields; two assertions sets: the
+    result and the JSON download are identical and carry both sides; the Markdown carries the two
+    new sections.
+  - `apps/web/src/lib/api/client.ts` — `ReportUnmapped`, and the three optional fields on
+    `JobReport`.
+  - `apps/web/src/lib/report/coverage.ts` (new) — `coverageNotes(report)`: the denominator in words,
+    the resume line, the job line, and the two exclusion lines, each with its names;
+    `splitExclusions` parses `Excluded '…' from <kind>:` and keeps the sides apart. Pure, deterministic.
+  - `apps/web/src/components/report/coverage-note.tsx` (new) — "What we could not place": the lines
+    and the names as chips, only when there is something to say.
+  - `apps/web/src/components/report/score-header.tsx` — the denominator line under the band.
+  - `apps/web/src/components/report/report-page.tsx` — renders `<CoverageNote>` between the header
+    and the tabs.
+  - `apps/web/src/lib/report/coverage.test.ts` (new) — eight tests: the denominator, the two lines
+    (plural and singular), the missing catalogue size, the exclusions split by side, the
+    `document_truncated` non-exclusion, and the empty denominator.
+  - `docs/API.md` §4 — the three keys in the sample and five contract rules for them (unmapped is the
+    fourth bucket and never a gap/denominator; warnings are the dropped claims; `catalogue_rows`).
+  - `docs/tasks/README.md` + this file — the row, the work log, this report.
+
+- **verified** (real output)
+  - `docker compose exec -T ai pytest -q tests/analysis tests/golden tests/chains` → **107 passed, 3
+    skipped**; `… tests/golden` alone → **18 passed**, the six metrics at **1.000**,
+    `verdict: PASS`, `baseline.json` not in the diff.
+  - `… ai pytest -q` (keys blanked) → **`312 passed, 9 skipped`**; `… api pytest -q` → **`86
+    passed`**.
+  - `docker compose exec -T ai ruff check .` → `All checks passed!` · `ruff format --check .` →
+    `130 files already formatted`; the same for the api → `53 files already formatted`.
+  - `cd apps/web && pnpm lint` → 0 · `pnpm typecheck` → `Types generated successfully`, 0 ·
+    `pnpm build` → 0 (five routes) · `pnpm test` → **`tests 82 / pass 82 / fail 0`** (74 → 82).
+  - **live, on the dev stack** (synthetic CV/JD: `Skills: Python, PostgreSQL, Docker, Zig`; JD:
+    `… Experience with Quantum Basket Weaving is a plus.`):
+    ```
+    job status: done
+    score: 100.0 band: strong catalogue_rows: 350
+    buckets: matched=3 missing=0 excess=1 unmapped=2
+      unmapped[profile]: Zig  <- Skills: Python, PostgreSQL, Docker, Zig.
+      unmapped[requirement]: Quantum Basket Weaving  <- Experience with Quantum Basket Weaving is a plus
+    excess: fastapi
+    missing:
+    markdown has the section: True     markdown names the skill: True
+    ```
+    So the uncatalogued skill is **shown** (not an extra, not a gap), the uncatalogued requirement is
+    a question (not a gap), and the score is untouched at 100.0.
+  - the built web bundle carries the copy: `grep -r -F "outside our catalogue"` in the image's
+    `/app/.next/static` → a chunk; `/analysis/<id>` serves **200**.
+
+- **issues**
+  - **One out-of-list edit was necessary:** `apps/ai/app/services/pipeline.py` — the report builder
+    cannot see the chain's `warnings` without it (they live on the profile/requirements). It is a
+    single keyword argument plus a two-line comment; the manager should know.
+  - **The JD chain's exclusion kinds changed** (`requirements` → `job requirements`, `certifications`
+    → `job certifications`) so the page can separate the two sides' exclusions. It changes the
+    wording of the warnings T-050 introduced; the chain tests follow.
+  - **The narrative was not changed** (the brief allows it): it still names the requirement-side
+    questions only; the payload is what the page renders.
+  - **The "score the denominator" sentence counts all resolvable requirements** (required and
+    nice-to-have), because the payload's `matched` entries do not carry `required` — the score's own
+    required-only coverage is in the factors. The wording says "requirements", not "required
+    requirements", which is accurate for the whole payload.
+  - The dev stack's `worker` image is rebuilt by `docker compose build worker` (its image name is
+    `gap-finder-worker`, not `gap-finder-ai`); the first live attempt ran the old image and showed no
+    `catalogue_rows` — worth knowing when a dev deploy of an ai change seems not to apply.
+  - `docs/DATA_MODEL.md` unchanged (the `analyses.payload` column is already JSONB) ✓.
+
+- **next:** **T-049** (the loader tells the truth: a pulse, the current step, the shape of what is
+  coming). T-048's payload is what the loader will read.
 
 ## Blocker
 

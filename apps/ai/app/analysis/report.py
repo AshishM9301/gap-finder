@@ -5,6 +5,7 @@ a band or a factor. Every row carries the evidence the chains resolved, as the l
 span, because a gap without evidence fails the gate (T-035).
 """
 
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any
 
@@ -24,11 +25,14 @@ REPORT_KEYS = {
     "matched",
     "missing",
     "excess",
+    "unmapped",
     "certs_required",
     "certs_missing",
     "learning_plan",
     "tips",
     "fit_summary",
+    "warnings",
+    "catalogue_rows",
     "low_confidence",
     "failed_checks",
     "models",
@@ -106,6 +110,26 @@ def _missing_entry(
     }
 
 
+def _unmapped_entries(table: MatchTable, cv_text: str, jd_text: str) -> list[dict[str, Any]]:
+    """Free text with no catalogue entry, from **both** sides (T-048).
+
+    A skill the catalogue cannot name is a question about our catalogue, not a gap for the
+    candidate and not an "extra" they chose. `side` says whose text it is; `evidence` is the
+    document's own span, so the user can see what we could not place.
+    """
+    entries: list[dict[str, Any]] = []
+    for row in table.unmapped:
+        document = cv_text if row.side == "profile" else jd_text
+        entries.append(
+            {
+                "side": row.side,
+                "text": row.text,
+                "evidence": span_text(document, row.evidence),
+            }
+        )
+    return entries
+
+
 def build_report(
     *,
     job_id: Any,
@@ -119,6 +143,7 @@ def build_report(
     models: dict[str, str],
     plan: LearningPlan | None = None,
     created_at: datetime | None = None,
+    warnings: Sequence[str] = (),
 ) -> dict[str, Any]:
     """The payload. `score`, `band` and `factors` come from the scorer untouched."""
     importance = {row["skill"]: float(row["importance"]) for row in catalogue_rows}
@@ -149,11 +174,14 @@ def build_report(
         "matched": matched,
         "missing": missing,
         "excess": [{"skill": row.canonical} for row in table.excess],
+        "unmapped": _unmapped_entries(table, cv_text, jd_text),
         "certs_required": certification.entries,
         "certs_missing": certification.missing,
         "learning_plan": list(plan.steps) if plan is not None else [],
         "tips": narrative.tips,
         "fit_summary": narrative.fit_summary,
+        "warnings": list(warnings),
+        "catalogue_rows": len(catalogue_rows),
         "low_confidence": False,
         "failed_checks": [],
         "models": models,

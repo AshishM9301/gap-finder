@@ -426,6 +426,23 @@ FULL_REPORT = {
         }
     ],
     "excess": [{"skill": "redis"}],
+    "unmapped": [
+        {
+            "side": "profile",
+            "text": "Underwater Origami",
+            "evidence": "practised Underwater Origami at weekends",
+        },
+        {
+            "side": "requirement",
+            "text": "Quantum Basket Weaving",
+            "evidence": "Experience with Quantum Basket Weaving is required.",
+        },
+    ],
+    "warnings": [
+        "Excluded 'Application Developer' from skills: its claim is not supported by the quote "
+        "it cited."
+    ],
+    "catalogue_rows": 350,
     "certs_required": [
         {
             "name": "AWS Certified Solutions Architect",
@@ -488,7 +505,30 @@ async def test_the_downloads_are_the_report(
     assert "A moderate read." in body
     assert "Low confidence" in body
     assert "freshness" in body
+    # T-048: the file says what the page says — the items outside the catalogue, and the doubt.
+    assert "Outside the catalogue (2)" in body
+    assert "Underwater Origami" in body
+    assert "Quantum Basket Weaving" in body
+    assert "Claims we could not support" in body
+    assert "Excluded 'Application Developer'" in body
     assert "redis" in body
+
+
+async def test_the_report_carries_the_unmapped_items_and_warnings(
+    client: httpx.AsyncClient, dispatch: FakeDispatch
+) -> None:
+    """T-048: the api passes the ai's new payload fields through, unchanged."""
+    session_id, _ = await _session_with_document(client)
+    job_id = dispatch.add_job(session_id=session_id, status="done", result=FULL_REPORT)
+
+    served = (await client.get(f"/api/v1/jobs/{job_id}/result")).json()
+    as_json = (await client.get(f"/api/v1/jobs/{job_id}/download?format=json")).json()
+
+    assert served["unmapped"] == FULL_REPORT["unmapped"]
+    assert served["warnings"] == FULL_REPORT["warnings"]
+    assert served["catalogue_rows"] == 350
+    assert as_json == served
+    assert {entry["side"] for entry in served["unmapped"]} == {"profile", "requirement"}
 
 
 async def test_another_sessions_download_is_404(

@@ -194,8 +194,15 @@ export interface ReportMissing {
   certs: ReportGapCert[];
 }
 
-export interface ReportExcess {
+export type ReportExcess = {
   skill: string;
+};
+
+/** Free text the catalogue could not name — a question, never a gap and never an "extra" (T-048). */
+export interface ReportUnmapped {
+  side: "profile" | "requirement";
+  text: string;
+  evidence: string;
 }
 
 export interface ReportCertification {
@@ -223,11 +230,17 @@ export interface JobReport {
   matched: ReportMatched[];
   missing: ReportMissing[];
   excess: ReportExcess[];
+  /** The items our catalogue could not name; `side` says whose text it is (T-048). */
+  unmapped?: ReportUnmapped[];
   certs_required: ReportCertification[];
   certs_missing: string[];
   learning_plan: ReportPlanStep[];
   tips: string[];
   fit_summary: string;
+  /** The claims a chain could not evidence, so they are not in the report (T-047/T-050). */
+  warnings?: string[];
+  /** How many skills the catalogue holds, so the page never hard-codes it (T-048). */
+  catalogue_rows?: number;
   low_confidence: boolean;
   failed_checks: string[];
   models: Record<string, string>;

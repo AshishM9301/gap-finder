@@ -1,4 +1,5 @@
 import type { JobReport } from "@/lib/api/client";
+import { coverageNotes } from "@/lib/report/coverage";
 import {
   bandLabel,
   confidenceState,
@@ -36,6 +37,8 @@ export function ScoreHeader({ report }: Readonly<{ report: JobReport }>) {
             <span className="text-sm text-(--muted)">/ 100</span>
           </p>
           <p className="mt-2 text-sm font-medium text-(--ink)">{bandLabel(report.band)}</p>
+          {/* T-048: the score is computed over what the catalogue could resolve — say so. */}
+          <p className="mt-1 text-xs text-(--muted)">{coverageNotes(report).denominator}</p>
         </div>
 
         <dl className="grid grid-cols-3 gap-2">

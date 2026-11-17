@@ -357,6 +357,22 @@ def _to_markdown(report: dict[str, Any]) -> str:
             ]
         )
 
+    unmapped = report.get("unmapped") or []
+    if unmapped:
+        # T-048: the items our catalogue could not name — never a gap, never an "extra".
+        lines.extend(["", f"## Outside the catalogue ({len(unmapped)})", ""])
+        for entry in unmapped:
+            side = "your document" if entry.get("side") == "profile" else "the job description"
+            lines.append(
+                f"- **{entry.get('text', '')}** ({side}) \u2014 "
+                f"\u201c{entry.get('evidence', '')}\u201d"
+            )
+
+    warnings = report.get("warnings") or []
+    if warnings:
+        lines.extend(["", "## Claims we could not support", ""])
+        lines.extend(f"- {warning}" for warning in warnings)
+
     certifications = report.get("certs_required") or []
     if certifications:
         lines.extend(["", "## Certifications", ""])

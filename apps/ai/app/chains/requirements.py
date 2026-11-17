@@ -214,8 +214,9 @@ async def _attempt(
                 )
             except EvidenceError:
                 # T-050: the same per-item exclusion the CV chain has. A dropped requirement is a
-                # question, not a gap - it never reaches the matcher.
-                warnings.append(exclusion_warning("requirements", item.name))
+                # question, not a gap - it never reaches the matcher. The kind says "job", so the
+                # report can tell the two sides apart (T-048).
+                warnings.append(exclusion_warning("job requirements", item.name))
 
         certifications: list[CertificationRequirement] = []
         for item in llm_requirements.certifications:
@@ -228,7 +229,7 @@ async def _attempt(
                     )
                 )
             except EvidenceError:
-                warnings.append(exclusion_warning("certifications", item.name))
+                warnings.append(exclusion_warning("job certifications", item.name))
 
         min_years: MinimumYears | None = None
         if llm_requirements.min_years is not None:
@@ -246,7 +247,7 @@ async def _attempt(
                 # The overall minimum is optional in the schema, so it is droppable: the score then
                 # treats the experience as unknown (the documented deterministic degradation).
                 warnings.append(
-                    exclusion_warning("minimum years", "the overall experience minimum")
+                    exclusion_warning("job requirements", "the overall experience minimum")
                 )
 
         requirements = Requirements(

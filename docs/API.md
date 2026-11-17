@@ -236,11 +236,17 @@ written to `report.json`.
      "certs": [{"name": "CKA", "issuer": "CNCF", "required": false, "url": "…"}]}
   ],
   "excess": [{"skill": "…"}],
+  "unmapped": [
+    {"side": "profile", "text": "Underwater Origami", "evidence": "…the document's own span…"},
+    {"side": "requirement", "text": "Quantum Basket Weaving", "evidence": "…the JD's own span…"}
+  ],
   "certs_required": [{"name": "…", "issuer": "…", "held": false, "evidence": "…"}],
   "certs_missing": ["…"],
   "learning_plan": [{"step": 1, "skill": "kubernetes", "prereqs": ["docker"], "est_hours": 25, "free": true}],
   "tips": ["…"],
   "fit_summary": "…the manager's plain-language read…",
+  "warnings": ["Excluded 'Application Developer' from skills: its claim is not supported by the quote it cited."],
+  "catalogue_rows": 350,
   "low_confidence": false,
   "failed_checks": [],
   "models": {"manager": "MiniMax-M3.1-Flash", "worker": "deepseek-v4-pro"},
@@ -255,6 +261,16 @@ Contract rules:
 - every entry in `missing` has `jd_evidence` — a gap without evidence fails the gate.
 - `missing[].courses` may be empty when the catalogue has no entry; the gap is still reported.
 - `low_confidence: true` means the self-check gate did not pass. `failed_checks` says which.
+- `unmapped` is the fourth bucket (T-031, surfaced by T-048): free text the **catalogue** could not
+  resolve, `side: "profile"` (a skill in the resume) or `side: "requirement"` (a line in the JD).
+  It is **never** a gap, never an `excess` entry, and never in the score's denominator — it is a
+  question about our catalogue, and the report says so. `evidence` is the document's own span.
+- `warnings` are the claims a chain could not evidence (T-047/T-050): an item it dropped is listed
+  here (`Excluded '…' from skills|roles|education|certifications|job requirements|job
+  certifications: …`) instead of vanishing, plus `document_truncated:<n>` when the input was cut.
+  The page renders them as "what we could not place".
+- `catalogue_rows` is how many skills the catalogue holds for this run, so the page can say
+  "outside our catalogue of 350 skills" without hard-coding it.
 
 ---
 

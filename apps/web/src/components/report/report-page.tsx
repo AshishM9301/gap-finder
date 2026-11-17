@@ -23,6 +23,7 @@ import { markSessionActive } from "@/lib/session/active";
 import { useSessionHeartbeat } from "@/lib/session/use-session-heartbeat";
 import { EndSession } from "../end-session";
 import { PreviousAnalyses } from "../previous-analyses";
+import { CoverageNote } from "./coverage-note";
 import { NewJdPanel } from "./new-jd-panel";
 import { ReportTabs } from "./report-tabs";
 import { ScoreHeader } from "./score-header";
@@ -218,6 +219,7 @@ export function ReportPage({ jobId }: Readonly<{ jobId: string }>) {
     body = (
       <div className="space-y-6">
         <ScoreHeader report={report} />
+        <CoverageNote report={report} />
         <ReportTabs report={report} />
       </div>
     );

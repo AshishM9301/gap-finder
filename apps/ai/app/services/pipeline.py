@@ -316,6 +316,9 @@ async def run_analysis_pipeline(
         jd_text=jd_text,
         models={"manager": str(manager_model), "worker": str(worker_model)},
         plan=plan,
+        # The claims the chains could not evidence (T-047/T-050) reach the user here, not only an
+        # artefact: a silent drop is the same sin as a silent gap.
+        warnings=[*profile.warnings, *requirements.warnings],
     )
 
     # The self-check gate: six checks, one repair, then the doubt made visible (T-035).

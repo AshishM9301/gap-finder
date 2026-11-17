@@ -324,3 +324,16 @@ def test_a_skill_the_catalogue_cannot_name_is_unmapped_never_a_gap_or_excess() -
     assert [row.text for row in table.unmapped if row.side == "profile"] == ["Underwater Origami"]
     accounted = {row.canonical for row in table.missing} | {row.canonical for row in table.excess}
     assert not any("underwater" in canonical for canonical in accounted)
+
+
+def test_the_payload_carries_the_unmapped_pair_as_a_question(gate: GateRun) -> None:
+    """T-048: the same pair, through the report builder — it is in `unmapped`, with its span."""
+    outcome = next(
+        outcome for outcome in gate.outcomes if outcome.pair_id == "pair-22-profile-unmapped"
+    )
+
+    [entry] = [row for row in outcome.report["unmapped"] if row["side"] == "profile"]
+    assert entry["text"] == "Underwater Origami"
+    assert entry["evidence"]
+    assert all(row["skill"] != "underwater-origami" for row in outcome.report["excess"])
+    assert all(row["skill"] != "underwater-origami" for row in outcome.report["missing"])
