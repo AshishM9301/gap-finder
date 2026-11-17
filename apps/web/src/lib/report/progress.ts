@@ -26,11 +26,17 @@ export const ANALYSIS_STAGES = [
 /** Nothing has arrived for this long → the page says so instead of looking frozen. */
 export const STALLED_AFTER_MS = 20_000;
 
-/** The events that are not stages: the queue's preamble and the terminal tick. */
+/** The events that are not stages: the queue's preamble, and the terminal ticks. */
 const EXTRA_LABELS: Record<string, string> = {
   starting: "Getting ready",
-  done: "Done",
 };
+
+/**
+ * The terminal ticks are not stages: the queue emits `done` / `failed` with the step name equal to
+ * the status, and the api overwrites `job.step` with the literal `"failed"` — so neither names the
+ * stage the job died in. The **trail** does, and that is what the failure card reads (T-049 rework).
+ */
+const TERMINAL_TICKS = new Set(["done", "failed", "cancelled"]);
 
 export type StageState = "finished" | "current" | "failed";
 
@@ -71,6 +77,40 @@ export interface ProgressView {
   stepLabel: string;
   hint: string;
   stalled: boolean;
+  /** Where a failed job died, and the sentence the failure card prints (never `job.step`). */
+  failure: FailedAt | null;
+}
+
+/** The stage a failed job died in, with the sentence the card shows. */
+export interface FailedAt {
+  /** The pipeline's own step name, e.g. `extract_profile`. */
+  step: string;
+  /** The human label, e.g. "Extracting your experience". */
+  label: string;
+  /** The rendered sentence — tested here, printed by the card verbatim. */
+  line: string;
+}
+
+/**
+ * The step the job died in, from the **trail** — the last stage that was started and never
+ * finished. The api's `job.step` is the literal `"failed"` by the time the page sees it, so it
+ * cannot be the answer (T-051's trap, T-049's rework): the sentence the user reads is built here,
+ * from the events, and the tests assert it.
+ */
+export function failureOf(state: ProgressState, phase: JobPhase): FailedAt | null {
+  if (phase !== "failed") {
+    return null;
+  }
+  const rows = stageRows(state, phase);
+  const failed = [...rows].reverse().find((row) => row.state === "failed");
+  if (!failed) {
+    return null;
+  }
+  return {
+    step: failed.step,
+    label: failed.label,
+    line: `It stopped at ${failed.step} — ${failed.label}.`,
+  };
 }
 
 export interface ProgressOptions {
@@ -104,12 +144,17 @@ export function formatAgo(ms: number): string {
 /**
  * One row per **stage**, in the order the events first named it: `started` then `ok` for the same
  * step is one row whose state is "finished" and whose message is the latest one. The last row is
- * "current" only while the job is still running — a finished job has no current step.
+ * "current" only while the job is still running — a finished job has no current step. When the job
+ * **failed**, the last stage that was started and never finished is the step it died in, and it is
+ * marked `failed` (T-049 rework: the api's `job.step` is the literal `"failed"` and names nothing).
  */
 export function stageRows(state: ProgressState, phase: JobPhase): StageRow[] {
   const latest = new Map<string, ProgressStep>();
   const order: string[] = [];
   for (const event of state.steps) {
+    if (TERMINAL_TICKS.has(event.step)) {
+      continue;
+    }
     if (!latest.has(event.step)) {
       order.push(event.step);
     }
@@ -120,13 +165,17 @@ export function stageRows(state: ProgressState, phase: JobPhase): StageRow[] {
 
   return order.map((step, index) => {
     const event = latest.get(step) as ProgressStep;
+    const last = index === order.length - 1;
     let rowState: StageState;
     if (event.status === "failed") {
       rowState = "failed";
     } else if (event.status === "ok") {
       rowState = "finished";
+    } else if (phase === "failed" && last) {
+      // Started and never finished, and the job failed: this is where it died.
+      rowState = "failed";
     } else {
-      rowState = !terminal && index === order.length - 1 ? "current" : "finished";
+      rowState = !terminal && last ? "current" : "finished";
     }
     return {
       seq: event.seq,
@@ -169,5 +218,5 @@ export function progressView(state: ProgressState, options: ProgressOptions): Pr
     hint = `Working on ${current.label.toLowerCase()}…`;
   }
 
-  return { rows, current, percent, stepLabel, hint, stalled };
+  return { rows, current, percent, stepLabel, hint, stalled, failure: failureOf(state, options.phase) };
 }

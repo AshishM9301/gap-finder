@@ -12,6 +12,7 @@ import {
   type JobReport,
   type JobStatus,
 } from "@/lib/api/client";
+import { failureOf } from "@/lib/report/progress";
 import {
   applyEvent,
   initialProgress,
@@ -166,15 +167,15 @@ export function ReportPage({ jobId }: Readonly<{ jobId: string }>) {
   } else if (!job) {
     body = <p className="text-sm text-(--muted)">Loading the analysis…</p>;
   } else if (phase === "failed") {
+    const failure = failureOf(progress, phase);
     body = (
       <div className={REPORT_FRAME}>
         {/* The trail stays: the user needs to see what was running when it died (T-049). */}
         <ProgressCard state={progress} percent={job.progress_pct} status={job.status} />
         <section className="rounded-2xl border border-red-300 bg-red-50 p-6">
           <h2 className="text-lg font-semibold text-(--ink)">The analysis failed</h2>
-          <p className="mt-2 text-sm text-(--muted)">
-            It stopped at <span className="font-mono text-xs">{job.step}</span>.
-          </p>
+          {/* The step it died in comes from the trail — `job.step` is the literal "failed" by now. */}
+          {failure ? <p className="mt-2 text-sm text-(--muted)">{failure.line}</p> : null}
           <p className="mt-2 text-sm text-(--muted)">{job.error ?? "The analysis failed."}</p>
           <p className="mt-2 text-xs text-(--muted)">
             Nothing was kept: your file and the job description are still deleted when the session

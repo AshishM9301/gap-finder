@@ -1,10 +1,10 @@
 # T-049 · The loader tells the truth (and keeps moving)
 
-- status: ready
+- status: review
 - quest: Q5
 - depends: T-040
-- owner: -
-- updated: 2026-11-17 14:00
+- owner: s-20261117-1036
+- updated: 2026-11-17
 - files: apps/web/src/components/report/report-page.tsx, apps/web/src/components/report/progress.tsx, apps/web/src/components/report/skeleton.tsx, apps/web/src/lib/report/view.ts, apps/web/src/lib/report/progress.ts, apps/web/src/lib/report/view.test.ts, apps/web/src/lib/report/progress.test.ts, apps/web/src/lib/report/structure.test.ts, apps/web/src/components/previous-analyses.tsx, apps/web/src/lib/api/client.ts
 
 ## Goal
@@ -87,8 +87,8 @@ the trail intact.
       done states (the test counts ≥ 4 and asserts `<ProgressCard … <ReportSkeleton` in one frame)
 - [x] a **failure arrives in the same frame**: the step log stays, and the failure says what step
       it died at → the source-order test asserts the failure branch keeps the progress section →
-      `phase === "failed"` renders `<ProgressCard>` then the error card, *"It stopped at
-      <job.step>"*, the API's fixed sentence and "Start again"
+      `phase === "failed"` renders `<ProgressCard>` then the error card, and the **step it died in**
+      comes from the trail via `failureOf(progress, phase)` — the rework below
 - [x] the **analyses list** shows a skeleton row while it loads instead of the word *"Loading."* →
       the same test asserts the skeleton row → `previous-analyses.tsx` renders a
       `motion-safe:animate-pulse` row and an `sr-only` "Loading this session's analyses."; the test
@@ -165,6 +165,9 @@ the trail intact.
 
 - 2026-11-16 manager s-2358: brief written from the user's complaint and the manager's own
   browser observation of the running loader.
+- 2026-11-17 s-20261117-1036: re-claimed after the manager's rework. The failure sentence now comes
+  from the trail (`failureOf`), the terminal `failed` tick is not a stage row, and the tests assert
+  the sentence the card prints — proved on a real failed job.
 - 2026-11-17 s-20261117-0500: claimed. `lib/report/progress.ts` (stages, current/currentless, the
   injected clock, the stalled sentence, the step count, the motion-safe classes), `ProgressCard`,
   `ReportSkeleton`, the shared `REPORT_FRAME`, the failure keeps the trail, the list's skeleton row,
@@ -257,6 +260,62 @@ the trail intact.
 
 - **next:** Q5's remaining items (T-051's stale worker image and T-052's lost-message hang are on the
   board; the loader is done).
+
+### 2026-11-17 · worker s-20261117-1036 — the failure sentence (rework)
+
+- **the defect** — the failure card printed *"It stopped at failed."*: the api overwrites
+  `job.step` with the literal `"failed"` when a job fails, so the value the card read named nothing.
+  My test asserted the **source** (`{job.step}`) and passed while the rendered sentence was useless
+  — the same trap as T-051's failure line.
+- **changed**
+  - `apps/web/src/lib/report/progress.ts` — the terminal ticks (`done`/`failed`/`cancelled`) are **not
+    stage rows** any more (the queue emits them with the step name equal to the status); a stage that
+    was `started` and never `ok`, in a **failed** job, is exactly the step it died in and is marked
+    `failed` (before, it read "✓ finished" and a bogus `failed` row appeared under it). New
+    `failureOf(state, phase)` → `{step, label, line}` built from the trail, and `progressView` carries
+    it as `failure`. The sentence is `It stopped at extract_profile — Extracting your experience.`
+  - `apps/web/src/components/report/report-page.tsx` — the failure card prints `failure.line` (from
+    the tested model) instead of `{job.step}`; `failureOf` is computed from the progress state.
+  - `apps/web/src/lib/report/progress.test.ts` — the failure is driven by the **real** event sequence
+    the queue emits (`starting` → `parsed-text` → `extract_profile started` → `failed failed`): the
+    rows are `[finished, finished, failed]` with **no** `failed` row, and the assertion is on the
+    **sentence** (`"It stopped at extract_profile — Extracting your experience."`), plus
+    `doesNotMatch(/at failed/)`. Two more: a failure before any stage has `failure === null`, and only
+    a failed job has a failure line (running/cancelled never do).
+  - `apps/web/src/lib/report/structure.test.ts` — the failure branch must render
+    `{failure.line}` from `failureOf(progress, phase)` and **must not** contain `{job.step}`.
+- **verified** (real output)
+  - `cd apps/web && pnpm lint` → 0 · `pnpm typecheck` → 0 · `pnpm build` → 0 · `pnpm test` →
+    **`tests 103 / pass 103 / fail 0`** (100 → 103).
+  - **the live proof — a real failed job on the dev stack** (a document with no text, the manager's
+    own reproduction):
+    ```
+    job:      status=failed step='failed' percent=100
+    error:    The document has no text to profile.
+    events:   1 starting started | 2 parsed-text started | 3 parsed-text ok
+              4 extract_profile started | 5 failed failed ("The analysis failed.")
+    rows:     Getting ready [finished] · Reading the document [finished] ·
+              Extracting your experience [failed]
+    card:     It stopped at extract_profile — Extracting your experience.
+    ```
+    The `job.step` the card used to print is `'failed'`; the sentence now names the stage, from the
+    same pure model the card renders, on the same event ledger the job produced.
+  - the image is rebuilt, so the dev stack serves the fixed page.
+
+- **issues**
+  - **The acceptance test is still a source-order test for the markup**, but the **sentence** is now a
+    pure, tested value (`failureOf().line`) that the card renders verbatim — the assertion is on what
+    the user reads, not on the JSX that reads a field. That is the discipline T-051 asked for.
+  - **`job.step` remains the only clue for a failure that happens before any stage emits `started`**
+    (e.g. a crash during the queue's preamble): `failureOf` returns null then, and the card shows the
+    API's fixed sentence with no step line rather than a lie. The processor's log still records the
+    step it died in for the operator.
+  - The terminal `done` tick is no longer a row either (it never rendered — the report replaces the
+    loader), so the trail is stages only.
+
+- **next:** **T-051** (the stale worker image) and **T-052** (the lost queue message) remain on the
+  board; the loader is done.
+
 
 ## Blocker
 

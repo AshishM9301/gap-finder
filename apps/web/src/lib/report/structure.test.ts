@@ -64,11 +64,15 @@ test("the loader and the report share one frame, so nothing jumps when the repor
   assert.match(page, /<ScoreHeader report=\{report\} \/>/);
 });
 
-test("a failure keeps the trail and names the step it died at", () => {
+test("a failure keeps the trail and prints the tested step sentence, not job.step", () => {
   const failed = page.slice(page.indexOf('phase === "failed"'), page.indexOf('phase === "cancelled"'));
 
   assert.match(failed, /<ProgressCard/);
-  assert.match(failed, /It stopped at <span className="font-mono text-xs">\{job\.step\}<\/span>/);
+  // The sentence comes from the tested view model (`failureOf`), never from `job.step` — the api
+  // sets that to the literal "failed" and the card used to print "It stopped at failed.".
+  assert.match(failed, /const failure = failureOf\(progress, phase\)/);
+  assert.match(failed, /\{failure \? <p className="mt-2 text-sm text-\(--muted\)">\{failure\.line\}<\/p> : null\}/);
+  assert.doesNotMatch(failed, /\{job\.step\}/);
 });
 
 test("the skeleton's section names are the real tabs' names", () => {

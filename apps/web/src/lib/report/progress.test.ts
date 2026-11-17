@@ -144,7 +144,7 @@ test("the pulse is only on the current row", () => {
   assert.doesNotMatch(ROW_CLASS.failed, /animate-pulse/);
 });
 
-test("the queue's preamble and the terminal tick are named, not shown as raw steps", () => {
+test("the queue's preamble is named, and the terminal tick is not a stage", () => {
   const rows = stageRows(
     state([step(1, "starting", "started", "Job started."), step(2, "done", "ok", "Analysis complete.")], "done"),
     "done",
@@ -152,9 +152,59 @@ test("the queue's preamble and the terminal tick are named, not shown as raw ste
 
   assert.deepEqual(
     rows.map((row) => row.label),
-    ["Getting ready", "Done"],
+    ["Getting ready"],
   );
   assert.equal(stageLabel("extract_profile"), "Extracting your experience");
+});
+
+test("a failed job names the stage it died in, never the api's literal 'failed'", () => {
+  // The real sequence the queue emits: the failing stage started and never finished, then the
+  // terminal tick carries step="failed" — which is also what `job.step` becomes.
+  const events = [
+    step(1, "starting", "started", "Job started."),
+    step(2, "starting", "ok", "Job started."),
+    step(3, "parsed-text", "started", "Reading the document."),
+    step(4, "parsed-text", "ok", "Document parsed."),
+    step(5, "extract_profile", "started", "Extracting the candidate profile."),
+    step(6, "failed", "failed", "The analysis failed."),
+  ];
+  const view = progressView(state(events, "failed"), { now: 0, percent: 100, phase: "failed" });
+
+  assert.deepEqual(
+    view.rows.map((row) => [row.step, row.state]),
+    [
+      ["starting", "finished"],
+      ["parsed-text", "finished"],
+      ["extract_profile", "failed"],
+    ],
+  );
+  assert.equal(view.current, null);
+  assert.ok(view.failure);
+  assert.equal(view.failure.step, "extract_profile");
+  assert.equal(view.failure.label, "Extracting your experience");
+  // THE SENTENCE THE CARD PRINTS — asserted here, not in the source.
+  assert.equal(view.failure.line, "It stopped at extract_profile — Extracting your experience.");
+  assert.doesNotMatch(view.failure.line, /at failed/);
+});
+
+test("a failure before any stage started has no step to name", () => {
+  const view = progressView(
+    state([step(1, "failed", "failed", "The analysis failed.")], "failed"),
+    { now: 0, percent: 100, phase: "failed" },
+  );
+
+  assert.deepEqual(view.rows, []);
+  assert.equal(view.failure, null);
+});
+
+test("only a failed job has a failure line", () => {
+  const rows = [step(1, "extract_profile", "started", "Extracting.", 0)];
+
+  assert.equal(progressView(state(rows), { now: 0, percent: 35, phase: "running" }).failure, null);
+  assert.equal(
+    progressView(state(rows, "cancelled"), { now: 0, percent: 35, phase: "cancelled" }).failure,
+    null,
+  );
 });
 
 test("the bar transitions to its value and the shimmer is motion-safe", () => {
