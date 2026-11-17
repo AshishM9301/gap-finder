@@ -1,10 +1,10 @@
 # T-049 · The loader tells the truth (and keeps moving)
 
-- status: review
+- status: ready
 - quest: Q5
 - depends: T-040
-- owner: s-20261117-0500
-- updated: 2026-11-17
+- owner: -
+- updated: 2026-11-17 14:00
 - files: apps/web/src/components/report/report-page.tsx, apps/web/src/components/report/progress.tsx, apps/web/src/components/report/skeleton.tsx, apps/web/src/lib/report/view.ts, apps/web/src/lib/report/progress.ts, apps/web/src/lib/report/view.test.ts, apps/web/src/lib/report/progress.test.ts, apps/web/src/lib/report/structure.test.ts, apps/web/src/components/previous-analyses.tsx, apps/web/src/lib/api/client.ts
 
 ## Goal
@@ -263,3 +263,81 @@ the trail intact.
 ## Manager diagnosis
 
 ## Manager review
+
+### 2026-11-17 · manager s-20261117-1400 — T-049 verification — **rework**
+
+- verdict: **rework** — the loader is a different animal now and every box but one passes; the one
+  that fails is the failure card's sentence, and it fails **exactly the way T-051's failure line
+  failed**: the test asserts the *source*, and the *rendered* page says something useless.
+- checked: the diff line by line, the web suite, the built bundle, and a **live analysis watched in
+  the browser** — the loader, the stall, the report landing, and then a **real failed job**.
+
+**What passes (re-run by the manager, the real numbers):**
+
+| box | result |
+|---|---|
+| the current step is named and the finished ones marked | live: `✓ Getting ready` (finished), `✓ Reading the document` (finished), `Reading the document` / `Extracting your experience` (**current**, `pulsing: true`), and the future stages **not listed at all** ✓ |
+| the view model knows how long ago the last event arrived, with an injected clock | the rows carry *"just now"* / *"35s ago"*, and the model never calls `Date.now()` (the caller stamps the arrival) ✓ |
+| the **stall sentence** | live: the hint changed from *"Working on extracting your experience…"* to **"Still working on extract_profile — this step takes a while."** ✓ — exactly the box's wording |
+| the **step count** | live: **"step 2 of 6"** beside the percent ✓ (the percent is not time; the stage is the story) |
+| the pulse is **only** on the current step | live: the current row carries `animate-pulse`, the finished rows do not ✓ — a soft breath, not a spinner |
+| the bar **moves** and **shimmers** while a step runs | live: `0%` → **35%**, the fill carries `transition-[width] duration-700 ease-out motion-reduce:transition-none`, and the shimmer band is present while running ✓ |
+| `prefers-reduced-motion` | `motion-safe:animate-pulse` on the pulse and the shimmer, `motion-reduce:transition-none` on the bar ✓ |
+| the **shape of what is coming** is on screen | live: the skeleton carried **Gaps / Learning plan / Certifications / Resume tips & Fit** — the same names the real tabs carry (the structure test compares the two) ✓ |
+| the page does **not jump** | the loader, the report, the failure and the cancelled state all render inside the same `REPORT_FRAME` (`space-y-6`); the structure test asserts four states share it ✓ |
+| the **analyses list** shows a skeleton row | live: two pulsing grey bars with an `sr-only` "Loading this session's analyses." ✓ — not the word "Loading…" |
+| the suites | web **lint 0 / typecheck 0 / test 0 (100 tests, 100 pass, 0 fail) / build 0** ✓ — and the **built bundle** carries `animate-pulse`, `motion-safe` and "Still working on" ✓ |
+
+**The box that fails: the failure card says "It stopped at failed."**
+
+The manager made a **real** job fail in the browser (a document with no text) and read the card:
+
+```
+The analysis failed
+
+It stopped at failed.              <- the job's terminal step, which is the literal word "failed"
+The document has no text to profile.
+Nothing was kept: your file and the job description are still deleted when the session ends.
+Start again
+```
+
+**"It stopped at failed."** names nothing. The api overwrites the job's `step` with the literal
+`"failed"` when the job fails (`apps/ai/app/queue/processor.py`: `_finish_job(..., status="failed",
+step="failed")`), and the failed **event** carries `step="failed"` too. So `job.step` can never be
+the step the job died in — the brief's box asks the card to say **what step it died at**, and it
+cannot.
+
+**The information is on the page already**, in the trail the card sits next to:
+
+```
+finished: ✓ Getting ready
+finished: ✓ Reading the document
+finished: ✓ Extracting your experience      <- the step it died in
+failed:   failed
+```
+
+**And the test missed it the way T-051's did.** The structure test asserts the *source*:
+
+```ts
+assert.match(failed, /It stopped at <span className="font-mono text-xs">\{job\.step\}<\/span>/);
+```
+
+That matches the code — and the code renders a useless sentence. A source test cannot tell that
+`job.step` is the literal string "failed" at that moment.
+
+**The fix list:**
+
+1. **The failure card must name the step the job died in.** The trail knows it (the last stage that
+   was running — *"Extracting your experience"*), so the view model should expose it (a
+   `failedAt` on `progressView`) and the card should render *that*, not `job.step`. Keep the raw
+   step name available too (*"It stopped at extract_profile."*). The web is enough for this — no
+   contract change is needed.
+2. **The test must assert the rendered sentence**, not the source: give the failure state a job
+   whose `step` is the literal `"failed"` (as the api really sends) and assert the card names the
+   stage. The same trap as T-051's failure line, in the same repo, one day apart — and the fix for
+   both is the same discipline: **assert what the user reads.**
+3. A **live proof**: a real failed job → the card names the step it died in.
+
+**Everything else is accepted and must not be undone** — the pulse, the stall sentence, the step
+count, the shimmer, the skeleton, the shared frame, the list's skeleton row, and the injected clock.
+
