@@ -18,6 +18,10 @@ function read(relative: string): string {
 
 const page = read("../../components/report/report-page.tsx");
 const panel = read("../../components/report/new-jd-panel.tsx");
+const progress = read("../../components/report/progress.tsx");
+const skeleton = read("../../components/report/skeleton.tsx");
+const tabs = read("../../components/report/report-tabs.tsx");
+const list = read("../../components/previous-analyses.tsx");
 
 /** The page builds `body` first and renders it at the end; only the return block is the layout. */
 const view = page.slice(page.lastIndexOf("return ("));
@@ -46,4 +50,55 @@ test("the analyses list is on the report page and the resume comes from the job 
 
 test("the report view keeps the session alive (AD-014)", () => {
   assert.match(page, /useSessionHeartbeat\(\{ keepAlive: reportHeartbeat\(phase\)\.keepAlive \}\)/);
+});
+
+// --- T-049: the loader tells the truth -------------------------------------------------------
+
+test("the loader and the report share one frame, so nothing jumps when the report arrives", () => {
+  assert.match(page, /const REPORT_FRAME = "space-y-6"/);
+  const frames = [...page.matchAll(/\{REPORT_FRAME\}/g)].length;
+
+  // The running state, the failure state, the cancelled state and the report itself.
+  assert.ok(frames >= 4, `expected the shared frame on every state, found ${frames}`);
+  assert.match(page, /<ProgressCard[\s\S]*<ReportSkeleton/);
+  assert.match(page, /<ScoreHeader report=\{report\} \/>/);
+});
+
+test("a failure keeps the trail and names the step it died at", () => {
+  const failed = page.slice(page.indexOf('phase === "failed"'), page.indexOf('phase === "cancelled"'));
+
+  assert.match(failed, /<ProgressCard/);
+  assert.match(failed, /It stopped at <span className="font-mono text-xs">\{job\.step\}<\/span>/);
+});
+
+test("the skeleton's section names are the real tabs' names", () => {
+  const tabLabels = [...tabs.matchAll(/label: "([^"]+)"/g)].map((match) => match[1]).sort();
+  const skeletonBlock = skeleton.slice(skeleton.indexOf("const SECTIONS"), skeleton.indexOf("] as const"));
+  const sectionLabels = [...skeletonBlock.matchAll(/"([^"]+)"/g)]
+    .map((match) => match[1])
+    .sort();
+
+  assert.equal(tabLabels.length, 4);
+  assert.deepEqual(sectionLabels, tabLabels);
+});
+
+test("the pulse lives in the pure module and is worn by the current row only", () => {
+  assert.match(progress, /ROW_CLASS\[row\.state\]/);
+  // No animation class of its own: the classes come from the tested constants.
+  assert.doesNotMatch(progress, /animate-pulse/);
+  assert.doesNotMatch(progress, /animate-spin/);
+});
+
+test("the bar transitions, shimmers only while a step runs, and is motion-safe", () => {
+  assert.match(progress, /BAR_TRANSITION/);
+  assert.match(progress, /BAR_SHIMMER/);
+  assert.match(progress, /\{running \? <div aria-hidden className=\{BAR_SHIMMER\} \/> : null\}/);
+  assert.match(progress, /role="progressbar"/);
+  assert.match(progress, /aria-valuenow=\{view\.percent\}/);
+});
+
+test("the analyses list shows a skeleton row while it loads, not a word", () => {
+  assert.match(list, /motion-safe:animate-pulse/);
+  assert.match(list, /sr-only/);
+  assert.doesNotMatch(list, /Loading…/);
 });

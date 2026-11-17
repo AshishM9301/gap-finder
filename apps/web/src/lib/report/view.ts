@@ -243,6 +243,8 @@ export interface ProgressStep {
   step: string;
   status: string;
   message: string;
+  /** When the browser received the event (the model never reads the clock; T-049). */
+  at: number;
 }
 
 export interface ProgressState {
@@ -259,9 +261,14 @@ export function initialProgress(): ProgressState {
 /**
  * Fold one SSE event in. Events can replay after a reconnect (the browser sends `Last-Event-ID`
  * and the api replays from there), so anything at or below `lastSeq` is ignored — the page never
- * renders a step twice.
+ * renders a step twice. `at` is the arrival time the caller stamped; the model never calls the
+ * clock itself (T-049).
  */
-export function applyEvent(state: ProgressState, event: JobEvent): ProgressState {
+export function applyEvent(
+  state: ProgressState,
+  event: JobEvent,
+  at: number = 0,
+): ProgressState {
   if (event.seq <= state.lastSeq) {
     return state;
   }
@@ -284,6 +291,7 @@ export function applyEvent(state: ProgressState, event: JobEvent): ProgressState
         step: event.step,
         status: event.status,
         message: event.message,
+        at,
       },
     ],
     percent: phase === "done" ? 100 : (payloadPercent ?? state.percent),
@@ -294,6 +302,7 @@ export function applyEvent(state: ProgressState, event: JobEvent): ProgressState
 export function applyEvents(
   state: ProgressState,
   events: JobEvent[],
+  at: number = 0,
 ): ProgressState {
-  return events.reduce(applyEvent, state);
+  return events.reduce((current, event) => applyEvent(current, event, at), state);
 }

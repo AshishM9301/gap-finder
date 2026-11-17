@@ -25,10 +25,19 @@ import { EndSession } from "../end-session";
 import { PreviousAnalyses } from "../previous-analyses";
 import { CoverageNote } from "./coverage-note";
 import { NewJdPanel } from "./new-jd-panel";
+import { ProgressCard } from "./progress";
 import { ReportTabs } from "./report-tabs";
 import { ScoreHeader } from "./score-header";
+import { ReportSkeleton } from "./skeleton";
 
 const TERMINAL = new Set(["done", "failed", "cancelled"]);
+
+/**
+ * The loader and the report share this frame (T-049): the skeleton occupies the report's own
+ * container, so nothing jumps when the report arrives — and a failure stays in the same frame,
+ * with its trail.
+ */
+const REPORT_FRAME = "space-y-6";
 
 function Downloads({ jobId }: Readonly<{ jobId: string }>) {
   return (
@@ -48,34 +57,6 @@ function Downloads({ jobId }: Readonly<{ jobId: string }>) {
         Download JSON
       </a>
     </div>
-  );
-}
-
-function Progress({ state }: Readonly<{ state: ProgressState }>) {
-  return (
-    <section className="rounded-2xl border border-(--line) bg-white/60 p-6">
-      <div className="flex flex-wrap items-baseline justify-between gap-3">
-        <h2 className="text-sm font-semibold uppercase tracking-[0.15em] text-(--muted)">
-          Analysis
-        </h2>
-        <span className="font-mono text-sm text-(--ink)">{state.percent}%</span>
-      </div>
-      <progress className="mt-3 h-2 w-full" value={state.percent} max={100}>
-        {state.percent}%
-      </progress>
-      {state.steps.length > 0 ? (
-        <ol className="mt-4 space-y-2 text-sm">
-          {state.steps.map((step) => (
-            <li key={step.seq} className="flex flex-wrap items-baseline gap-2">
-              <span className="font-mono text-xs text-(--muted)">{step.step}</span>
-              <span className="text-(--muted)">{step.message}</span>
-            </li>
-          ))}
-        </ol>
-      ) : (
-        <p className="mt-4 text-sm text-(--muted)">Waiting for the worker…</p>
-      )}
-    </section>
   );
 }
 
@@ -138,7 +119,8 @@ export function ReportPage({ jobId }: Readonly<{ jobId: string }>) {
       }
       source = openJobEvents(jobId, {
         onEvent: (event) => {
-          setProgress((state) => applyEvent(state, event));
+          // The clock is stamped here, at arrival: the model never reads `Date.now()` (T-049).
+          setProgress((state) => applyEvent(state, event, Date.now()));
           if (event.step === "done" || event.status === "failed") {
             source?.close();
             void refresh();
@@ -185,39 +167,47 @@ export function ReportPage({ jobId }: Readonly<{ jobId: string }>) {
     body = <p className="text-sm text-(--muted)">Loading the analysis…</p>;
   } else if (phase === "failed") {
     body = (
-      <section className="rounded-2xl border border-(--line) bg-white/60 p-6">
-        <h2 className="text-lg font-semibold text-(--ink)">The analysis failed</h2>
-        <p className="mt-2 text-sm text-(--muted)">
-          {job.error ?? "The analysis failed."}
-        </p>
-        <p className="mt-2 text-xs text-(--muted)">
-          Nothing was kept: your file and the job description are still deleted when the session
-          ends.
-        </p>
-        <Link
-          className="mt-4 inline-block text-sm underline decoration-(--line) underline-offset-4"
-          href="/"
-        >
-          Start again
-        </Link>
-      </section>
+      <div className={REPORT_FRAME}>
+        {/* The trail stays: the user needs to see what was running when it died (T-049). */}
+        <ProgressCard state={progress} percent={job.progress_pct} status={job.status} />
+        <section className="rounded-2xl border border-red-300 bg-red-50 p-6">
+          <h2 className="text-lg font-semibold text-(--ink)">The analysis failed</h2>
+          <p className="mt-2 text-sm text-(--muted)">
+            It stopped at <span className="font-mono text-xs">{job.step}</span>.
+          </p>
+          <p className="mt-2 text-sm text-(--muted)">{job.error ?? "The analysis failed."}</p>
+          <p className="mt-2 text-xs text-(--muted)">
+            Nothing was kept: your file and the job description are still deleted when the session
+            ends.
+          </p>
+          <Link
+            className="mt-4 inline-block text-sm underline decoration-(--line) underline-offset-4"
+            href="/"
+          >
+            Start again
+          </Link>
+        </section>
+      </div>
     );
   } else if (phase === "cancelled") {
     body = (
-      <section className="rounded-2xl border border-(--line) bg-white/60 p-6">
-        <h2 className="text-lg font-semibold text-(--ink)">Analysis cancelled</h2>
-        <p className="mt-2 text-sm text-(--muted)">You cancelled this run.</p>
-        <Link
-          className="mt-4 inline-block text-sm underline decoration-(--line) underline-offset-4"
-          href="/"
-        >
-          Start again
-        </Link>
-      </section>
+      <div className={REPORT_FRAME}>
+        <ProgressCard state={progress} percent={job.progress_pct} status={job.status} />
+        <section className="rounded-2xl border border-(--line) bg-white/60 p-6">
+          <h2 className="text-lg font-semibold text-(--ink)">Analysis cancelled</h2>
+          <p className="mt-2 text-sm text-(--muted)">You cancelled this run.</p>
+          <Link
+            className="mt-4 inline-block text-sm underline decoration-(--line) underline-offset-4"
+            href="/"
+          >
+            Start again
+          </Link>
+        </section>
+      </div>
     );
   } else if (phase === "done" && report) {
     body = (
-      <div className="space-y-6">
+      <div className={REPORT_FRAME}>
         <ScoreHeader report={report} />
         <CoverageNote report={report} />
         <ReportTabs report={report} />
@@ -227,13 +217,9 @@ export function ReportPage({ jobId }: Readonly<{ jobId: string }>) {
     body = <p className="text-sm text-(--muted)">Loading the report…</p>;
   } else {
     body = (
-      <div className="space-y-4">
-        <p className="text-sm text-(--muted)">
-          {phase === "queued"
-            ? "Queued — a worker will pick this up shortly."
-            : "Running — the report appears here when the analysis finishes."}
-        </p>
-        <Progress state={{ ...progress, percent: job.progress_pct }} />
+      <div className={REPORT_FRAME}>
+        <ProgressCard state={progress} percent={job.progress_pct} status={job.status} />
+        <ReportSkeleton />
       </div>
     );
   }

@@ -43,7 +43,13 @@ export function PreviousAnalyses({ currentJobId }: Readonly<{ currentJobId?: str
         This session&apos;s analyses
       </h2>
 
-      {isPending ? <p className="mt-3 text-sm text-(--muted)">Loading…</p> : null}
+      {isPending ? (
+        <div aria-hidden className="mt-3 space-y-2">
+          <div className="h-4 w-2/3 rounded bg-(--pill) motion-safe:animate-pulse" />
+          <div className="h-4 w-1/2 rounded bg-(--pill) motion-safe:animate-pulse" />
+        </div>
+      ) : null}
+      {isPending ? <p className="sr-only">Loading this session&apos;s analyses.</p> : null}
 
       {!isPending && rows.length === 0 ? (
         <p className="mt-3 text-sm text-(--muted)">No analyses yet.</p>

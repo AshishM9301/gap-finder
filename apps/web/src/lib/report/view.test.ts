@@ -246,6 +246,14 @@ test("a failed event is a failed phase", () => {
   assert.equal(jobPhase(undefined), "empty");
 });
 
+test("the arrival time is the caller's clock, and the default is zero", () => {
+  const stamped = applyEvent(initialProgress(), event(1, "parsed-text"), 1_700_000);
+  const anonymous = applyEvent(initialProgress(), event(1, "parsed-text"));
+
+  assert.equal(stamped.steps[0].at, 1_700_000);
+  assert.equal(anonymous.steps[0].at, 0);
+});
+
 test("the report view keeps the session alive, so a reader is not swept out of it", () => {
   // AD-014: the analysis/report view is activity, exactly like the wizard's step 3.
   for (const phase of ["queued", "running", "done", "failed", "cancelled"] as const) {
