@@ -13,7 +13,7 @@ from arq import cron
 
 from app.core.config import get_settings
 from app.core.logging import configure_logging
-from app.queue.lease import sweep_expired_leases
+from app.queue.lease import sweep_jobs
 from app.queue.processor import process_job
 from app.queue.redis import arq_redis_settings
 
@@ -36,15 +36,16 @@ async def run_job(ctx: dict[str, object], job_id: str) -> None:
     await process_job(uuid.UUID(job_id))
 
 
-async def sweep_leases(ctx: dict[str, object]) -> int:
-    return await sweep_expired_leases()
+async def sweep(ctx: dict[str, object]) -> int:
+    """Both passes: a crashed worker's lease, and a job whose queue message is gone (T-052)."""
+    return await sweep_jobs()
 
 
 class WorkerSettings:
     # arq 0.28 takes ONE coroutine here (it calls `await self.on_startup(self.ctx)`), not a list.
     on_startup = install_logging
     functions = [run_job]
-    cron_jobs = [cron(sweep_leases, second={0, 30})]
+    cron_jobs = [cron(sweep, second={0, 30})]
     redis_settings = arq_redis_settings()
     max_jobs = 4
     job_timeout = 900
