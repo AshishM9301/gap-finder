@@ -44,6 +44,34 @@ jobs:
       - name: Build the api and ai images
         run: docker compose build api ai
 
+      # The worker is the process that runs the analysis, and it is built from the same context as
+      # the ai - so it must carry the same code. On 2026-11-17 the worker ran an image built before
+      # the T-047/T-050 fixes while the ai had them, and nothing in CI could see it: the worker was
+      # never built here. This step builds it and proves the two agree.
+      - name: Build the worker image (it is the process that runs the analysis)
+        run: docker compose build worker
+
+      - name: The worker and the ai carry the same code
+        run: |
+          set -eu
+          hash_of() {
+            cat scripts/check_drift.py \
+              | docker compose run --rm --no-deps -T "$1" python - --root /app \
+              | grep '^HASH ' | cut -d' ' -f2
+          }
+          ai_hash=$(hash_of ai)
+          worker_hash=$(hash_of worker)
+          echo "ai     $ai_hash"
+          echo "worker $worker_hash"
+          if [ -z "$ai_hash" ] || [ -z "$worker_hash" ]; then
+            echo "the drift check did not produce a hash" >&2
+            exit 1
+          fi
+          if [ "$ai_hash" != "$worker_hash" ]; then
+            echo "the worker and the ai carry different code" >&2
+            exit 1
+          fi
+
       - name: Start postgres and redis
         run: docker compose up -d --wait postgres redis
 

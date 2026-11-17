@@ -34,6 +34,8 @@ produced **the same** rejected claim on the same document — the driver is the 
 | T-050 | The years claim must not kill the analysis (T-047's remainder) | done | T-047 |
 | T-048 | Nothing vanishes: the report shows what the catalogue could not name | ready | T-047, T-033 |
 | T-049 | The loader tells the truth (the pulse, the current step, the shape of what is coming) | ready | T-040 |
+| T-051 | The stale worker image: the running code must be the repository's code | review | T-047, T-050 |
+| T-052 | A job whose queue message is lost can hang forever | ready | T-051 |
 
 ## Acceptance
 
@@ -57,6 +59,15 @@ produced **the same** rejected claim on the same document — the driver is the 
 - The rule the whole product should obey: **the transcribe layer never guesses; the match layer
   never reads the document.** And: **an analysis dies only when the document is unusable — an item
   that cannot be evidenced is excluded, and the exclusion is visible.**
+- **A third failure joined the quest on 2026-11-17, and it was the deployment's, not the chain's.**
+  The same PDF that T-047/T-050 fixed failed again with the same sentence — because the **queue
+  worker container was running an image built before those fixes** (the `p1` prompt, the exact-only
+  locator) while the `ai` container had them. `docker compose up -d` does not replace a container
+  whose image content changed: a `build:` service has no `image:` key, so compose keys the
+  container on the image **name**. The lesson is part of this quest's goal: **the product must also
+  tell the truth about what it is running.** `scripts/check-drift.ps1` now fails a start-up whose
+  containers are not the repository's code, and a failed job logs its error **class** and its step —
+  because the session's purge deletes every other trace.
 - The privacy promise is already exact (*"nothing was kept"*). The **honesty** promise should be
   as exact: every statement in the report traces to a line in the document, and anything we could
   not trace or could not name is shown rather than dropped.

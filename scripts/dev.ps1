@@ -13,7 +13,9 @@
 #   3. migrate the api schema, then the ai schema (AD-012: two trees, one database)
 #   4. seed the skill catalogue (it is DATA, not a migration - an empty catalogue reports a false
 #      "strong match", so a fresh machine must not start without it)
-#   5. start the six services and wait for them
+#   5. start the six services and wait for them (the APPLICATION services are recreated: a rebuilt
+#      image does not replace a running container - see scripts/check-drift.ps1)
+#   6. check that every running container carries the repository's code (the drift check)
 #
 # No replicas, so there is no migration race here. Running it twice is a no-op: the migrations say
 # "already at head" and the catalogue seed is an upsert.
@@ -130,10 +132,24 @@ Write-Host "skill_catalog: $catalogueRows rows"
 # --- 5. start the rest ---------------------------------------------------------------------------
 
 Step 'start the stack'
-& docker compose up -d --wait --wait-timeout $TimeoutSeconds
+
+# A rebuilt image does NOT replace a running container. Compose keys a `build:` service on the image
+# NAME, not on its content, so `docker compose up -d` leaves the old container - and the old code -
+# running. That is exactly how the worker kept running the pre-T-047 chains on 2026-11-17 while the
+# `ai` container had the fixes (see scripts/check-drift.ps1).
+#
+# The application services are therefore recreated explicitly. postgres and redis are NOT recreated:
+# their data lives in a volume and a code change does not need them restarted.
+& docker compose up -d --force-recreate --wait --wait-timeout $TimeoutSeconds api ai worker web
 if ($LASTEXITCODE -ne 0) {
-    Fail "the stack did not become healthy within $TimeoutSeconds s. See: docker compose logs --tail 50 api ai web"
+    Fail "the stack did not become healthy within $TimeoutSeconds s. See: docker compose logs --tail 50 api ai worker web"
 }
+
+# The stack is up - but is it up on THIS repository's code? A container that runs an older image is
+# the failure mode this project cannot see from the outside, so the check is part of the start-up.
+Step 'check the running containers against the repository'
+& (Join-Path $Root 'scripts/check-drift.ps1')
+if ($LASTEXITCODE -ne 0) { Fail 'the running containers do not carry the repository''s code.' }
 
 # `--wait` already gated on the healthchecks; this loop is the explicit, readable verdict (and it
 # names the service that is not ready). `web` and `worker` have no healthcheck - "running" is their

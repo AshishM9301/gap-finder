@@ -202,6 +202,7 @@ on purpose; a hand-edited row makes the `/ops` numbers a lie.
 | **Two SQL migrations, one database** | `relation "llm_calls" does not exist`, or a report with no rows | only one Alembic tree was applied (`AD-012`) | `./scripts/release.ps1 -SkipBuild -SkipSeed` applies both in order |
 | **The uploads work but the report page is empty** | 404s on `/api/v1/jobs/...` | the web app is up but the api is not | `docker compose -f docker-compose.prod.yml ps`; the web rewrite needs `API_INTERNAL_URL=http://api:8000` (set in the overlay) |
 | **A healthcheck says healthy during first boot** | a release that connects to a database that is still initialising | Postgres's entrypoint runs a temporary server that listens on the **socket**; a socket-only probe passes mid-init | the prod overlay probes **TCP** (`pg_isready -h 127.0.0.1`) and the release waits for a real TCP connection before migrating |
+| **The running code is not the code you built** | an analysis fails on a document the chain can cite — *"The model cited evidence that is not in the document."* | a `build:` service's image content changed, but **compose keys the container on the image _name_** — so `docker compose up -d` leaves the old container (and the old code) running. On 2026-11-17 this is exactly how the `worker` ran a pre-fix chain while the `ai` had the fix | `./scripts/check-drift.ps1` names the service that drifted. Then **`docker compose build`** *and* **`docker compose up -d --force-recreate <service>`** — a rebuild alone does not replace the container |
 
 ---
 

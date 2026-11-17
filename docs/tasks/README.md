@@ -86,6 +86,8 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 | T-050 | The years claim must not kill the analysis (T-047's remainder) | [x] | - | T-047 | [T-050](T-050-the-years-claim-must-not-kill-the-analysis.md) |
 | T-048 | Nothing vanishes: the report says what the catalogue could not name | [ ] | - | T-047, T-033 | [T-048](T-048-nothing-vanishes.md) |
 | T-049 | The loader tells the truth (the pulse, the current step, the shape of what is coming) | [ ] | - | T-040 | [T-049](T-049-the-loader-tells-the-truth.md) |
+| T-051 | The stale worker image (the unblock + the drift check + the failure line) | [>] | s-20261117-0830 | T-047, T-050 | [T-051](T-051-the-stale-worker-image.md) |
+| T-052 | A job whose queue message is lost can hang forever | [ ] | - | T-051 | [T-052](T-052-the-job-that-hangs-forever.md) |
 
 ---
 
@@ -128,6 +130,17 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
   line every time and the **roles surviving** every run. The last piece of the user's failure is
   **T-048** (the excluded claims and the `unmapped` bucket must reach the page — today they stop
   at an artefact; the manager's own brief was wrong about that, and T-048's brief now carries it).
+- **The chain was right; the container was wrong** (2026-11-17, **T-051**). The same PDF that T-050
+  fixed failed again a day later with the same sentence — because the **queue worker was running an
+  image built before the T-047/T-050 fixes** (the `p1` prompt, no `resolve_years`), while the `ai`
+  container had them. `docker compose up -d` does **not** replace a container whose image content
+  changed: a `build:` service has no `image:` key, so compose keys the container on the image
+  **name**. The verification had run `pytest` in the **ai** container; the runtime path is the
+  **worker** container, and that image was never rebuilt. Now: the worker carries the fixes (the
+  user's PDF analyses end to end), `scripts/dev.ps1` recreates the application services, and
+  **`scripts/check-drift.ps1` fails the start-up when a container is not the repository's code** — it
+  also catches the `ai` and the `worker` carrying different code. A failed job now logs its error
+  **class** and the step it died in, because the session's purge deletes everything else.
 - **"New JD" works** (T-046): the report page's **top** action bar carries the button; it opens
   **the wizard's own JD field** (the same component, the same 20 000 cap); submitting it analyses
   **the same resume** — the manager proved it in the browser from the **network log**: both job
@@ -2043,6 +2056,70 @@ worker following the brief lands on an empty catalogue — and, before the guard
 "strong match". The manager corrected the line to say so; the **seed belongs to the deploy routine**
 (T-045).
 
+### 2026-11-17 · manager s-20261117-0830 — T-051: the stale worker image (the diagnosis and the unblock)
+
+**The user's analysis was failing, and the cause was ours — but not where anyone was looking.** The
+job died with *"The model cited evidence that is not in the document."* and the manager's diagnosis
+took a full reproduction, because the evidence was **deleted with the session** (the purge takes the
+row, the events, the artefacts and the ledger rows).
+
+**The proof, in four facts:**
+
+| | worker container | ai container | the repository |
+|---|---|---|---|
+| `PROFILE_PROMPT_VERSION` | **p1** | p2 | p2 |
+| `resolve_years` | **absent** | present | present |
+| `exclusion_warning` | **absent** | present | present |
+| `chains/support.py` sha256 | `245acb50…` | `b8dbbbf5…` | — |
+
+The **worker** — the process that actually runs the analysis — carried the code from **before**
+T-047/T-050; the `ai` container carried the fixes. Same compose project, same `apps/ai` context, two
+versions of the code. `docker compose images` showed the worker on an untagged `<none>` image, and
+**`docker compose up -d --dry-run` said *"Container gap-finder-worker-1 Running"*** — compose keys a
+`build:` service on the image **name**, not on its content, so a rebuild never replaces the
+container.
+
+**The old code's failure mode, reproduced inside the worker container** with the user's own PDF:
+**seven** items rejected — every one of them a correct quote that the PDF's text layer had split
+across lines (*"Web Spiders — Kolkata Application Developer"*), because the old locator matched
+**exactly** and the old `profile.py` built the profile with list comprehensions, so the **first**
+rejected item killed the whole analysis. The same document, in the `ai` container, with the current
+code: **17 skills, 5 roles, 2 education entries, years 5.0, no exclusions**.
+
+**The unblock:** `docker compose build worker` + `docker compose up -d --force-recreate worker` →
+the worker's fingerprint becomes `p2 True True` and **the user's PDF analyses end to end**
+(`extract_profile` → `extract_requirements` → `done`, **3 m 05 s**, **score 63.0, band moderate**, a
+3 565-byte payload). Before the fix the same document failed twice.
+
+**The guards (T-051, at review):**
+- **`scripts/check-drift.ps1`** — hashes the repository's source, the **running container's** source
+  and the **image's** source, and fails when they differ; it also fails when the `ai` and the
+  `worker` (one build context) carry different code. The negative test: a probe file in
+  `apps/ai/app` → **exit 1**; the file removed → **exit 0**.
+- **`scripts/dev.ps1`** — the application services are now recreated explicitly (`--force-recreate`),
+  postgres and redis are not, and the drift check runs at the end of the start-up: **a stack on
+  stale code is a failed start-up**, not a silent one.
+- **a failed job logs its error class and its step** (`job_id`, `step`, `error_class` joined the
+  logging allow-list; the message never does) — because the purge deletes everything else.
+- **the api answers 503** when the database is not ready (the first upload of the day died with a
+  raw 500 while postgres was still replaying its WAL). **Proved live**: postgres stopped →
+  `POST /api/v1/session` and `POST /api/v1/documents` both answer **503** *"The database is not
+  ready. Try again in a moment."* → postgres back → **200**. The first version of the fix caught
+  only SQLAlchemy's `DBAPIError` and the live proof showed a bare **`socket.gaierror`** instead —
+  **the unit test passed while the live behaviour was wrong**, so the handler now catches
+  `DBAPIError`, `ConnectionError` and `socket.gaierror`, with a test for each shape.
+
+**The lesson worth keeping** (and it is a process defect, not a code defect): **T-047's and T-050's
+verification ran `pytest` in the `ai` container, while the runtime path is the `worker` container.**
+A chain-level test cannot see a stale image at all. Any task that changes `apps/ai/app/**` must now
+prove the change **inside the worker container**, and the acceptance of a pipeline change has to
+include a job through the real API.
+
+**Also measured, and filed:** the user's JD resolves only **3 of its 8** requirements against the
+catalogue (*"React Native APIs"*, *"iOS design principles"*, *"code versioning tools"* and two soft
+requirements are **unmapped**) — and the `unmapped` bucket is dropped from the payload. That is
+**T-048**, and it is why the report can read as a perfect fit while most of the JD is invisible.
+
 ## Error log
 
 One row per failure that went through the escalation loop (`AGENTS.md` §12). The manager owns this
@@ -2051,3 +2128,4 @@ table.
 | # | found in | symptom | manager's own diagnosis | fix | status |
 |---|---|---|---|---|---|
 | 1 | a user's PDF resume (2026-11-16) — the first task it ever reached | the analysis died with *"The cited evidence does not support the claim."*; four attempts, ~14 500 tokens each, no report | **ours, not the model's**: the quote locator matched exactly (a wrapped PDF line and an em dash), the profile prompt contradicted the validator (*"normalise skill names"*), and one unsupported item out of ~15 killed the whole run. Two unrelated models produced the **same** rejected claim ⇒ the prompt | **T-047** — **done**; **T-050** — **done** (the years claim is resolved in code, the locator tolerates a bare line break, the JD chain excludes too). The chain can no longer end an analysis on one item. What is left is **T-048**: the excluded claims and the `unmapped` bucket must reach the page — today they stop at an artefact | **open** (T-048) |
+| 2 | the **worker container** (2026-11-17) — the same PDF, a day after T-050 was accepted | the analysis died again with *"The model cited evidence that is not in the document."*; two attempts (853 in / 896 in), no report | **ours, not the model's**: the **chain was right and the container was wrong**. The worker ran an image built **before** the T-047/T-050 fixes (`p1` prompt, no `resolve_years`, exact-only locator, one bad item killed the run) while the `ai` container had them. `docker compose up -d` does not replace a container whose image content changed — a `build:` service has no `image:` key, so compose keys it on the image **name**. The verification had run `pytest` in the `ai` container; the runtime path is the **worker** | **T-051** — **at review**: the worker rebuilt and recreated (the user's PDF now analyses end to end: `done`, score 63.0, band moderate), `scripts/dev.ps1` recreates the application services, **`scripts/check-drift.ps1` fails the start-up when a container is not the repository's code** (and when the `ai` and the `worker` differ), a failed job logs its error **class** and its step, and the api answers **503** when the database is not ready | **open** (T-048: the `unmapped` bucket; T-052: a lost queue message) |

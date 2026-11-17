@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import socket
 import time
 import uuid
 from collections.abc import AsyncIterator
@@ -7,12 +8,14 @@ from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from sqlalchemy.exc import DBAPIError
 from starlette.datastructures import MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.api.v1.router import api_router
 from app.core.config import get_settings
-from app.core.errors import register_exception_handlers
+from app.core.errors import error_payload, register_exception_handlers
 from app.core.logging import configure_logging, request_id_var
 from app.db.session import engine
 from app.janitor.sweep import run_janitor
@@ -70,6 +73,27 @@ class RequestContextMiddleware:
 
         try:
             await self.app(scope, receive, send_wrapper)
+        except (DBAPIError, ConnectionError, socket.gaierror):
+            # The database is not reachable - postgres is usually still replaying its WAL after a
+            # machine restart, or its name does not resolve yet. Answer with the project's error
+            # envelope and a 503: a raw 500 looks like a crash and tells the user nothing. (The
+            # health endpoint says the same thing with the state names.)
+            logger.exception(
+                "request_failed",
+                extra={
+                    "method": scope.get("method"),
+                    "path": scope.get("path"),
+                    "duration_ms": round((time.perf_counter() - started) * 1000, 2),
+                },
+            )
+            response = JSONResponse(
+                status_code=503,
+                content=error_payload(
+                    "service_unavailable", "The database is not ready. Try again in a moment."
+                ),
+            )
+            await response(scope, receive, send)
+            return
         except Exception:
             logger.exception(
                 "request_failed",

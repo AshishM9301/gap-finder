@@ -1,5 +1,6 @@
 import hashlib
 import json
+import logging
 import uuid
 from collections.abc import AsyncIterator
 from functools import partial
@@ -221,6 +222,41 @@ async def test_a_chain_failure_is_a_safe_failed_job(
         [{"message": event.message, "payload": event.payload} for event in events]
     )
     assert MARKER not in serialized
+
+
+async def test_a_failed_job_leaves_a_log_line_with_the_class_and_the_step(
+    pipeline_job: Job,
+    tmp_path: Path,
+    migrated_schema: None,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A failed job leaves exactly one trace, and it is deleted with the session.
+
+    The purge takes the row, the events, the artefacts and the ledger rows - so without this line
+    a failure is undiagnosable once the user leaves. It carries the error CLASS and the step it
+    died in, never the message: a message can carry the document's text.
+    """
+
+    async def _boom(db, *, job_id, documents, **kwargs):
+        raise ProfileExtractionError("The model cited evidence that is not in the document.")
+
+    monkeypatch.setattr("app.services.pipeline.extract_profile", _boom)
+
+    with caplog.at_level(logging.WARNING, logger="app.queue.processor"):
+        await process_job(
+            pipeline_job.id,
+            handler=partial(run_analysis_pipeline, data_dir=tmp_path),
+        )
+
+    records = [record for record in caplog.records if record.getMessage() == "analysis_failed"]
+    assert records, "the failure was not logged"
+    record = records[0]
+    assert record.error_class == "ProfileExtractionError"
+    assert record.step == "extract_profile"
+    assert record.job_id == str(pipeline_job.id)
+    assert "not in the document" not in record.getMessage()
+    assert MARKER not in json.dumps([record.getMessage(), record.step, record.error_class])
 
 
 async def test_a_missing_upload_fails_safely(

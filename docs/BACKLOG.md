@@ -71,3 +71,16 @@ Raw ideas. **The manager** owns this file. A one-liner here is not a task — a 
 - [ ] **eslint 10** — we are pinned to `9.39.5` because `eslint-config-next 16.4.5` pulls plugins
       that cap their peer at `^9`. npm marks the 9.x line end-of-life. Revisit when
       `eslint-config-next` supports 10 (found during T-001, 2026-11-06).
+- [ ] **The catalogue does not know a JD's phrasing** — a real React Native JD's requirements
+      resolved to only **3 of 8** against the catalogue: *"React Native APIs"*, *"iOS design
+      principles"* and *"code versioning tools"* are unmapped (the rows `react-native`, `ios` and
+      `git` exist). The matcher is right — it never invents a match — so the fix is **aliases in
+      `apps/ai/app/catalog/data.py`** (a seed change: re-seed, new fingerprint). Until then the
+      requirements are invisible in the report (T-048).
+- [ ] **The ai test suite writes into the live dev database** — `apps/ai/tests/**` calls
+      `create_job(db, …)` against `get_settings().database_url`, so every run leaves orphan rows
+      (the `jobs` table held **130** `queued` rows whose sessions were gone). Point the suite at a
+      scratch database, or roll the rows back.
+- [ ] **The prod release may have the same stale-container trap as dev** — `scripts/release.ps1`
+      was not in T-051's file list and was not checked. It must recreate the services it rebuilds,
+      the way `scripts/dev.ps1` now does (found during T-051, 2026-11-17).

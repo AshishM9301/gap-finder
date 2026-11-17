@@ -182,6 +182,7 @@ async def process_job(job_id: uuid.UUID, *, handler: Handler | None = None) -> N
                             payload={"progress_pct": 100},
                         )
                 except Exception as error:
+                    failed_step = job.step
                     await db.rollback()
                     safe_reason = (
                         str(error)
@@ -190,6 +191,19 @@ async def process_job(job_id: uuid.UUID, *, handler: Handler | None = None) -> N
                             (PipelineError, ProfileExtractionError, RequirementsExtractionError),
                         )
                         else "The analysis failed."
+                    )
+                    # A failed job leaves exactly one trace: its row - and the row is deleted with
+                    # the session (the purge takes the events, the artefacts and the ledger rows
+                    # too). Log the error CLASS and the step it died in, so the failure can still be
+                    # diagnosed after the session is gone. Never the message: it can carry the
+                    # document's text.
+                    logger.warning(
+                        "analysis_failed",
+                        extra={
+                            "job_id": str(job_id),
+                            "step": failed_step,
+                            "error_class": type(error).__name__,
+                        },
                     )
                     job = await db.get(Job, job_id)
                     if await _finish_job(

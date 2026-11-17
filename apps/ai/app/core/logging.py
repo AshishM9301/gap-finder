@@ -22,6 +22,11 @@ _ALLOWED_EXTRA = frozenset(
         "provider",
         "model",
         "base_url",
+        # The worker's failure line: which job died, in which step, with which error CLASS. The
+        # class is a type name, never a message - a message can carry the document's text.
+        "job_id",
+        "step",
+        "error_class",
     }
 )
 
