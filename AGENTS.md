@@ -420,11 +420,13 @@ gap-finder/
   the document's own line that states the number — the code computes, the model explains); and the
   repair prompt names the failed claim and asks for quotes copied *character for character*. **No
   single item can end an analysis now** — the manager's live check: five consecutive extractions of
-  a resume-shaped document, five completed, zero failed. **T-048** is the last piece of the user's
-  failure: the report must show what the catalogue could not name **and** the claims the chain
-  could not evidence (today the matcher computes the `unmapped` bucket and the payload **drops it**,
-  so a skill the catalogue cannot name **disappears silently**). **T-049** (the loader tells the
-  truth: a pulse, the current step, the shape of what is coming).
+  a resume-shaped document, five completed, zero failed. **T-048** is **done**: the report carries the
+  matcher's **fourth bucket** from both sides (with the document's own span), the chains' **warnings**
+  and the catalogue's size — and the page says it in the project's own voice (*"outside our
+  catalogue"*, *"not counted as a gap"*, *"we can't score it"*), with the score header stating its
+  own denominator (*"Scored 4 of the 7 requirements we could resolve."*). **Nothing the product
+  cannot place or cannot evidence is invisible any more.**
+  **T-049** (the loader tells the truth: a pulse, the current step, the shape of what is coming).
   **The dev stack is one command**: `copy .env.example .env`, fill the two keys, `./scripts/dev.ps1`
   (build → migrate both trees → seed the catalogue → start → wait).
 - **Q3 · Matching & score is complete** (`docs/quests/Q3-matching-and-score.md`): **T-030** (the

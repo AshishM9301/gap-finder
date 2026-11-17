@@ -1,11 +1,11 @@
 # T-048 · Nothing vanishes: the report says what the catalogue could not name
 
-- status: review
+- status: done
 - quest: Q5
 - depends: T-047, T-033
-- owner: s-20261117-0400
-- updated: 2026-11-17
-- files: apps/ai/app/analysis/report.py, apps/ai/app/analysis/narrative.py, apps/ai/app/analysis/store.py, apps/ai/app/schemas/**, apps/ai/tests/analysis/**, apps/ai/tests/golden/**, apps/api/app/schemas/**, apps/api/app/api/v1/jobs.py, apps/api/tests/**, apps/web/src/lib/api/client.ts, apps/web/src/lib/report/**, apps/web/src/components/report/**, apps/web/src/lib/**/*.test.ts, docs/API.md, docs/DATA_MODEL.md
+- owner: -
+- updated: 2026-11-17 13:30
+- files: apps/ai/app/analysis/report.py, apps/ai/app/analysis/narrative.py, apps/ai/app/analysis/store.py, apps/ai/app/services/pipeline.py, apps/ai/app/chains/requirements.py, apps/ai/app/schemas/**, apps/ai/tests/analysis/**, apps/ai/tests/chains/**, apps/ai/tests/golden/**, apps/api/app/schemas/**, apps/api/app/api/v1/jobs.py, apps/api/tests/**, apps/web/src/lib/api/client.ts, apps/web/src/lib/report/**, apps/web/src/components/report/**, apps/web/src/lib/**/*.test.ts, docs/API.md, docs/DATA_MODEL.md
 
 ## Goal
 
@@ -259,3 +259,43 @@ and never invisible. The score states what it was computed over.
 ## Manager diagnosis
 
 ## Manager review
+
+### 2026-11-17 · manager s-20261117-1330 — T-048 verification — **accepted**
+
+- verdict: **accepted** — every `## Done when` check passes, re-run by the manager, and the whole
+  point of the task is now **visible in the browser**: a skill and a requirement the catalogue
+  cannot name are on the page, in words, with the document's own span — and neither is a gap, an
+  "extra", or invisible.
+- checked: every box re-run, the payload read live, the page read in a browser, and the Markdown
+  download read.
+
+**What passes (re-run by the manager, the real numbers):**
+
+| box | result |
+|---|---|
+| the payload carries the **unmapped** items from **both** sides, with their text and their evidence | live: `[profile] Quantum Basket Weaving` (with the CV's own line) and `[requirement] Zig` (with the JD's own line) ✓ |
+| an unmapped item is **never a gap and never an "extra"** | live: neither item is in `missing` and neither is in `excess` ✓; the golden edge proves it offline (*`all(row["skill"] != "underwater-origami" for row in outcome.report["excess"])`* and the same for `missing`) ✓ |
+| the payload carries the **chain's warnings** | the key is in the payload and the ai's test asserts it (`payload["warnings"] == [warning]`) ✓ — the manager's two live runs produced **no** exclusion (the chains now cite everything they used), so the live path for the warnings is the test + the page's view model |
+| the page shows it | **read in the browser**: the score header now says *"Scored 4 of the 7 requirements we could resolve."*, and the new section **"What we could not place"** says *"1 skill in your resume is outside our catalogue of 350 skills — we can't score it."* (**Quantum Basket Weaving**) and *"1 requirement in this job description is outside our catalogue — it is not counted as a gap."* (**Zig**) ✓ |
+| the exclusions are shown in plain words | the view model and its test: *"We could not support 2 claims in your resume, so they are not in the report."* ✓ |
+| the api relays the fields and the Markdown | the live Markdown carries *"## Outside the catalogue (2)"* with each item and its span, and the *"## Claims we could not support"* section when there are exclusions ✓ |
+| the golden gate proves it **offline** | **18 passed**, *"verdict: PASS (no metric below its baseline)"* ✓ |
+| the **baseline does not move** | `baseline.json` is **not in the diff** ✓ |
+| the suites | ai **318 passed, 3 skipped** · api **86 passed** · web **82 tests, 0 failures**, lint / typecheck / build all **0** · ruff clean in both ✓ |
+| the contract doc | `docs/API.md` documents `unmapped`, `warnings` and `catalogue_rows`, and says what each one means ✓ |
+
+**The shape of the fix, as the manager sees it.** The payload now carries the matcher's **fourth
+bucket** from both sides with the document's own span, the chains' **warnings** (the claims they
+could not evidence), and `catalogue_rows` so the page never hard-codes "350". The page renders
+them in the project's own voice — *"outside our catalogue"*, *"not counted as a gap"*, *"we can't
+score it"* — which is the right way round: **the limit is ours, not the candidate's**. And the
+score header states its own denominator, so the number is never a verdict without its basis.
+
+**One note for the record:** the api serves the report as `dict[str, Any]` (there is no strict
+report schema), so the new fields are additive by construction and nothing downstream can break on
+them.
+
+**Accepted.** T-048 is done. With it, the last piece of the user's 2026-11-16 failure is closed:
+the chain no longer dies on one item (T-047/T-050), the container can no longer hide the fix
+(T-051, in rework), and nothing the product could not place or could not evidence is invisible
+(T-048, here).
