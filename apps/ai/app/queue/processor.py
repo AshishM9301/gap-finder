@@ -183,6 +183,7 @@ async def process_job(job_id: uuid.UUID, *, handler: Handler | None = None) -> N
                         )
                 except Exception as error:
                     failed_step = job.step
+                    error_class = type(error).__name__
                     await db.rollback()
                     safe_reason = (
                         str(error)
@@ -197,12 +198,20 @@ async def process_job(job_id: uuid.UUID, *, handler: Handler | None = None) -> N
                     # too). Log the error CLASS and the step it died in, so the failure can still be
                     # diagnosed after the session is gone. Never the message: it can carry the
                     # document's text.
+                    #
+                    # The facts are in the MESSAGE as well as in the extras (T-051): a formatter
+                    # that drops extras (arq's default) prints the message, and the line must still
+                    # be greppable — `analysis_failed job=… step=extract_profile
+                    # error_class=EvidenceError`.
                     logger.warning(
-                        "analysis_failed",
+                        "analysis_failed job=%s step=%s error_class=%s",
+                        job_id,
+                        failed_step,
+                        error_class,
                         extra={
                             "job_id": str(job_id),
                             "step": failed_step,
-                            "error_class": type(error).__name__,
+                            "error_class": error_class,
                         },
                     )
                     job = await db.get(Job, job_id)

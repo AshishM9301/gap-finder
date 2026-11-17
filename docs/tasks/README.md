@@ -86,7 +86,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 | T-050 | The years claim must not kill the analysis (T-047's remainder) | [x] | - | T-047 | [T-050](T-050-the-years-claim-must-not-kill-the-analysis.md) |
 | T-048 | Nothing vanishes: the report says what the catalogue could not name | [x] | - | T-047, T-033 | [T-048](T-048-nothing-vanishes.md) |
 | T-049 | The loader tells the truth (the pulse, the current step, the shape of what is coming) | [x] | - | T-040 | [T-049](T-049-the-loader-tells-the-truth.md) |
-| T-051 | The stale worker image (the unblock + the drift check + the failure line) | [ ] | - | T-047, T-050 | [T-051](T-051-the-stale-worker-image.md) |
+| T-051 | The stale worker image (the unblock + the drift check + the failure line) | [>] | s-20261117-1059 | T-047, T-050 | [T-051](T-051-the-stale-worker-image.md) |
 | T-052 | A job whose queue message is lost can hang forever | [ ] | - | T-051 | [T-052](T-052-the-job-that-hangs-forever.md) |
 
 ---

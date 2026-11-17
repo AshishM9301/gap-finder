@@ -1,10 +1,10 @@
 # T-051 · The stale worker image (the unblock and the guards)
 
-- status: ready
+- status: review
 - quest: Q5
 - depends: T-047, T-050
-- owner: -
-- updated: 2026-11-17 12:00
+- owner: s-20261117-1059
+- updated: 2026-11-17
 - files: scripts/dev.ps1, scripts/release.ps1, scripts/check-drift.ps1, scripts/check_drift.py, .github/workflows/ci.yml, apps/ai/app/queue/processor.py, apps/ai/app/worker.py, apps/ai/app/core/logging.py, apps/ai/tests/queue/test_pipeline.py, apps/api/app/main.py, apps/api/tests/test_database_unavailable.py, docs/tasks/T-051-the-stale-worker-image.md, docs/tasks/README.md, docs/quests/Q5-truth-and-clarity.md, docs/RUNBOOK.md, docs/BACKLOG.md
 
 ## Goal
@@ -48,9 +48,14 @@ container - and the old code - running. This task unblocks the user, makes the s
       the application services and runs the drift check; `./scripts/dev.ps1` → the six services up and
       *"no drift"*, **exit 0**
 - [x] **a failed job leaves a trace** → `apps/ai/app/queue/processor.py` logs the error **class** and
-      the **step** (`job_id`, `step`, `error_class` are in the logging allow-list); the message never
-      reaches the log →
-      `docker compose exec -T ai pytest -q tests/queue/test_pipeline.py` → **6 passed**
+      the **step** **in the rendered line** (`analysis_failed job=… step=extract_profile
+      error_class=EvidenceError`, and the same facts as extras); the worker process installs the
+      project's formatter (`apps/ai/app/worker.py`'s `on_startup`), so the JSON line is what the log
+      shows; the message never reaches the log →
+      `docker compose exec -T ai pytest -q tests/queue/test_pipeline.py` → **6 passed** (the test
+      asserts the **rendered** line under `JsonFormatter` *and* under a plain `%(message)s`
+      formatter) · **live**: a real failed job's worker log carries the job id, the step and the
+      class, and not the reason text
 - [x] **a database that is not ready is a 503, not a 500** →
       `docker compose exec -T api pytest -q tests/test_database_unavailable.py` → **3 passed**, and
       **live**: postgres stopped → `POST /api/v1/session` and `POST /api/v1/documents` both answer
@@ -119,6 +124,9 @@ container - and the old code - running. This task unblocks the user, makes the s
 - 2026-11-17 s-20261117-0830: rebuilt the worker image and recreated the container (the unblock),
   then added the guards: the drift check, the dev script's recreate, the failure log line and the
   api's 503 envelope.
+- 2026-11-17 s-20261117-1059: re-claimed after the manager's rework. The worker installs the JSON
+  formatter (`on_startup`) and the failure message carries the facts; the test asserts the rendered
+  line; the prod release force-recreates and runs the drift check against the prod overlay.
 
 ## Report
 
@@ -184,6 +192,78 @@ container - and the old code - running. This task unblocks the user, makes the s
 
 - **next**: **T-048** (the `unmapped` bucket and the excluded claims must reach the page) and
   **T-052** (a job whose queue message is lost can hang forever).
+
+### 2026-11-17 · worker s-20261117-1059 — the failure line renders (rework)
+
+- **the defect** — the worker's `analysis_failed` line rendered as **one word**. The extras were
+  right (`job_id`, `step`, `error_class` in the allow-list, set on the record) but `configure_logging`
+  was only called in `app/main.py` — the FastAPI app — and the worker is a **separate process**
+  (`arq app.worker.WorkerSettings`), so arq's default formatter printed `record.getMessage()` and
+  nothing else. My test asserted the **record's attributes**, so it passed; the operator's line was
+  empty. The same trap as the 503 (the unit test passed while the live behaviour was wrong).
+- **changed**
+  - `apps/ai/app/worker.py` — `install_logging()` is the worker's `on_startup` (arq 0.28 takes **one**
+    coroutine there, not a list — the first attempt used a list and crash-looped the worker, caught by
+    `docker compose logs worker`): it calls `configure_logging(get_settings().log_level)` and stops
+    `arq`'s own logger from propagating, so every line appears once (arq's trace in arq's format, ours
+    as JSON).
+  - `apps/ai/app/queue/processor.py` — the failure **message** now carries the facts as well as the
+    extras: `analysis_failed job=<id> step=<step> error_class=<Class>`. A formatter that drops extras
+    (arq's default) can no longer hide them, and the line is greppable either way. The reason text
+    never enters it.
+  - `apps/ai/tests/queue/test_pipeline.py` — the test asserts the **rendered line**, not the record:
+    `json.loads(JsonFormatter().format(record))` must carry the exact message with the job id, the
+    step and the class (and the `step`/`error_class`/`job_id` keys), and a plain
+    `logging.Formatter("%(message)s")` must still show the three facts. The reason text and the
+    document marker are absent from both.
+  - `scripts/check-drift.ps1` — `-ComposeFile` and `-EnvFile` (the prod overlay is a different
+    project with its own env); the compose prefix is built once, and the call sites no longer repeat
+    `compose` (my first edit did, which made every hash fail — the check caught its own bug against
+    the running stack).
+  - `scripts/release.ps1` — **the production trap, closed**: the release force-recreates the four
+    services it builds (`api ai worker web`; postgres and redis keep their data), then runs the drift
+    check **against the prod overlay** and fails the release if a service is not the repository's
+    code.
+  - `docs/RUNBOOK.md` — §3 gained the force-recreate and the drift check as release steps; §7 gained
+    the stale-container failure mode.
+  - `docs/BACKLOG.md` — the "prod release may have the same trap" item is closed (it was the
+    manager's own widening).
+- **verified** (real output)
+  - `./scripts/check-drift.ps1` → `api 8fd1810c… MATCH`, `ai 60d9c4c4… MATCH`,
+    `worker 60d9c4c4… MATCH` → *"no drift: every service runs the repository's code."*, exit 0.
+    **It also caught my own mistake mid-task**: after rebuilding `ai` I had only recreated the
+    worker, and the check failed with *"the running container is NOT the repository's code"* — which
+    is exactly the drift it exists to find.
+  - `docker compose exec -T ai pytest -q tests/queue/test_pipeline.py` → **6 passed**;
+    `… ai pytest -q` → **312 passed, 9 skipped**; `… api pytest -q` → **86 passed**; ruff clean in
+    both (130 / 53 files formatted).
+  - **live — a real failed job on the dev stack** (a document with no text), the worker's own log:
+    ```
+    worker-1 | {"ts": "2026-11-17T05:25:08+0000", "level": "WARNING", "logger": "app.queue.processor",
+      "message": "analysis_failed job=3108b10c-… step=extract_profile error_class=ProfileExtractionError",
+      "request_id": "-", "job_id": "3108b10c-…", "step": "extract_profile",
+      "error_class": "ProfileExtractionError"}
+    ```
+    The job id, the step and the class are in the **rendered** line (before: `analysis_failed`, one
+    word); the reason ("The document has no text to profile.") is not.
+  - **live — the production release path** (`release.ps1 -EnvFile <prod env> -SkipBuild` on the prod
+    overlay, fresh volumes): pre-flight → TCP wait → api `0002 (head)` → ai `0006 (head)` → seed
+    `350 rows` ×2 → **"start the stack (recreating the services this release builds)"** (all four
+    containers created seconds earlier) → **"check that every service runs the repository's code
+    (drift)"** → three `MATCH` lines, ai == worker → **`release-exit=0`**; the prod stack torn down
+    with `down -v` afterwards.
+- **issues**
+  - **arq 0.28 takes a single `on_startup` coroutine**, not a list: the first attempt crash-looped the
+    worker (`TypeError: 'list' object is not callable`). The comment in `worker.py` says so.
+  - **The drift check needs the right compose file**: it defaulted to the dev overlay, so the prod
+    release passes `-ComposeFile docker-compose.prod.yml -EnvFile <env>`. `scripts/release.ps1` is
+    now in this task's scope, as the manager widened it.
+  - **`node`/`compose` duplication is gone**: arq's trace stays in arq's format (`arq.worker`
+    propagation off) and our lines are JSON — one line each.
+  - The api's 503, the drift check's content hash and the dev script are accepted and unchanged.
+
+- **next:** **T-052** (a job whose queue message is lost can hang forever) is the remaining Q5 item.
+
 
 ## Blocker
 

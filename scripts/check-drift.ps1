@@ -30,7 +30,12 @@
 
 [CmdletBinding()]
 param(
-    [string[]]$Services = @('api', 'ai', 'worker')
+    [string[]]$Services = @('api', 'ai', 'worker'),
+    # The compose file to ask questions about. The dev overlay by default; the release passes the
+    # production overlay (T-051: a deployment has the same stale-image trap).
+    [string]$ComposeFile = 'docker-compose.yml',
+    # The env file the compose file's services read (the prod overlay uses env_file:).
+    [string]$EnvFile = ''
 )
 
 $ErrorActionPreference = 'Continue'
@@ -47,6 +52,17 @@ $targets = @{
 
 $script = Get-Content -LiteralPath (Join-Path $Root 'scripts/check_drift.py') -Raw
 
+$composePrefix = @('compose', '-f', $ComposeFile)
+if (-not [string]::IsNullOrWhiteSpace($EnvFile)) {
+    $composePrefix += @('--env-file', $EnvFile)
+}
+if ([string]::IsNullOrWhiteSpace($EnvFile)) {
+    Write-Host "compose:   $ComposeFile"
+}
+else {
+    Write-Host "compose:   $ComposeFile (env $EnvFile)"
+}
+
 function Fail([string]$Message) {
     Write-Host ''
     Write-Host "drift check failed: $Message" -ForegroundColor Red
@@ -54,7 +70,7 @@ function Fail([string]$Message) {
 }
 
 function HashOf([string[]]$Arguments) {
-    $output = @($script | & docker @Arguments 2>&1)
+    $output = @($script | & docker @($composePrefix + $Arguments) 2>&1)
     if ($LASTEXITCODE -ne 0) {
         return $null
     }
@@ -76,16 +92,16 @@ foreach ($service in $Services) {
 
     # The repository's side: a throwaway container with the repository mounted read-only.
     $repoHash = HashOf @(
-        'compose', 'run', '--rm', '--no-deps', '-T',
+        'run', '--rm', '--no-deps', '-T',
         '-v', "${Root}:/repo:ro", $service, 'python', '-', '--root', "/repo/$repo"
     )
 
     # The running container's side: the process that is actually serving.
-    $runningHash = HashOf @('compose', 'exec', '-T', $service, 'python', '-', '--root', '/app')
+    $runningHash = HashOf @('exec', '-T', $service, 'python', '-', '--root', '/app')
 
     # The image's side: the tagged image the service points at.
     $imageHash = HashOf @(
-        'compose', 'run', '--rm', '--no-deps', '-T',
+        'run', '--rm', '--no-deps', '-T',
         $service, 'python', '-', '--root', '/app'
     )
 
@@ -117,15 +133,15 @@ if ($running.ContainsKey('ai') -and $running.ContainsKey('worker')) {
 if ($problems.Count -gt 0) {
     Write-Host ''
     foreach ($problem in $problems) { Write-Host "  $problem" -ForegroundColor Red }
-    Fail @'
+    Fail @"
 the running containers do not carry the repository's code. Fix it with:
 
-  docker compose build
-  docker compose up -d --force-recreate api ai worker web
+  docker compose -f $ComposeFile build
+  docker compose -f $ComposeFile up -d --force-recreate api ai worker web
 
-(A rebuild alone is not enough: compose keys a `build:` service on the image NAME, so `up -d` leaves
-the old container - and the old code - running.)
-'@
+(A rebuild alone is not enough: compose keys a ``build:`` service on the image NAME, so ``up -d``
+leaves the old container - and the old code - running.)
+"@
 }
 
 Write-Host ''

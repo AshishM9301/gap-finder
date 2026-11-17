@@ -81,6 +81,7 @@ Raw ideas. **The manager** owns this file. A one-liner here is not a task — a 
       `create_job(db, …)` against `get_settings().database_url`, so every run leaves orphan rows
       (the `jobs` table held **130** `queued` rows whose sessions were gone). Point the suite at a
       scratch database, or roll the rows back.
-- [ ] **The prod release may have the same stale-container trap as dev** — `scripts/release.ps1`
-      was not in T-051's file list and was not checked. It must recreate the services it rebuilds,
-      the way `scripts/dev.ps1` now does (found during T-051, 2026-11-17).
+- [x] ~~**The prod release may have the same stale-container trap as dev**~~ — fixed in T-051's
+      rework: `scripts/release.ps1` now force-recreates the services it builds (`api ai worker web`)
+      and runs the drift check against the **prod** overlay (`check-drift.ps1 -ComposeFile … -EnvFile
+      …`) before it reports success.

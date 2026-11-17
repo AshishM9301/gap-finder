@@ -11,6 +11,7 @@ from sqlalchemy import delete, select
 
 from app.chains.profile import ProfileExtractionError
 from app.core.config import get_settings
+from app.core.logging import JsonFormatter
 from app.db.models import Decision, Task, TaskReport, TaskVerification
 from app.db.session import async_session_factory
 from app.queue.jobs import create_job
@@ -249,14 +250,35 @@ async def test_a_failed_job_leaves_a_log_line_with_the_class_and_the_step(
             handler=partial(run_analysis_pipeline, data_dir=tmp_path),
         )
 
-    records = [record for record in caplog.records if record.getMessage() == "analysis_failed"]
+    records = [
+        record
+        for record in caplog.records
+        if record.name == "app.queue.processor"
+        and record.getMessage().startswith("analysis_failed")
+    ]
     assert records, "the failure was not logged"
     record = records[0]
-    assert record.error_class == "ProfileExtractionError"
-    assert record.step == "extract_profile"
-    assert record.job_id == str(pipeline_job.id)
-    assert "not in the document" not in record.getMessage()
-    assert MARKER not in json.dumps([record.getMessage(), record.step, record.error_class])
+
+    # THE RENDERED LINE — the project's formatter, the way the worker process prints it. A test that
+    # asserts the record's attributes cannot catch a formatter that drops them (T-051's trap).
+    payload = json.loads(JsonFormatter().format(record))
+    assert payload["message"] == (
+        f"analysis_failed job={pipeline_job.id} step=extract_profile "
+        "error_class=ProfileExtractionError"
+    )
+    assert payload["step"] == "extract_profile"
+    assert payload["error_class"] == "ProfileExtractionError"
+    assert payload["job_id"] == str(pipeline_job.id)
+    assert "not in the document" not in payload["message"]
+    assert MARKER not in json.dumps(payload)
+
+    # ...and a plain formatter (`%(message)s`) still carries the facts, because they are in the
+    # message: arq's default formatter cannot hide them either.
+    plain = logging.Formatter("%(message)s").format(record)
+    assert "analysis_failed job=" in plain
+    assert "step=extract_profile" in plain
+    assert "error_class=ProfileExtractionError" in plain
+    assert "not in the document" not in plain
 
 
 async def test_a_missing_upload_fails_safely(

@@ -98,7 +98,13 @@ breaks. It also builds the web image with `NEXT_PUBLIC_API_URL` as a build arg w
 3. **The catalogue seed** (`scripts/seed_catalog.py`) — run **twice** by the script, and the two
    row counts must agree. The catalogue is **data, not a migration**; `alembic downgrade base`
    destroys it, and an unseeded catalogue once produced a **false "strong match"** for everything.
-4. **Start** the six services and wait for their healthchecks.
+4. **Start** the six services and wait for their healthchecks — the four the release builds
+   (`api ai worker web`) are **force-recreated**, not just restarted: compose keys a `build:` service
+   on the image **name**, so `up -d` alone leaves the old container (and the old code) running.
+5. **Check the code actually running** — `scripts/check-drift.ps1 -ComposeFile docker-compose.prod.yml
+   -EnvFile <env>` compares the repository's source hash with every running container and its image,
+   and with the `ai`/`worker` pair (one build context, so one code). A release that rebuilt but did
+   not replace a container **fails here**, instead of failing days later as a mysterious analysis.
 
 Every step checks its exit code and **stops** on failure — a failed migration means nothing was
 started, so you can fix it and re-run. `-SkipBuild` reuses the images; `-SkipSeed` is for a
@@ -201,6 +207,7 @@ on purpose; a hand-edited row makes the `/ops` numbers a lie.
 | **A stale certification** | the report carries a `low_confidence` badge naming `freshness` | a certification the report says the CV holds has **no date**, so it cannot be proven current (`ARCHITECTURE.md` §7) | expected behaviour — the badge names the check; the report shows the CV's span |
 | **Two SQL migrations, one database** | `relation "llm_calls" does not exist`, or a report with no rows | only one Alembic tree was applied (`AD-012`) | `./scripts/release.ps1 -SkipBuild -SkipSeed` applies both in order |
 | **The uploads work but the report page is empty** | 404s on `/api/v1/jobs/...` | the web app is up but the api is not | `docker compose -f docker-compose.prod.yml ps`; the web rewrite needs `API_INTERNAL_URL=http://api:8000` (set in the overlay) |
+| **A stale container after a rebuild** | the fix "is deployed" and nothing changes — an analysis keeps dying on code that was fixed days ago | compose keys a `build:` service on the image **name**, so `up -d` leaves the old container running (T-051: the worker ran a pre-T-047 image for a day while `ai` had the fix) | `scripts/release.ps1` now force-recreates the four built services and runs `check-drift.ps1`; a manual fix is `docker compose up -d --force-recreate api ai worker web` |
 | **A healthcheck says healthy during first boot** | a release that connects to a database that is still initialising | Postgres's entrypoint runs a temporary server that listens on the **socket**; a socket-only probe passes mid-init | the prod overlay probes **TCP** (`pg_isready -h 127.0.0.1`) and the release waits for a real TCP connection before migrating |
 | **The running code is not the code you built** | an analysis fails on a document the chain can cite — *"The model cited evidence that is not in the document."* | a `build:` service's image content changed, but **compose keys the container on the image _name_** — so `docker compose up -d` leaves the old container (and the old code) running. On 2026-11-17 this is exactly how the `worker` ran a pre-fix chain while the `ai` had the fix | `./scripts/check-drift.ps1` names the service that drifted. Then **`docker compose build`** *and* **`docker compose up -d --force-recreate <service>`** — a rebuild alone does not replace the container |
 
@@ -230,7 +237,7 @@ on purpose; a hand-edited row makes the `/ops` numbers a lie.
 ```
 [ ] ./scripts/verify_deploy.ps1 -EnvFile <env>            # static: overlay, images, secrets, bundle origin
 [ ] ./scripts/backup.ps1                                  # before a release that migrates
-[ ] ./scripts/release.ps1                                 # build (with the origin) -> migrate -> seed (twice) -> start
+[ ] ./scripts/release.ps1                                 # build (with the origin) -> migrate -> seed (twice) -> start -> drift check
 [ ] ./scripts/verify_deploy.ps1 -Live -Job                # the deploy's own acceptance test
 [ ] ./scripts/restore.ps1 -From <backup> -Database gapfinder_restore    # the backup still restores
 ```

@@ -249,9 +249,19 @@ if (-not $SkipSeed) {
 
 # --- start everything ---------------------------------------------------------------------------
 
-Step 'start the stack'
-if ((Invoke-Compose up -d --wait --wait-timeout $TimeoutSeconds) -ne 0) {
+Step 'start the stack (recreating the services this release builds)'
+# Compose keys a `build:` service on the image NAME, not its content: `up -d` alone leaves the old
+# container - and the old code - running (T-051: the worker ran a pre-T-047 image for a day while the
+# `ai` container had the fix). The four services we build are recreated; postgres and redis are not
+# (they hold the data and nothing about them changed).
+if ((Invoke-Compose up -d --force-recreate --wait --wait-timeout $TimeoutSeconds api ai worker web) -ne 0) {
     Fail "the stack did not become healthy within $TimeoutSeconds s. See: docker compose -f docker-compose.prod.yml logs --tail 100"
+}
+
+Step 'check that every service runs the repository''s code (drift)'
+& (Join-Path $Root 'scripts/check-drift.ps1') -ComposeFile $script:Prod -EnvFile $script:EnvFile
+if ($LASTEXITCODE -ne 0) {
+    Fail 'a running service does not carry the repository''s code. The release is not done: rebuild and recreate it.'
 }
 
 Write-Host ''
