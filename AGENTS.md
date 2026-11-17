@@ -433,6 +433,13 @@ gap-finder/
   **skeleton of the report that is coming** is on screen in the same frame (nothing jumps), and a
   **failure keeps the whole trail** and names the step it died in (*"It stopped at extract_profile —
   Extracting your experience."*).
+  **T-051** is **done**: the **running code is the repository's code** (compose keys a `build:`
+  service on the image *name*, so `up -d` never replaced a stale container — that is how the worker
+  ran a pre-fix image for a day). `scripts/check-drift.ps1` **proves** it (the repository against
+  the running container and the image, and the `ai` against the `worker`), it **fails** when the code
+  moves, and both `dev.ps1` and `release.ps1` recreate what they build and run it. A failed job
+  leaves a **rendered** trace — the job id, the step it died in and the error class, never the
+  message. **T-052** is the last one (a job whose queue message is lost can hang forever).
   **The dev stack is one command**: `copy .env.example .env`, fill the two keys, `./scripts/dev.ps1`
   (build → migrate both trees → seed the catalogue → start → wait).
 - **Q3 · Matching & score is complete** (`docs/quests/Q3-matching-and-score.md`): **T-030** (the

@@ -1,10 +1,10 @@
 # T-051 · The stale worker image (the unblock and the guards)
 
-- status: review
+- status: done
 - quest: Q5
 - depends: T-047, T-050
-- owner: s-20261117-1059
-- updated: 2026-11-17
+- owner: -
+- updated: 2026-11-17 16:00
 - files: scripts/dev.ps1, scripts/release.ps1, scripts/check-drift.ps1, scripts/check_drift.py, .github/workflows/ci.yml, apps/ai/app/queue/processor.py, apps/ai/app/worker.py, apps/ai/app/core/logging.py, apps/ai/tests/queue/test_pipeline.py, apps/api/app/main.py, apps/api/tests/test_database_unavailable.py, docs/tasks/T-051-the-stale-worker-image.md, docs/tasks/README.md, docs/quests/Q5-truth-and-clarity.md, docs/RUNBOOK.md, docs/BACKLOG.md
 
 ## Goal
@@ -270,6 +270,68 @@ container - and the old code - running. This task unblocks the user, makes the s
 ## Manager diagnosis
 
 ## Manager review
+
+### 2026-11-17 · manager s-20261117-1600 — T-051 verification (the rework) — **accepted**
+
+- verdict: **accepted** — the failure line now **renders** its facts, the test proves it the way the
+  user reads it, and the production release can no longer ship a stale container.
+- checked: the diff, the rendered log line on a **real** failed job, the test, the drift check's
+  **negative** case, and the whole **production release from fresh volumes**.
+
+**The failure line, rendered (a real failed job, read out of the worker's log):**
+
+```json
+{"ts": "2026-11-17T05:33:18+0000", "level": "WARNING", "logger": "app.queue.processor",
+ "message": "analysis_failed job=79af0257-1dfb-48ea-84f8-6566448944de step=extract_profile
+             error_class=ProfileExtractionError",
+ "request_id": "-", "job_id": "79af0257-…", "step": "extract_profile",
+ "error_class": "ProfileExtractionError"}
+```
+
+**The job id, the step it died in (`extract_profile` — the *real* step, not the literal "failed")
+and the error class**, in the message **and** in the extras, under the project's JSON formatter —
+and the message alone carries them, so **no** formatter can hide them. The manager checked the leak
+too: the reason (*"The document has no text to profile."*) is **not** in the line ✓.
+
+**The test now asserts the rendered line**, under the project's formatter *and* under a plain
+`%(message)s` one — the discipline this quest produced twice:
+
+```python
+payload = json.loads(JsonFormatter().format(record))
+assert payload["message"] == f"analysis_failed job={…} step=extract_profile error_class=ProfileExtractionError"
+plain = logging.Formatter("%(message)s").format(record)
+assert "step=extract_profile" in plain
+```
+
+**The worker installs the formatter** (`on_startup = install_logging` in `app/worker.py` — arq 0.28
+takes one coroutine, not a list) and keeps arq's own trace out of our stream.
+
+**The production trap is closed** (the scope the manager widened, because my brief's file list
+missed it): `scripts/release.ps1` now **force-recreates** the four services it builds and **runs the
+drift check** against the prod overlay (`check-drift.ps1` gained `-ComposeFile` / `-EnvFile`). The
+manager ran the whole prod release **from fresh volumes**:
+
+```
+== pre-flight → build → postgres/redis → api 0002 → ai 0006 → the seed twice
+→ start the stack (recreating the services this release builds)
+→ check that every service runs the repository's code (drift)
+   api    8fd1810c…  MATCH
+   ai     60d9c4c4…  MATCH
+   worker 60d9c4c4…  MATCH
+   no drift: every service runs the repository's code.
+exit 0   (157 s)
+```
+
+**The drift check still fails when it should** — the manager proved it again with the reworked
+script: a probe file → **exit 1**, naming `ai` and `worker` with both hashes → the file removed →
+**exit 0** ✓.
+
+**The suites:** the queue tests **6 passed** · ai **318 passed, 3 skipped** · api **86 passed** ·
+ruff clean in both ✓.
+
+**Accepted.** T-051 is done. The chain's code now reaches the process that does the work, the
+process says which job died where and with what class, and neither the dev script nor the
+production release can leave a container behind that runs yesterday's code.
 
 ### 2026-11-17 · manager s-20261117-1200 — T-051 verification — **rework**
 
