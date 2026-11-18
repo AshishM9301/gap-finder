@@ -1,10 +1,10 @@
 # T-061 · Boilerplate removal in the parser
 
-- status: review
+- status: done
 - quest: Q6
 - depends: none
-- owner: s-20261118-1315
-- updated: 2026-11-18
+- owner: -
+- updated: 2026-11-18 15:00
 - files: apps/ai/app/parsers/base.py, apps/ai/app/parsers/pdf.py, apps/ai/app/parsers/docx.py, apps/ai/app/parsers/plain.py, apps/ai/app/parsers/__init__.py, apps/ai/tests/parsers/test_parsers.py, apps/ai/app/core/config.py
 
 ## Goal
@@ -171,4 +171,56 @@ the section detector T-062 is about to add.
     text still agree (`char_count == len(text)`), which is the invariant that matters.
 - **next**: T-062 (section detection and labels), which depends on T-061 and will consume the
   section-label vocabulary this task introduced.
+
+## Manager review
+
+### 2026-11-18 · manager s-20261118-1500 — T-061 verification — **accepted**
+
+- verdict: **accepted** — every `## Done when` check passes, and the manager exercised the function
+  on an adversarial input to confirm it removes the noise and **never the signal**.
+- checked: the diff, the parsers tests, the offset-preservation and no-op pins, an independent
+  spot-check, the suites, the golden gate and the drift check.
+
+**The design, as the manager reads it.** Boilerplate is removed **per page, before the offsets
+exist** — the assembled text is the text the model is actually given, so `char_start`/`char_end`
+always point at real characters. Two rules, both narrow: a **page-number** line (one to three
+digits, the whole line — so `2019/2020` is never a page count) and a **repeated** line in the same
+zone across at least two pages. A body line is never examined; a repeated **section label**
+(`SKILLS`, `EDUCATION`, … — a 33-word explicit list) is kept even in a zone, because a heading that
+survives a page break is content and removing it would poison T-062's section detection. When
+nothing qualifies, the strings are returned unchanged — no rejoin, no whitespace touch — so the
+pre-T-061 bytes and offsets are exactly preserved (and `0`/`0` disables the pass outright).
+
+**The tests (24 passed), and the two pins that matter:**
+
+- **the offsets stay honest** — the generated 3-page PDF with a header and a footer parses to
+  **207 chars** with **none of the 12 boilerplate lines** in the text, `page_count == 3`,
+  `char_count == len(text)`, and **every page's `text[char_start:char_end] == page_content`** — the
+  map still describes the text the model is handed;
+- **the no-op is byte-identical** — the sha256 of the parsed `sample_text.pdf` / `sample.docx` /
+  `sample.txt` are pinned to the values the parser produced **at `e6d5aa8`** (the last commit before
+  T-061), with `boilerplate_lines == 0` — so a document with no boilerplate parses exactly as
+  before;
+- the removal is **recorded** (`boilerplate_lines` / `boilerplate_kinds` on `QualityFlags`, and the
+  serialised parsed-text artefact carries them via `asdict`).
+
+**The manager's own spot-check** (a synthetic 3-page set with a name/title header, a "Page 2 of 2"
+footer, section labels and a year range):
+
+```
+kinds: ('page_number', 'repeated_header')  lines: 7
+page 1 → SKILLS / Python, FastAPI / 2019/2020      (the header went, the label and the year stayed)
+page 2 → EXPERIENCE / Acme 2021 - now              (the header and the footer went)
+page 3 → EDUCATION / BSc 2014 - 2018
+header removed: True · all three section labels survive: True · year range survives: True
+```
+
+**The suites.** ai **339 passed, 2 skipped** (the live test passed this run) · api **86 passed** ·
+ruff clean · the golden gate **PASS** (six metrics **1.000**, baseline untouched) · the drift check
+**3x MATCH, no drift** (the worker carries the same code).
+
+**Accepted.** T-061 is done: the parser drops a resume's repeating header and page footer and says
+so in the flags, the offsets stay honest, and the common case is byte-identical to before. It is the
+first pipeline change of Q6, and it is on the `feature/q6-exact-and-fast` branch.
+
 

@@ -48,7 +48,7 @@ scorer, the bands or the gate's six checks.
 | ID | Task | Status | Depends |
 |---|---|---|---|
 | T-060 | The baseline and the coverage gate (measure; the go/no-go) | done | none |
-| T-061 | Boilerplate removal in the parser | ready | none |
+| T-061 | Boilerplate removal in the parser | done | none |
 | T-062 | Section detection and labels | ready | T-061 |
 | T-063 | The span budget: no more silent truncation | ready | none |
 | T-064 | The deterministic scan: skills, certs, years, levels, with exact spans | ready | T-062, T-063 |
