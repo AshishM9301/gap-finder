@@ -4,6 +4,10 @@ Chunks are contiguous slices of each page's text, preferring paragraph breaks, t
 breaks, then spaces. With `overlap=0` (the v1 default) joining the chunk contents reproduces the
 parsed text exactly. The metadata keeps the document map honest: source, mime, page, section and
 the **global** character offsets in the parsed text.
+
+The section (T-062) is a property of the **document**, not of a page: the headings are detected once
+over the assembled text, so a heading on page 1 labels a chunk on page 2. The detector itself lives
+in `app.parsers.base`, next to the text it analyses.
 """
 
 from dataclasses import dataclass
@@ -11,6 +15,7 @@ from dataclasses import dataclass
 from langchain_core.documents import Document
 
 from app.core.config import get_settings
+from app.parsers.base import detect_sections, section_at
 
 
 @dataclass(frozen=True)
@@ -25,27 +30,6 @@ class ChunkSettings:
             max_chars=max(1, settings.chunk_max_chars),
             overlap_chars=max(0, settings.chunk_overlap_chars),
         )
-
-
-def _looks_like_heading(line: str) -> bool:
-    candidate = line.strip()
-    if not (2 <= len(candidate) <= 80):
-        return False
-    if candidate[-1] in ".,;:":
-        return False
-    letters = [char for char in candidate if char.isalpha()]
-    if not letters:
-        return False
-    uppercase = sum(1 for char in letters if char.isupper())
-    return uppercase / len(letters) >= 0.8
-
-
-def _section_for(text: str, position: int) -> str:
-    """The nearest preceding heading-looking line, or ""."""
-    for line in reversed(text[:position].splitlines()):
-        if _looks_like_heading(line):
-            return line.strip()
-    return ""
 
 
 def _boundary(text: str, start: int, end: int, max_chars: int) -> int | None:
@@ -98,7 +82,20 @@ def chunk_documents(
     chunk_settings = settings or ChunkSettings.from_settings()
     chunks: list[Document] = []
 
+    # The headings are found once, over the assembled text: the section a chunk is in does not stop
+    # at a page break (`_section_for` used to search only within the page, so page 2 lost it).
+    joined: list[str] = []
+    offsets: list[int] = []
+    cursor = 0
     for document in documents:
+        if joined:
+            cursor += 2  # the "\n\n" join
+        offsets.append(cursor)
+        joined.append(document.page_content)
+        cursor += len(document.page_content)
+    sections = detect_sections("\n\n".join(joined))
+
+    for index, document in enumerate(documents):
         text = document.page_content
         if not text.strip():
             continue
@@ -118,7 +115,7 @@ def chunk_documents(
 
             metadata = {
                 **document.metadata,
-                "section": _section_for(text, start),
+                "section": section_at(sections, offsets[index] + start),
                 "char_start": base_offset + start,
                 "char_end": base_offset + end,
             }

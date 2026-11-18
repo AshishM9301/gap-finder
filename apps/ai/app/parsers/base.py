@@ -7,6 +7,10 @@ that string, so a claim's offsets point at real characters.
 
 Boilerplate (a repeating header, a "Page 3 of 7" footer) is removed **per page, before** the
 offsets exist, so the map always describes the text that was actually handed to the model.
+
+The same module finds the document's **sections** (T-062): a heading is a short line in heading case
+that does not continue the line above it. The label is attached to each page's metadata, and the
+chains render a labelled copy for the model while the quote locator keeps the verbatim text.
 """
 
 import re
@@ -258,6 +262,143 @@ class ParseResult:
     mime: str
 
 
+# --- sections (T-062) --------------------------------------------------------------------------
+
+#: A heading is short. A whole sentence is not a heading, and neither is a paragraph's first line.
+_HEADING_MAX_CHARS = 60
+_HEADING_MAX_WORDS = 6
+
+#: Words a title-case heading may leave lowercase ("Education and Training", "Skills for Work").
+_CONNECTORS = frozenset(
+    {"a", "an", "and", "at", "by", "for", "in", "of", "on", "the", "to", "with", "&"}
+)
+
+#: A line that starts with one of these is a list item, never a heading.
+_LIST_MARKS = "-*•·–—"
+
+
+@dataclass(frozen=True)
+class Section:
+    """A detected heading: the line as written (minus a trailing colon) and where it starts."""
+
+    label: str
+    start: int
+
+
+def _is_upper_case(text: str) -> bool:
+    letters = [character for character in text if character.isalpha()]
+    if not letters:
+        return False
+    return sum(1 for character in letters if character.isupper()) / len(letters) >= 0.8
+
+
+def _is_title_case(text: str) -> bool:
+    """Every word starts with a capital, except the short connectors a heading keeps lowercase."""
+    words = text.split()
+    if not words:
+        return False
+    for word in words:
+        core = word.strip("\"'()[]{}")
+        if not core:
+            continue
+        if core.lower() in _CONNECTORS:
+            continue
+        if not core[0].isalpha():
+            return False
+        if not core[0].isupper():
+            return False
+    return True
+
+
+def looks_like_heading(line: str) -> bool:
+    """Is this line shaped like a section heading?
+
+    Structural on purpose — the vocabulary of CV headings is open-ended, so this checks **shape**,
+    not words:
+
+    * short (at most `_HEADING_MAX_CHARS` characters and `_HEADING_MAX_WORDS` words);
+    * **heading case**: all caps (`EXPERIENCE`) **or title case** (`Experience`). The pre-T-062 rule
+      was the first only, which is why a title-case resume produced no sections at all;
+    * not a sentence, a list item, a date, a URL, an e-mail or a comma list.
+
+    A false positive costs one misleading label; a missed heading leaves the model inferring, which
+    is the failure this exists to stop. The rules lean towards detecting.
+    """
+    candidate = line.strip()
+    if len(candidate) < 2 or len(candidate) > _HEADING_MAX_CHARS:
+        return False
+    if candidate.endswith((".", ",", ";", "!", "?")):
+        return False
+    if candidate[0] in _LIST_MARKS:
+        return False
+    if candidate.endswith(":"):
+        candidate = candidate[:-1].rstrip()
+    if not candidate or ":" in candidate or "@" in candidate or "://" in candidate:
+        return False
+    if len(candidate.split()) > _HEADING_MAX_WORDS:
+        return False
+
+    upper = _is_upper_case(candidate)
+    # A comma list ("Python, SQL, Kubernetes") is a body line; an all-caps one may be a heading
+    # ("EDUCATION, CERTIFICATIONS"). A bare year ("Jan 2021 - Present") is a date, not a heading.
+    if "," in candidate and not upper:
+        return False
+    if not upper and re.search(r"\d{4}", candidate):
+        return False
+    return upper or _is_title_case(candidate)
+
+
+def _ends_a_thought(line: str) -> bool:
+    stripped = line.rstrip()
+    return not stripped or stripped[-1] in ".:;!?"
+
+
+def detect_sections(text: str) -> list[Section]:
+    """Every heading in `text`, in order, with the offset its line starts at.
+
+    Two sequence rules make the shape rules usable on a PDF text layer, which wraps sentences
+    without a blank line between them:
+
+    * a heading does not **continue** the line above it — the line above is blank or ends a
+      thought (`.` `:` `;` `!` `?`), so a wrapped word at the start of a line is not a heading;
+    * two heading-like lines in a row are a heading and its **first content line** ("EXPERIENCE"
+      then a job title), so only the first is a heading.
+    """
+    lines = text.split("\n")
+    starts: list[int] = []
+    cursor = 0
+    for line in lines:
+        starts.append(cursor)
+        cursor += len(line) + 1
+
+    sections: list[Section] = []
+    for index, line in enumerate(lines):
+        if not looks_like_heading(line):
+            continue
+        if index == 0 and not (_is_upper_case(line) or len(line.split()) == 1):
+            # The first line of a resume is the candidate's name and title, not a section. A real
+            # heading there is a single word ("Experience") or all caps.
+            continue
+        if index and not _ends_a_thought(lines[index - 1]):
+            continue
+        if index and looks_like_heading(lines[index - 1]):
+            continue
+        if not any(later.strip() for later in lines[index + 1 :]):
+            continue  # a heading needs a body; a trailing label names nothing
+        sections.append(Section(label=line.strip().rstrip(":").strip(), start=starts[index]))
+    return sections
+
+
+def section_at(sections: list[Section], position: int) -> str:
+    """The label of the last heading at or before `position` — `""` before the first one."""
+    label = ""
+    for section in sections:
+        if section.start > position:
+            break
+        label = section.label
+    return label
+
+
 class BaseParser(BaseLoader):
     """The LangChain loader contract (`load()` -> `list[Document]`) plus `parse()` for the flags."""
 
@@ -287,16 +428,22 @@ def page_documents(
     source: str,
     mime: str,
 ) -> tuple[list[Document], str]:
-    """Build one Document per page and the assembled text (pages joined by a blank line)."""
+    """Build one Document per page and the assembled text (pages joined by a blank line).
+
+    Each page's metadata also carries the **section** it opens in (T-062): `""` until the first
+    heading, then the heading that precedes the page's first character. A page that starts
+    mid-section therefore says which section it is in, and a page that starts on a heading names it.
+    """
     documents: list[Document] = []
     parts: list[str] = []
+    starts: list[int] = []
     cursor = 0
 
     for index, page_text in enumerate(page_texts):
         if index:
             parts.append("\n\n")
             cursor += 2
-        start = cursor
+        starts.append(cursor)
         parts.append(page_text)
         cursor += len(page_text)
         documents.append(
@@ -306,10 +453,15 @@ def page_documents(
                     "source": source,
                     "mime": mime,
                     "page": index + 1,
-                    "char_start": start,
+                    "char_start": starts[-1],
                     "char_end": cursor,
                 },
             )
         )
 
-    return documents, "".join(parts)
+    text = "".join(parts)
+    sections = detect_sections(text)
+    for document, start in zip(documents, starts, strict=True):
+        document.metadata["section"] = section_at(sections, start)
+
+    return documents, text

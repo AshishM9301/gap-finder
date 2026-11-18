@@ -20,6 +20,7 @@ from app.parsers import (
     parse_document,
     strip_boilerplate,
 )
+from app.parsers.base import detect_sections, looks_like_heading
 from app.parsers.pdf import PdfParser
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
@@ -422,3 +423,49 @@ def test_strip_boilerplate_with_zero_zones_changes_nothing() -> None:
     assert cleaned == pages
     assert report.lines == 0
     assert report.kinds == ()
+
+
+# --- T-062: sections are detected on the page map ----------------------------------------------
+
+
+def test_each_page_carries_the_section_it_opens_in() -> None:
+    result = parse_document(FIXTURES / "sample_text.pdf", PDF_MIME, limits=LIMITS)
+
+    sections = [document.metadata["section"] for document in result.documents]
+    assert sections == ["EXPERIENCE", "SKILLS"]
+
+
+def test_a_heading_is_a_short_line_in_heading_case() -> None:
+    assert looks_like_heading("EXPERIENCE")
+    assert looks_like_heading("Experience")
+    assert looks_like_heading("Work Experience")
+    assert looks_like_heading("Education & Training")
+    assert looks_like_heading("Skills:")
+
+    # Not headings: a sentence, a list, a comma list, a date, a contact line, a long line.
+    assert not looks_like_heading("Built services in Python.")
+    assert not looks_like_heading("- a bullet")
+    assert not looks_like_heading("Python, SQL, Kubernetes")
+    assert not looks_like_heading("Jan 2021 - Present")
+    assert not looks_like_heading("alex@example.dev")
+    assert not looks_like_heading("x" * 80)
+
+
+def test_a_wrapped_line_is_not_a_heading() -> None:
+    """A PDF wraps a sentence: the word at the start of the next line is not a heading."""
+    text = "Designed the platform and worked\nKubernetes and Terraform in production."
+
+    assert detect_sections(text) == []
+
+
+def test_two_heading_like_lines_are_a_heading_and_its_content() -> None:
+    """`EXPERIENCE` then a job title: the title is content, not a second section (T-047's trap)."""
+    labels = [section.label for section in detect_sections("EXPERIENCE\nSenior Backend Engineer")]
+
+    assert labels == ["EXPERIENCE"]
+
+
+def test_the_first_line_of_a_resume_is_not_a_section() -> None:
+    text = "Alex Example\nBackend Engineer\n\nSummary\n\nEight years of experience."
+
+    assert [section.label for section in detect_sections(text)] == ["Summary"]

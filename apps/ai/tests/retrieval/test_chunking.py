@@ -1,6 +1,22 @@
+from pathlib import Path
+
+import pytest
 from langchain_core.documents import Document
 
+from app.chains.support import (
+    EvidenceError,
+    labelled_text,
+    pages_from_documents,
+    resolve_evidence,
+    strip_section_labels,
+)
+from app.parsers.base import detect_sections, looks_like_heading
+from app.prompts.profile import profile_messages
 from app.retrieval.chunking import ChunkSettings, chunk_documents
+
+TITLE_CASE_CV = (Path(__file__).parent / "fixtures" / "title_case_cv.txt").read_text(
+    encoding="utf-8"
+)
 
 TEXT = (
     "SUMMARY\n\n"
@@ -104,3 +120,95 @@ def test_offsets_are_global_to_the_parsed_text() -> None:
         metadata = chunk.metadata
         assert metadata["char_start"] >= 100
         assert metadata["char_end"] - metadata["char_start"] == len(chunk.page_content)
+
+
+# --- T-062: sections are detected, carried across pages, and labelled for the model -------------
+
+
+def test_title_case_headings_are_detected() -> None:
+    """The fixture's headings are title case — the shape the pre-T-062 rule could not see."""
+    labels = [section.label for section in detect_sections(TITLE_CASE_CV)]
+
+    assert {"Experience", "Education", "Skills", "Projects"} <= set(labels)
+    # ...and the header at the top of a resume is not a section, nor is a job-title line.
+    assert "Alex Example" not in labels
+    assert "Backend Engineer" not in labels
+
+
+def test_the_old_uppercase_only_rule_missed_every_title_case_heading() -> None:
+    def old_looks_like_heading(line: str) -> bool:
+        candidate = line.strip()
+        if not (2 <= len(candidate) <= 80):
+            return False
+        if candidate[-1] in ".,;:":
+            return False
+        letters = [char for char in candidate if char.isalpha()]
+        if not letters:
+            return False
+        return sum(1 for char in letters if char.isupper()) / len(letters) >= 0.8
+
+    for heading in ("Experience", "Education", "Skills", "Projects"):
+        assert looks_like_heading(heading) is True
+        assert old_looks_like_heading(heading) is False, heading
+
+
+def test_a_heading_on_page_one_labels_a_chunk_on_page_two() -> None:
+    """The section does not stop at a page break: it is the document's, not the page's."""
+    first = Document(
+        page_content="Experience\n\nSenior engineer at Acme.",
+        metadata={
+            "source": "cv.pdf",
+            "mime": "application/pdf",
+            "page": 1,
+            "char_start": 0,
+            "char_end": 32,
+        },
+    )
+    second_text = "Built services in Python."
+    second = Document(
+        page_content=second_text,
+        metadata={
+            "source": "cv.pdf",
+            "mime": "application/pdf",
+            "page": 2,
+            "char_start": 34,
+            "char_end": 34 + len(second_text),
+        },
+    )
+
+    chunks = chunk_documents(
+        [first, second], settings=ChunkSettings(max_chars=200, overlap_chars=0)
+    )
+
+    page_two = [chunk for chunk in chunks if chunk.metadata["page"] == 2]
+    assert page_two
+    assert {chunk.metadata["section"] for chunk in page_two} == {"Experience"}
+
+
+def test_the_model_text_carries_the_labels_and_the_body_stays_verbatim() -> None:
+    pages, full_text = pages_from_documents([_document(TITLE_CASE_CV)])
+
+    labelled = labelled_text(pages)
+
+    assert "[[section: Experience]]" in labelled
+    assert "[[section: Skills]]" in labelled
+    # The body is the document's own words: strip the label lines and you are back at the source.
+    assert strip_section_labels(labelled) == full_text
+    assert "Built the ingestion service with Python, FastAPI and PostgreSQL." in labelled
+
+    # ...and that is exactly what the prompt would be given.
+    prompt = profile_messages(labelled)[1].content
+    assert "[[section: Experience]]" in prompt
+    assert strip_section_labels(prompt) == full_text
+
+
+def test_the_locator_never_searches_the_labels() -> None:
+    pages, full_text = pages_from_documents([_document(TITLE_CASE_CV)])
+
+    # The heading itself is document text and locates...
+    heading = resolve_evidence("Experience\n\n", pages, full_text)
+    assert full_text[heading.char_start : heading.char_end] == "Experience\n\n"
+    # ...but the label syntax is not in the document, so it does not.
+    assert "[[section:" not in full_text
+    with pytest.raises(EvidenceError):
+        resolve_evidence("[[section: Experience]]", pages, full_text)

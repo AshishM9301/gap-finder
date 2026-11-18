@@ -19,6 +19,7 @@ from app.db.models import LLMCall
 from app.llm.caller import provider_for, row_role
 from app.llm.registry import Role
 from app.observability.usage import record_llm_call
+from app.parsers.base import detect_sections
 from app.schemas.profile import Evidence
 
 
@@ -122,6 +123,45 @@ def pages_from_documents(documents: list[Document]) -> tuple[list[Page], str]:
         )
 
     return pages, "\n\n".join(page.text for page in pages)
+
+
+#: The label line a section renders as in the **model's** copy of the document (T-062). The double
+#: brackets are deliberately not prose: they cannot be confused with the document's own formatting,
+#: and they never appear in `full_text`, which is what the quote locator searches.
+SECTION_LABEL_TEMPLATE = "[[section: {label}]]"
+SECTION_LABEL_LINE = re.compile(r"^\[\[section: .*\]\]\n", re.MULTILINE)
+
+
+def labelled_text(pages: list[Page]) -> str:
+    """The document as the model should read it: its body **verbatim**, labelled per section.
+
+    Two artifacts, never one (T-062): `pages`/`full_text` stay byte-for-byte the document — that is
+    what `resolve_evidence` searches, and inserting labels there would shift every offset and make a
+    quoted heading unresolvable. The labels are inserted here, at the start of each heading's line,
+    so stripping the label lines returns the verbatim text exactly and every section's body is the
+    document's own words.
+
+    A document with no detected heading is returned unchanged.
+    """
+    full_text = "\n\n".join(page.text for page in pages)
+    sections = detect_sections(full_text)
+    if not sections:
+        return full_text
+
+    parts: list[str] = []
+    cursor = 0
+    for section in sections:
+        if section.start > cursor:
+            parts.append(full_text[cursor : section.start])
+        parts.append(SECTION_LABEL_TEMPLATE.format(label=section.label) + "\n")
+        cursor = section.start
+    parts.append(full_text[cursor:])
+    return "".join(parts)
+
+
+def strip_section_labels(text: str) -> str:
+    """The labelled text minus its label lines — byte-for-byte the verbatim document."""
+    return SECTION_LABEL_LINE.sub("", text)
 
 
 def truncate_to(text: str, limit: int) -> int:

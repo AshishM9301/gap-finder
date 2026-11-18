@@ -1,0 +1,32 @@
+Alex Example
+Backend Engineer
+
+Summary
+
+Backend engineer with eight years of experience building data-heavy services.
+
+Experience
+
+Senior Backend Engineer, Northwind Analytics (2021 - present)
+Built the ingestion service with Python, FastAPI and PostgreSQL.
+Led the migration from Jenkins to GitHub Actions.
+
+Backend Engineer, Blue Harbour Software (2018 - 2021)
+Wrote payment services in Django and Flask.
+Containerised the stack with Docker and Kubernetes.
+
+Education
+
+BSc Computer Science, University of the North (2013 - 2016)
+
+Skills
+
+Python, SQL, PostgreSQL, Kafka, dbt, Terraform, Kubernetes
+
+Projects
+
+Open-source alerting pipeline for Airflow DAGs.
+
+Certifications
+
+AWS Certified Solutions Architect (2023)
