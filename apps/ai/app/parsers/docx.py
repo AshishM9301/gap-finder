@@ -3,7 +3,14 @@
 import docx
 from langchain_core.documents import Document
 
-from app.parsers.base import BaseParser, DamagedDocument, ParseResult, QualityFlags, check_magic
+from app.parsers.base import (
+    BaseParser,
+    DamagedDocument,
+    ParseResult,
+    QualityFlags,
+    check_magic,
+    strip_boilerplate,
+)
 
 
 class DocxParser(BaseParser):
@@ -16,6 +23,15 @@ class DocxParser(BaseParser):
 
         paragraphs = [paragraph.text for paragraph in document.paragraphs if paragraph.text.strip()]
         text = "\n".join(paragraphs)
+
+        # python-docx hands paragraph text only: a Word header/footer is already out. A page number
+        # *typed* into the body ("Page 1 of 3") still goes, through the same deterministic pass.
+        page_texts, boilerplate = strip_boilerplate(
+            [text],
+            header_lines=self.limits.boilerplate_header_lines,
+            footer_lines=self.limits.boilerplate_footer_lines,
+        )
+        text = page_texts[0]
         is_empty = not text.strip()
 
         documents = [
@@ -37,5 +53,7 @@ class DocxParser(BaseParser):
             is_empty=is_empty,
             ocr_used=False,
             warnings=("document_is_empty",) if is_empty else (),
+            boilerplate_lines=boilerplate.lines,
+            boilerplate_kinds=boilerplate.kinds,
         )
         return ParseResult(documents=documents, text=text, quality=quality, mime=self.mime)

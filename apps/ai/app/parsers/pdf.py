@@ -11,6 +11,7 @@ from app.parsers.base import (
     QualityFlags,
     check_magic,
     page_documents,
+    strip_boilerplate,
 )
 
 
@@ -45,6 +46,14 @@ class PdfParser(BaseParser):
             elif not has_text:
                 warnings.append("no_text_found")
 
+            # Before the offsets exist: the assembled text must be the text the model is given, so
+            # a header or a page number is removed here, not after `page_documents` has measured it.
+            page_texts, boilerplate = strip_boilerplate(
+                page_texts,
+                header_lines=self.limits.boilerplate_header_lines,
+                footer_lines=self.limits.boilerplate_footer_lines,
+            )
+
             documents, text = page_documents(page_texts, source=self.source, mime=self.mime)
             is_empty = not text.strip()
             if is_empty and "document_is_empty" not in warnings:
@@ -57,6 +66,8 @@ class PdfParser(BaseParser):
                 is_empty=is_empty,
                 ocr_used=ocr_used,
                 warnings=tuple(dict.fromkeys(warnings)),
+                boilerplate_lines=boilerplate.lines,
+                boilerplate_kinds=boilerplate.kinds,
             )
             return ParseResult(documents=documents, text=text, quality=quality, mime=self.mime)
         finally:

@@ -66,6 +66,11 @@ class Settings(BaseSettings):
     parser_ocr_dpi: int = 200
     parser_ocr_language: str = "eng"
 
+    # boilerplate removal (T-061): how many non-empty lines at the top and bottom of each page may
+    # be a repeating header/footer. 0 on both disables the pass entirely.
+    parser_boilerplate_header_lines: int = 3
+    parser_boilerplate_footer_lines: int = 3
+
     # retrieval chunking (T-022)
     chunk_max_chars: int = 1200
     chunk_overlap_chars: int = 0

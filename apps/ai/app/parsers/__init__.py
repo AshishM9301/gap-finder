@@ -4,6 +4,7 @@ from pathlib import Path
 
 from app.parsers.base import (
     BaseParser,
+    Boilerplate,
     DamagedDocument,
     DocumentTooLarge,
     DocumentTooManyPages,
@@ -13,6 +14,7 @@ from app.parsers.base import (
     ProtectedDocument,
     QualityFlags,
     UnsupportedDocumentType,
+    strip_boilerplate,
 )
 from app.parsers.docx import DocxParser
 from app.parsers.pdf import PdfParser
@@ -24,6 +26,7 @@ TEXT_MIMES = frozenset({"text/plain", "text/markdown"})
 
 __all__ = [
     "BaseParser",
+    "Boilerplate",
     "DamagedDocument",
     "DocumentTooLarge",
     "DocumentTooManyPages",
@@ -34,6 +37,7 @@ __all__ = [
     "QualityFlags",
     "UnsupportedDocumentType",
     "parse_document",
+    "strip_boilerplate",
 ]
 
 
