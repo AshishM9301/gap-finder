@@ -1,7 +1,8 @@
 """extract_requirements: a parsed job description → validated requirements with cited spans.
 
-Sibling of `extract_profile`: same schema discipline, same quote→span resolution, same ledger.
-`required` comes from the JD's own wording; the chain preserves the flag and never guesses.
+Sibling of `extract_profile`: same section-aligned window (T-063), same schema discipline, same
+quote→span resolution, same ledger. `required` comes from the JD's own wording; the chain preserves
+the flag and never guesses.
 
 Like the CV chain (T-047), a **single requirement** that cannot be evidenced is dropped and named in
 `warnings` rather than killing the analysis (T-050): a dropped requirement is a question, never a
@@ -27,6 +28,7 @@ from app.chains.support import (
     ensure_model_budget,
     exclusion_warning,
     pages_from_documents,
+    read_window,
     record_model_call,
     repair_messages,
     require_in_quote,
@@ -34,7 +36,6 @@ from app.chains.support import (
     resolve_evidence,
     resolve_min_years,
     tokens_from_message,
-    truncate_to,
 )
 from app.core.config import get_settings
 from app.llm.pii import redact_text
@@ -82,13 +83,10 @@ async def extract_requirements(
 
     limit = max_chars or get_settings().requirements_max_chars
     warnings: list[str] = []
-    model_text = full_text
-    if len(model_text) > limit:
-        cut = truncate_to(model_text, limit)
-        warnings.append(f"document_truncated:{len(model_text) - cut}")
-        model_text = model_text[:cut]
+    window = read_window(full_text, limit)
+    warnings.extend(window.warnings(document="the job description"))
 
-    prompt_text = redact_text(model_text)
+    prompt_text = redact_text(window.text)
     chat_model = model or model_for(role)
     messages = requirements_messages(prompt_text)
     attempts = chain_attempts()

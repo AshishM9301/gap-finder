@@ -212,6 +212,24 @@ async def test_a_report_with_no_unmapped_text_says_so_with_an_empty_list() -> No
     assert payload["warnings"] == []
 
 
+async def test_the_truncation_warning_reaches_the_payload_with_its_kind() -> None:
+    """T-063: what the chain could not read is in the report — the amount and the unit both."""
+    warnings = [
+        "document_truncated:1200",
+        "document_unread:2 whole sections of your resume were not read "
+        "(Certifications, Publications)",
+    ]
+
+    _, _, _, payload = _payload(warnings=warnings)
+
+    assert payload["warnings"] == warnings
+    # The amount stays machine-readable (`docs/API.md` §4 keeps the `document_truncated:<n>` shape).
+    amount = payload["warnings"][0].split(":", 1)[1]
+    assert amount.isdigit() and int(amount) == 1200
+    # It is a coverage note, not a dropped claim: nothing here blames an item.
+    assert not any(warning.startswith("Excluded ") for warning in payload["warnings"])
+
+
 async def test_every_gap_cites_the_jd_span_that_requires_it() -> None:
     _, _, _, payload = _payload()
 

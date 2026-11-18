@@ -322,19 +322,29 @@ async def test_the_shape_is_deterministic(
     assert first.model_dump() == second.model_dump()
 
 
-async def test_a_long_jd_is_truncated_with_a_warning(
+async def test_a_long_jd_is_cut_between_sections_and_says_so(
     db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
 ) -> None:
-    text = JD + "\n\n" + ("filler requirement. " * 100)
+    """T-063: the model is given whole sections, and the cut names what it left out."""
+    text = JD + "\n\nPREFERRED\n\n" + "Experience with Kafka operations.\n" * 100
+    limit = text.index("PREFERRED")
+    model = FakeModel(_valid_requirements())
+
     requirements = await extract_requirements(
         db,
         job_id=job_id,
         documents=[_document(text)],
-        model=FakeModel(_valid_requirements()),
-        max_chars=80,
+        model=model,
+        max_chars=limit,
     )
 
-    assert any(warning.startswith("document_truncated:") for warning in requirements.warnings)
+    # The prompt ends where a section begins: the unread block is not half-quoted at the model.
+    assert "Experience with Kafka operations." not in model.messages[-1].content
+    assert requirements.warnings[0] == f"document_truncated:{len(text) - limit}"
+    assert any(
+        warning.startswith("document_unread:") and "PREFERRED" in warning
+        for warning in requirements.warnings
+    )
 
 
 async def test_a_provider_failure_is_safe(

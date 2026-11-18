@@ -268,7 +268,10 @@ Contract rules:
 - `warnings` are the claims a chain could not evidence (T-047/T-050): an item it dropped is listed
   here (`Excluded '…' from skills|roles|education|certifications|job requirements|job
   certifications: …`) instead of vanishing, plus `document_truncated:<n>` when the input was cut.
-  The page renders them as "what we could not place".
+  Since T-063 the cut also names its **unit** — one `document_unread:…` line per kind of drop: the
+  tail of a named section, or the whole sections that were left out (with their labels) — so a user
+  can see whether the skills section was among them. The page renders them as "what we could not
+  place".
 - `catalogue_rows` is how many skills the catalogue holds for this run, so the page can say
   "outside our catalogue of 350 skills" without hard-coding it.
 

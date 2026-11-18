@@ -8,9 +8,12 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.chains.profile import ProfileExtractionError, extract_profile
+from app.chains.support import ReadWindow, read_window
 from app.core.config import get_settings
 from app.db.models import LLMCall
 from app.db.session import async_session_factory
+from app.llm.pii import redact_text
+from app.prompts.profile import profile_messages
 from app.schemas.profile import (
     LLMCertification,
     LLMEducation,
@@ -346,6 +349,178 @@ async def test_a_long_document_is_truncated_with_a_warning(
     )
 
     assert any(warning.startswith("document_truncated:") for warning in profile.warnings)
+
+
+# --- T-063: the span budget — what the model reads, and what it is told it did not ----------------
+
+#: The skills at the very end of the long CV. A budget that cuts at 12 000 cannot see them.
+TAIL_SKILLS = "Kubernetes, Terraform, Kafka, dbt, Airflow, Redis, FastAPI, PostgreSQL, Python, Go."
+
+
+def _long_cv(total: int = 30_000) -> str:
+    """A ~30 000-character CV whose **last** 1 000 characters carry the skills (T-063)."""
+    head = "SUMMARY\n\nBackend engineer with eight years of experience.\n\nEXPERIENCE\n\n"
+    line = "Built backend services in Python and PostgreSQL for internal teams.\n\n"
+    tail = f"SKILLS\n\n{TAIL_SKILLS}\n"
+    body = -(-(total - len(head) - len(tail)) // len(line))
+    return head + line * body + tail
+
+
+def _tail_profile() -> LLMProfile:
+    return LLMProfile(
+        skills=[
+            LLMSkill(name="Kubernetes", evidence=LLMEvidence(quote=TAIL_SKILLS)),
+            LLMSkill(name="Go", evidence=LLMEvidence(quote=TAIL_SKILLS)),
+        ],
+        roles=[
+            LLMRole(
+                title="Backend Engineer",
+                employer="",
+                evidence=LLMEvidence(quote="Backend engineer with eight years of experience."),
+            )
+        ],
+        years=LLMYears(
+            value=8,
+            evidence=LLMEvidence(quote="Backend engineer with eight years of experience."),
+        ),
+        education=[],
+        certifications=[],
+    )
+
+
+async def test_a_thirty_thousand_character_cv_is_read_whole(
+    db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
+) -> None:
+    """The failure this fixes: the tail of a long CV was invisible, and its skills became gaps."""
+    text = _long_cv()
+    assert len(text) >= 30_000
+    model = FakeModel(_tail_profile())
+
+    profile = await extract_profile(db, job_id=job_id, documents=[_document(text)], model=model)
+
+    # The model was **given** the tail: the message it received carries the last line of the CV...
+    sent = model.messages[-1].content
+    assert TAIL_SKILLS in sent
+    # ...which the old budget could not have reached — this is why the test would fail before T-063.
+    assert TAIL_SKILLS not in text[:12_000]
+
+    # The claims the model made from that line are in the profile, with real spans.
+    assert {skill.name for skill in profile.skills} == {"Kubernetes", "Go"}
+    assert not any(warning.startswith("document_truncated:") for warning in profile.warnings)
+
+
+async def test_a_document_under_the_budget_is_unchanged(
+    db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
+) -> None:
+    """Nothing moves for a short document: the same bytes, the same prompt, no warning (T-063)."""
+    model = FakeModel(_valid_profile())
+
+    profile = await extract_profile(db, job_id=job_id, documents=[_document()], model=model)
+
+    assert model.messages[-1].content == profile_messages(redact_text(DOCUMENT))[1].content
+    assert profile.warnings == []
+
+
+def _sections_text() -> str:
+    return (
+        "SUMMARY\n\n"
+        "Backend engineer with five years of experience.\n\n"
+        "EXPERIENCE\n\n"
+        "Built services in Python.\n\n"
+        "EDUCATION\n\n"
+        "BSc Computer Science.\n\n"
+        "CERTIFICATIONS\n\n"
+        "AWS Certified Solutions Architect."
+    )
+
+
+def _sections_profile() -> LLMProfile:
+    return LLMProfile(
+        skills=[LLMSkill(name="Python", evidence=LLMEvidence(quote="Built services in Python."))],
+        roles=[],
+        years=LLMYears(
+            value=5,
+            evidence=LLMEvidence(quote="Backend engineer with five years of experience."),
+        ),
+        education=[],
+        certifications=[],
+    )
+
+
+def test_the_cut_lands_between_sections_never_inside_a_claim() -> None:
+    text = _sections_text()
+    limit = text.index("EDUCATION")
+
+    window = read_window(text, limit)
+
+    assert isinstance(window, ReadWindow)
+    assert window.text == text[:limit]
+    assert window.cut_section is None  # nothing was cut in half
+    assert window.dropped_sections == ("EDUCATION", "CERTIFICATIONS")
+    assert window.dropped_chars == len(text) - limit
+
+
+def test_a_section_bigger_than_the_whole_budget_is_cut_between_lines() -> None:
+    """A section can be bigger than the budget: the cut is then a **line** break, never a word."""
+    text = (
+        "EXPERIENCE\n\n"
+        + "Fixed a bug in the billing service.\n" * 60
+        + "\nCERTIFICATIONS\n\nAWS Certified Solutions Architect."
+    )
+
+    window = read_window(text, 400)
+
+    assert text.startswith(window.text)
+    # The next character of the document is a line break: no line was half-read, and no word split.
+    assert text[len(window.text)] == "\n"
+    assert window.text.splitlines() == text.splitlines()[: len(window.text.splitlines())]
+    assert window.cut_section == "EXPERIENCE"
+    assert window.dropped_sections == ("CERTIFICATIONS",)
+
+
+def test_the_warning_says_how_much_and_what_kind() -> None:
+    text = _sections_text()
+    window = read_window(text, text.index("EDUCATION"))
+
+    warnings = window.warnings(document="your resume")
+
+    assert warnings[0] == f"document_truncated:{window.dropped_chars}"
+    assert warnings[1] == (
+        "document_unread:2 whole sections of your resume were not read (EDUCATION, CERTIFICATIONS)"
+    )
+
+
+def test_a_cut_inside_a_section_names_that_section() -> None:
+    text = (
+        "EXPERIENCE\n\n"
+        + "Fixed a bug in the billing service.\n" * 60
+        + "\nCERTIFICATIONS\n\nAWS Certified Solutions Architect."
+    )
+
+    warnings = read_window(text, 400).warnings(document="your resume")
+
+    assert any("the section 'EXPERIENCE'" in warning for warning in warnings)
+    assert any("1 whole section" in warning and "CERTIFICATIONS" in warning for warning in warnings)
+
+
+async def test_the_chain_reports_the_dropped_sections_it_was_told_about(
+    db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
+) -> None:
+    """End to end: the warning the payload will carry comes out of the chain (T-048's channel)."""
+    text = _sections_text()
+    profile = await extract_profile(
+        db,
+        job_id=job_id,
+        documents=[_document(text)],
+        model=FakeModel(_sections_profile()),
+        max_chars=text.index("EDUCATION"),
+    )
+
+    assert profile.warnings[0].startswith("document_truncated:")
+    assert any(
+        warning.startswith("document_unread:") and "EDUCATION" in warning
+        for warning in profile.warnings
+    )
 
 
 @pytest.mark.skipif(

@@ -81,11 +81,16 @@ class Settings(BaseSettings):
     job_sweep_seconds: int = 30
     sse_keepalive_seconds: float = 15.0
 
-    # chains (T-024)
-    profile_max_chars: int = 12000
+    # chains (T-024, T-063): the most a chain reads from one document, in characters. 48 000 is
+    # about 12 000 tokens - the input side of one call - and T-060 measured the whole document at
+    # ~3 000 tokens, ~1 % of a call: prompt size is not what costs the analysis its minutes (the
+    # number of **calls** is), so a long CV is read whole instead of being cut at 12 000 and turned
+    # into false gaps. The cut itself is section-aligned now (`chains.support.read_window`), which
+    # is the actual fix; the number only decides how often it bites.
+    profile_max_chars: int = 48000
 
-    # chains (T-025)
-    requirements_max_chars: int = 12000
+    # chains (T-025, T-063)
+    requirements_max_chars: int = 48000
 
     dependency_timeout_seconds: float = 2.5
 

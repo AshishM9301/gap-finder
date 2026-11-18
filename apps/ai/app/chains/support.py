@@ -164,14 +164,151 @@ def strip_section_labels(text: str) -> str:
     return SECTION_LABEL_LINE.sub("", text)
 
 
-def truncate_to(text: str, limit: int) -> int:
+# --- the span budget (T-063) --------------------------------------------------------------------
+
+#: The breaks a cut may land on, safest first: a paragraph, a **line**, a sentence, a space. A line
+#: is the unit that carries a claim ("Kubernetes, Helm"), so it comes before the sentence break.
+_CUT_MARKERS = ("\n\n", "\n", ". ", " ")
+
+
+@dataclass(frozen=True)
+class ReadWindow:
+    """The prefix of a document a chain hands the model, and what it left unread (T-063).
+
+    The window is always a **prefix**: a cut in the middle would hand the model a document with a
+    hole, and a hole cannot be described to the user. The cut lands **between sections** — the unit
+    that carries a claim (T-062) — and, when one section is bigger than the whole budget, between
+    its **lines**. A line that states a skill is therefore never half-read.
+    """
+
+    text: str
+    dropped_chars: int
+    #: The sections left out **whole**, by their own labels.
+    dropped_sections: tuple[str, ...] = ()
+    #: The span the cut fell inside: a section's label, `""` for the opening (the name and contact
+    #: lines before the first heading), or `None` when nothing was cut in half.
+    cut_section: str | None = None
+
+    @property
+    def truncated(self) -> bool:
+        return self.dropped_chars > 0
+
+    def warnings(self, *, document: str = "the document") -> list[str]:
+        """How much was not read, and of what kind — never a silent cut (T-063).
+
+        The first line keeps the `document_truncated:<n>` shape `docs/API.md` §4 documents, so the
+        amount stays machine-readable. The rest name the **unit**, because "some of it was cut"
+        does not tell a user whether the skills section survived.
+        """
+        if not self.truncated:
+            return []
+
+        lines = [f"document_truncated:{self.dropped_chars}"]
+        if self.cut_section is not None:
+            where = f"the section {self.cut_section!r}" if self.cut_section else "the opening"
+            lines.append(f"document_unread:the end of {where} in {document} was not read")
+        if self.dropped_sections:
+            count = len(self.dropped_sections)
+            noun = "section" if count == 1 else "sections"
+            verb = "was" if count == 1 else "were"
+            names = ", ".join(self.dropped_sections)
+            lines.append(
+                f"document_unread:{count} whole {noun} of {document} {verb} not read ({names})"
+            )
+        if len(lines) == 1:
+            lines.append(f"document_unread:the end of {document} was not read")
+        return lines
+
+
+def _spans(full_text: str) -> list[tuple[int, int, str]]:
+    """The document as contiguous spans: the opening, then one per detected section (T-062)."""
+    starts = [0]
+    labels = [""]
+    for section in detect_sections(full_text):
+        if section.start <= 0:
+            labels[0] = section.label
+            continue
+        starts.append(section.start)
+        labels.append(section.label)
+    ends = [*starts[1:], len(full_text)]
+    spans = [
+        (start, end, label)
+        for start, end, label in zip(starts, ends, labels, strict=True)
+        if end > start
+    ]
+    return spans or [(0, len(full_text), "")]
+
+
+def _cut_within(text: str, floor: int, limit: int) -> int:
+    """The last break of the safest kind before `limit`, never inside a word.
+
+    `floor` is where the span being read starts: a cut before it would belong to a span that was
+    already handled. A cut is first sought past the window's midpoint (a window that reads almost
+    nothing is worse than a slightly long one), then anywhere after `floor`, and only a document
+    with no break at all falls back to a word boundary.
+    """
     window = text[:limit]
-    cut = window.rfind("\n\n")
-    if cut < limit // 2:
-        cut = window.rfind(". ")
-    if cut < limit // 2:
-        cut = window.rfind(" ")
-    return cut if cut > 0 else limit
+    for minimum in (max(floor, limit // 2), floor):
+        for marker in _CUT_MARKERS:
+            cut = window.rfind(marker)
+            if cut > minimum:
+                return cut
+
+    index = limit
+    while (
+        index > floor and index < len(text) and text[index - 1].isalnum() and text[index].isalnum()
+    ):
+        index -= 1
+    return index if index > floor else limit
+
+
+def read_window(full_text: str, limit: int) -> ReadWindow:
+    """The part of `full_text` the model reads when the budget is `limit` characters (T-063).
+
+    Three cases:
+
+    1. the document fits — read **whole**, byte for byte (the pre-T-063 path for a short document);
+    2. it does not and it has sections — whole sections are read in document order until the budget
+       is spent; the section that crosses it is cut at a line break, and every later section is
+       left out whole and named;
+    3. it does not and it has no sections — the cut is a paragraph, line, sentence or space break.
+
+    In every case what the model gets is contiguous text the document really contains, so a quote
+    it reads is a quote a page can show. The budget is in **characters** only because that is what
+    the provider bills and the prompt carries; the unit of the cut is a section, not a count.
+    """
+    if limit <= 0:
+        return ReadWindow(text="", dropped_chars=len(full_text))
+
+    spans = _spans(full_text)
+    read_end = 0
+    cut_section: str | None = None
+
+    for start, end, label in spans:
+        if end <= limit:
+            read_end = end
+            continue
+        cut = _cut_within(full_text, start, limit)
+        if cut > read_end:
+            read_end = cut
+            cut_section = label
+        break
+
+    if read_end >= len(full_text):
+        return ReadWindow(text=full_text, dropped_chars=0)
+
+    named = any(label for _start, _end, label in spans)
+    if cut_section is not None and not named:
+        # A document with no heading has no "opening" to name: the whole thing is one body.
+        cut_section = None
+
+    dropped = tuple(label for start, _end, label in spans if start >= read_end and label)
+    return ReadWindow(
+        text=full_text[:read_end],
+        dropped_chars=len(full_text) - read_end,
+        dropped_sections=dropped,
+        cut_section=cut_section,
+    )
 
 
 def tokens_from_message(message: AIMessage | None) -> tuple[int, int]:
