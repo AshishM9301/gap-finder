@@ -285,7 +285,16 @@ count is printed instead). The engine is created and disposed inside the run.
 
 **The measurement is a snapshot, not a fixture.** `llm_calls` rows are deleted with their session
 (the privacy promise), so the ledger empties itself: re-taking the number needs a fresh analysis.
-Record the output where it belongs — here, and in the quest's Notes — in the same change.
+Record the output where it belongs - here, and in the quest's Notes - in the same change.
+
+**The latency number is high-variance — treat it as a band, not a constant.** The recorded baseline
+is `4m 32s` mean / `4m 53s` p95 over two ~2300-character analyses. A later re-measure of a
+1062-character CV (the manager's own run, 2026-11-18, same model and effort) gave `1m 26s` with the
+**same shape** (model time 97 % of the clock; extract_profile the biggest step). The reasoning model
+(`deepseek-v4-pro`, `reasoning_effort=high`) thinks for a variable amount run to run, so the same
+three calls spread over roughly 1½-5 minutes. The *direction* of Q6 is unaffected (the clock is
+decode; the lever is the number of reasoning calls) — but the go/no-go target is a band, and a
+single number should not be read as a constant.
 
 ```bash
 # from the repo root, with the project's virtualenv (reads DATABASE_URL from the repo .env and

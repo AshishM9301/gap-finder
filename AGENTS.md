@@ -461,7 +461,11 @@ gap-finder/
   parked; there is no embedding provider, `AD-007b`). **T-060 is the gate**: it measures the real
   per-step latency out of `llm_calls` and the catalogue's real coverage, and **no pipeline change
   starts until it reports both**. The briefs are T-060 … T-071; the branch is
-  `feature/q6-exact-and-fast` and **nothing is committed yet**.
+  `feature/q6-exact-and-fast`. **T-060 is done** (2026-11-18): the coverage gate holds at
+  `350/350 skill terms = 100 %` (`>= 97 %`, zero undocumented misses) and it **bites** (removing an
+  alias fails it); the measured baseline is `4m 32s` mean / `4m 53s` p95, **99 % model time** — and
+  the manager's own re-measure of a 1062-char CV gave `1m 26s` with the **same shape**, so the
+  latency is a **band (≈1½-5 min)**, not a constant.
 - **Q3 · Matching & score is complete** (`docs/quests/Q3-matching-and-score.md`): **T-030** (the
   skill catalogue) → **T-030b** (the course and certification coverage) → **T-030c** (the missing
   common skills) → **T-031** (canonicalisation + the matcher) → **T-032** (the score) → **T-033**

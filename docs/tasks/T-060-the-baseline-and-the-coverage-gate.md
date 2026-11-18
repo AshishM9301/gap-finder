@@ -1,10 +1,10 @@
 # T-060 · The baseline and the coverage gate
 
-- status: review
+- status: done
 - quest: Q6
 - depends: none
-- owner: s-20261118-1315
-- updated: 2026-11-18
+- owner: -
+- updated: 2026-11-18 14:00
 - files: apps/ai/app/catalog/data.py, apps/ai/tests/catalog/test_coverage.py, apps/ai/tests/catalog/test_catalog.py, scripts/measure_extraction.py, docs/EVAL.md, docs/quests/Q6-exact-and-fast.md
 
 ## Goal
@@ -216,6 +216,67 @@ per analysis against the measured p95 of 4m 53s.
     nor the catalogue: if the heartbeat task is scheduled late, no beat lands before the 2.2 s
     handler ends. Worth its own task (a longer margin or a deterministic clock); not this one's
     subject, and this task changed no code it exercises.
-- **next**: T-061 (boilerplate removal in the parser) — the first pipeline change, now gated by the
+- **next**: T-061 (boilerplate removal in the parser) - the first pipeline change, now gated by the
   measured baseline and the coverage floor.
+
+## Manager review
+
+### 2026-11-18 · manager s-20261118-1400 — T-060 verification — **accepted**
+
+- verdict: **accepted** — the coverage gate is real and it **bites** (proved by hand), the measure
+  script is correct and safe, and the aliases are exactly what the corpus said was missing. One
+  finding about the **latency number's variance** is recorded below and in `docs/EVAL.md` §10.
+- checked: the coverage test and its negative case (done **inside the container**, where the code
+  the test reads actually lives), the measure script's output and its empty state, the alias diff,
+  the suites, and a fresh measurement.
+
+**The coverage gate (fully verified).** `tests/catalog` → **19 passed**; the test prints
+`common CV terms: 350/381 resolve (91.9%); deliberate misses: 31 (31 pinned)` and
+`catalogue coverage of skill terms: 350/350 = 100.0% (gate >= 97%)`. **The gate bites** — the
+manager removed the `openshift` alias from the running container's `data.py` and the test failed
+(`1 failed, 2 passed`, naming `'OpenShift'` among the unresolved terms), then restored it
+(byte-for-byte) and it passed again.
+
+**The measure script.** Counts and timings only — no document text, no JD text, no filename, no job
+id. The empty state is real and exits 0 (*"no analysed job in the ledger yet — nothing to
+measure."* — which is what the manager saw, because the sessions that held the original numbers were
+deleted with their rows, as the privacy promise requires). `ruff check` and `ruff format --check`
+on the script are **clean** (the manager's first attempt to check it inside the image returned
+`E902` — the script is at the repo root and is not copied into the image; running ruff against the
+mounted repo is clean).
+
+**The aliases.** 135 added lines, every one an alias string; **no** canonical name, `display_name`,
+`importance`, course or certification datum changed (the manager grepped the diff).
+
+**The suites.** ai **329 passed, 2 skipped** with one live-model flake
+(`test_a_live_extraction_produces_evidence` failed under the full run and passed alone in 98-119 s —
+a reasoning model's variance, not a code regression; the worker's own report flagged a *different*
+flake under load, so the live suite has more than one). api **86 passed**. The golden gate:
+*"verdict: PASS"*, all six metrics **1.000**. The drift check: exit 0.
+
+**The finding the manager must record: the latency number is high-variance.** The manager re-ran the
+measurement itself — one analysis of a 1062-character CV (the worker's was ~2300), the real keys,
+the real worker:
+
+```
+wall clock 1m 26s  ·  model time 1m 24s = 97.0% of the clock
+extract_profile       1 call  58 010 ms  67.1%
+extract_requirements  1 call  21 590 ms  25.0%
+narrative             1 call   4 241 ms   4.9%
+```
+
+against the recorded baseline (`4m 32s`, extract_profile 163 s / 60 %, extract_requirements 103 s /
+37.9 %, narrative 3.4 s / 1.2 %). **The shape is identical** — the model time is ~97-99 % of the
+clock, extract_profile is the biggest step — so the *qualitative* premise of Q6 holds: **the clock is
+decode, and the lever is the number of reasoning calls**. But the **magnitude** differs by ~3x for
+the same three calls, which is the reasoning model (`deepseek-v4-pro`, `reasoning_effort=high`)
+thinking for a variable amount run to run. The go/no-go threshold (*"< 60 s against a measured p95
+4m 53s"*) is therefore anchored to a number that a single re-run does not reproduce. This is **not a
+defect in T-060** — the measurement was honest and the script is reproducible — it is a property of
+the model, and Q6's later tasks must treat the baseline as a *band* (roughly 1½-5 minutes), not a
+constant. `docs/EVAL.md` §10 now says so.
+
+**Accepted.** T-060 is done: Q6 has its two numbers and its gate, and the coverage gate is proven to
+fail when the catalogue regresses.
+
 

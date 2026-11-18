@@ -93,7 +93,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 
 | ID | Task | Status | Owner | Depends | Brief |
 |---|---|---|---|---|---|
-| T-060 | The baseline and the coverage gate (measure; the go/no-go) | [>] | s-20261118-1315 | none | [T-060](T-060-the-baseline-and-the-coverage-gate.md) |
+| T-060 | The baseline and the coverage gate (measure; the go/no-go) | [x] | - | none | [T-060](T-060-the-baseline-and-the-coverage-gate.md) |
 | T-061 | Boilerplate removal in the parser | [ ] | - | none | [T-061](T-061-boilerplate-removal-in-the-parser.md) |
 | T-062 | Section detection and labels | [ ] | - | T-061 | [T-062](T-062-section-detection-and-labels.md) |
 | T-063 | The span budget: no more silent truncation | [ ] | - | none | [T-063](T-063-the-span-budget-no-more-silent-truncation.md) |
