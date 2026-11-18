@@ -12,6 +12,7 @@ same lookup.
 | [`03-langchain-v1.md`](03-langchain-v1.md) | `create_agent`, the middleware catalogue, structured output, checkpointers, LangGraph |
 | [`04-pgvector.md`](04-pgvector.md) | `halfvec`, HNSW, cosine ops, iterative scans, hybrid search, the zero-vector trap |
 | [`05-minimax-reasoning-round-trip.md`](05-minimax-reasoning-round-trip.md) | Does `reasoning_content` survive a tool-call turn? The stock client drops it; the adapter preserves it; the live verdict is pending a key |
+| [`06-the-splitter-and-rag-recall.md`](06-the-splitter-and-rag-recall.md) | What LangChain v1 actually ships (`langchain.text_splitter` does not exist; the splitters are a separate package), why the repo's own chunker is better here, and why retrieval may never decide what a gap is |
 
 ## How to add one
 

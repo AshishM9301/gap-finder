@@ -445,6 +445,23 @@ gap-finder/
   sentence (*"The analysis could not start because the queue lost the job."*). **Q5 is closed.**
   **The dev stack is one command**: `copy .env.example .env`, fill the two keys, `./scripts/dev.ps1`
   (build → migrate both trees → seed the catalogue → start → wait).
+- **Q6 · Exact & fast is open** (2026-11-18, `docs/quests/Q6-exact-and-fast.md`) — the quest that
+  makes the report **provably correct** and **under a minute**. It came out of a planning pass, not
+  a failure: an analysis takes **~5 minutes** and the time is **decode**. Three findings: (1) the
+  document is ~3 000 tokens — about **1 % of a reasoning call** — so chunking or embedding it moves
+  nothing; **the number of reasoning calls is the clock**; (2) the chain asks the model to quote the
+  document *"character for character"*, and the four-pass locator, the exclusion policy, the repair
+  pass and the `warnings` channel **all exist to catch the model's copying mistakes** — a model that
+  *names* the claim and code that *finds* the span cannot make the mistake; (3) two **silent false
+  gaps** live today — the input is truncated at `profile_max_chars = 12000` (a long CV's tail is
+  never extracted) and the catalogue's alias coverage is ~90 % (today the model's understanding
+  absorbs the missing 10 %; without it they become false gaps). **The score, its six factors and its
+  three bands do not change** (`AD-006`). The rule: **discovery needs completeness; retrieval
+  optimises for relevance — never let a retriever decide what a gap is** (the vector path stays
+  parked; there is no embedding provider, `AD-007b`). **T-060 is the gate**: it measures the real
+  per-step latency out of `llm_calls` and the catalogue's real coverage, and **no pipeline change
+  starts until it reports both**. The briefs are T-060 … T-071; the branch is
+  `feature/q6-exact-and-fast` and **nothing is committed yet**.
 - **Q3 · Matching & score is complete** (`docs/quests/Q3-matching-and-score.md`): **T-030** (the
   skill catalogue) → **T-030b** (the course and certification coverage) → **T-030c** (the missing
   common skills) → **T-031** (canonicalisation + the matcher) → **T-032** (the score) → **T-033**

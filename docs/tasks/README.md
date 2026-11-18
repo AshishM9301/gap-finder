@@ -89,6 +89,36 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 | T-051 | The stale worker image (the unblock + the drift check + the failure line) | [x] | - | T-047, T-050 | [T-051](T-051-the-stale-worker-image.md) |
 | T-052 | A job whose queue message is lost can hang forever | [x] | - | T-051 | [T-052](T-052-the-job-that-hangs-forever.md) |
 
+## Q6 — Exact & fast - *goal: the report is provably correct and arrives in under a minute*
+
+| ID | Task | Status | Owner | Depends | Brief |
+|---|---|---|---|---|---|
+| T-060 | The baseline and the coverage gate (measure; the go/no-go) | [ ] | - | none | [T-060](T-060-the-baseline-and-the-coverage-gate.md) |
+| T-061 | Boilerplate removal in the parser | [ ] | - | none | [T-061](T-061-boilerplate-removal-in-the-parser.md) |
+| T-062 | Section detection and labels | [ ] | - | T-061 | [T-062](T-062-section-detection-and-labels.md) |
+| T-063 | The span budget: no more silent truncation | [ ] | - | none | [T-063](T-063-the-span-budget-no-more-silent-truncation.md) |
+| T-064 | The deterministic scan: skills, certs, years, levels, with exact spans | [ ] | - | T-062, T-063 | [T-064](T-064-the-deterministic-scan.md) |
+| T-065 | The JD-driven vocabulary: a false gap cannot happen | [ ] | - | T-064 | [T-065](T-065-the-jd-driven-vocabulary.md) |
+| T-066 | The ambiguity triage and the judgement call | [ ] | - | T-064 | [T-066](T-066-the-ambiguity-triage-and-the-judgement-call.md) |
+| T-067 | The flag reconciliation: two signals, one verdict | [ ] | - | T-068 | [T-067](T-067-the-flag-reconciliation.md) |
+| T-068 | One structured JD call: the complete requirement list | [ ] | - | T-064 | [T-068](T-068-one-structured-jd-call.md) |
+| T-069 | The re-recorded golden dataset and the baseline | [ ] | - | T-064…T-068 | [T-069](T-069-the-re-recorded-golden-dataset.md) |
+| T-070 | The honest ops page and the loader | [ ] | - | T-064 | [T-070](T-070-the-honest-ops-page-and-the-loader.md) |
+| T-071 | The fast path: the narrative, `manager_fast`, the critique | [ ] | - | T-068 | [T-071](T-071-the-fast-path.md) |
+
+**The order that matters:**
+
+```
+T-060 (measure + the coverage gate) ──► THE GATE: no pipeline change until it reports
+T-061 (boilerplate) ──► T-062 (sections) ──┐
+T-063 (the span budget) ───────────────────┴─► T-064 (the scan) ─┬─► T-065 (the JD-driven vocabulary) ─┐
+                                                                   ├─► T-066 (the ambiguity call) ──────┤
+                                                                   └─► T-068 (one JD call) ─► T-067 ────┼─► T-069 (the gate) ─► the switchover
+                                                                                                  │
+                                                                                T-070 (ops + loader) ┤
+                                                                                T-071 (the fast path)┘
+```
+
 ---
 
 ## Notes
@@ -96,6 +126,20 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 - **Q0, Q1, Q2 and Q3 are done**, and so is **Q4** (T-040 … T-046, every task verified by the
   manager). **The quest is closed** — 2026-11-16, with T-046 ("New JD") accepted. **T-044** (the live
   search) stays **optional** and is parked in the backlog until there is a search key.
+- **Q6 is open** — *Exact & fast*. It came out of the **planning pass of 2026-11-18**, not out of a
+  failure: an analysis takes **~5 minutes** and the time is **decode**, not work. Three findings:
+  (1) the document is ~3 000 tokens — about **1 % of a call** — so chunking or embedding it moves
+  nothing; **the number of reasoning calls is the clock**; (2) the chain asks the model to quote the
+  document "character for character", and the four-pass locator, the exclusion policy, the repair
+  pass and the `warnings` channel **all exist to catch the model's copying mistakes** — a model that
+  *names* the claim and code that *finds* the span cannot make the mistake; (3) two **silent false
+  gaps** live today: the input is truncated at `profile_max_chars = 12000` (the tail of a long CV is
+  never extracted) and the catalogue's alias coverage is ~90 % (today the model's semantic
+  understanding absorbs the missing 10 % — take the model away and they become false gaps).
+  **T-060 is the gate**: it measures the real per-step latency and the catalogue's real coverage, and
+  **no pipeline change starts until it reports both.** The rule the quest obeys: **discovery needs
+  completeness; retrieval optimises for relevance — never let a retriever decide what a gap is.**
+  The score, its six factors and its three bands **do not change** (`AD-006`).
 - **Q5 is open** — *Truth & clarity*. It came out of a **real** failure: on 2026-11-16 a user's PDF
   resume died four times in a row, and the cause was ours, not the model's. Three defects:
   (1) the **quote locator** matched exactly, so a correct quote from a **wrapped** PDF line (and an
@@ -2119,6 +2163,63 @@ include a job through the real API.
 catalogue (*"React Native APIs"*, *"iOS design principles"*, *"code versioning tools"* and two soft
 requirements are **unmapped**) — and the `unmapped` bucket is dropped from the payload. That is
 **T-048**, and it is why the report can read as a perfect fit while most of the JD is invisible.
+
+### 2026-11-18 · manager s-20261118-plan — Q6 opened: *Exact & fast*
+
+The planning pass of 2026-11-18 asked one simple question — *why does an analysis take five
+minutes?* — and the answer changed the shape of the next quest.
+
+**What is measured vs. what is estimated.** The per-step latencies are **not** known: `llm_calls`
+holds them and nobody has read them. Everything below is an estimate from the configured models
+(`reasoning_effort=high` on both roles) and the configured limits (`profile_max_chars = 12000`).
+**T-060 exists to replace every estimate with a measurement, and its numbers are the gate.** If the
+extraction calls turn out to be cheap, Q6's plan changes.
+
+**The three findings.**
+
+1. **The clock is decode.** The document is ~12 000 characters ≈ 3 000 tokens — roughly **1 % of a
+   reasoning call**. Splitting it, chunking it or embedding it does not move the clock; **the number
+   of reasoning calls** does: 3–4 of them, back to back.
+2. **The model is copying text, and the repo is built to catch the copies.** The four-pass quote
+   locator, the per-item exclusion policy, the repair pass, the `warnings` channel — all of it exists
+   because the model must quote "character for character". A model that **names** the claim and code
+   that **finds** the span cannot make the mistake, and the apparatus becomes unnecessary rather than
+   merely better.
+3. **Two silent false gaps.** `profile_max_chars = 12000` truncates the input, so the tail of a long
+   CV is never extracted and its skills read as gaps. And the catalogue's alias coverage (~90 % on
+   common CV terms) is currently absorbed by the model's semantic understanding — remove the model
+   and the same 10 % become false gaps. The second is why **T-065** exists: the **JD's own wording**
+   becomes the search vocabulary, not the catalogue's.
+
+**What the quest will not do.** It will not move the score into the model (`AD-006`): the matcher,
+the scorer, the six checks and the bands are untouched, and `tests/scoring/test_scoring.py` still
+parses the formula out of `docs/PLAN.md` §5 to refuse drift. It will not let a vector store decide
+what a gap is — see `docs/research/06-the-splitter-and-rag-recall.md` for why retrieval optimises
+for relevance while discovery needs completeness. It will not retain anything: the privacy promise is
+load-bearing and unchanged.
+
+**What the manager verified before writing the briefs** (so no worker re-derives it): `langchain==1.4.9`
+ships **one module** — `from langchain.text_splitter import ...` is an `ImportError`; the splitters
+are a separate distribution (`langchain-text-splitters==1.1.3`, compatible with the pinned
+`langchain-core==1.7.6`) that is **not installed**; `langchain_core.document_loaders` holds only the
+`BaseLoader` ABC; and `similarity_search` / `VectorStore` / `PGVector` / `langchain_postgres` appear
+**nowhere** in `apps/ai`. The repo's own chunker is better here anyway — global offsets, page
+metadata, exact reconstruction.
+
+**Twelve briefs, and the order that matters.** `T-060` first, and it is a **gate**, not a task:
+nothing in the pipeline changes until it reports the measured baseline and the catalogue's real
+coverage. `T-061` → `T-062` → `T-063` are the accuracy work that needs no architecture change.
+`T-064` is the scan — **additive**, the chain still runs until the manager schedules the switchover.
+`T-068` → `T-067` is the JD side and its flag. `T-069` re-records the golden dataset: the gate
+replays recorded output, so it is **blind** to everything this quest changes — that is the one piece
+of CI protection Q6 loses until it lands.
+
+**Two limits stated up front.** The `unmapped` promise cannot be fully kept for a term neither the
+catalogue nor the JD knows — no scan finds what it has no vocabulary for; the honest line stays. And
+the CV-side `unmapped` needs NER, which is parked.
+
+**The branch.** The work is on `feature/q6-exact-and-fast`, off `main` at `14cc0d3`. **Nothing is
+committed** — the briefs and this entry are for review first.
 
 ## Error log
 

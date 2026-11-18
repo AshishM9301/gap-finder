@@ -9,14 +9,79 @@ which certifications apply, and how strong the fit is.
 
 ## Contents
 
-1. [What you get](#what-you-get)
-2. [User manual](#user-manual) — how to use it, and how to read the report
-3. [How the AI works](#how-the-ai-works) — the chain, the whole flow, and what the model is allowed to do
-4. [What happens in the backend](#what-happens-in-the-backend) — three services, one queue, one database
-5. [The stack](#the-stack)
-6. [Local start](#local-start)
-7. [Read this first](#read-this-first)
-8. [Rules that are not negotiable](#rules-that-are-not-negotiable)
+1. [What's being built now](#whats-being-built-now--q6--exact--fast) — the work in progress
+2. [What you get](#what-you-get)
+3. [User manual](#user-manual) — how to use it, and how to read the report
+4. [How the AI works](#how-the-ai-works) — the chain, the whole flow, and what the model is allowed to do
+5. [What happens in the backend](#what-happens-in-the-backend) — three services, one queue, one database
+6. [The stack](#the-stack)
+7. [Local start](#local-start)
+8. [Read this first](#read-this-first)
+9. [Rules that are not negotiable](#rules-that-are-not-negotiable)
+
+---
+
+## What's being built now · Q6 · Exact & fast
+
+> **In progress** — on the branch `feature/q6-exact-and-fast`, off `main`. **Nothing is committed
+> yet**; the quest and the briefs are for review.
+> The quest: [`docs/quests/Q6-exact-and-fast.md`](docs/quests/Q6-exact-and-fast.md) ·
+> the briefs: [`docs/tasks/`](docs/tasks/) · the board: [`docs/tasks/README.md`](docs/tasks/README.md)
+
+**The problem.** An analysis takes **~5 minutes**, and the time is not spent where you would guess.
+
+**Three findings:**
+
+1. **The clock is decode, not work.** The document is ~3 000 tokens — about **1 % of a reasoning
+   call**. Splitting it, chunking it or embedding it moves nothing; **the number of reasoning calls
+   is the clock**, and there are three or four of them, back to back.
+2. **The model is copying text, and the product is built to catch the copies.** The extraction asks
+   the model to quote the document *"character for character"*. That is why the repo carries a
+   four-pass quote locator, an exclusion policy, a repair pass and a `warnings` channel — **all of it
+   exists to catch the model's copying mistakes.** A model that *names* the claim and code that
+   *finds* the span cannot make the mistake, and the evidence is exact by construction.
+3. **Two silent false gaps live today.** The input is truncated at 12 000 characters, so the tail of a
+   long CV is never extracted and its skills read as gaps. And the catalogue resolves ~90 % of the
+   terms real CVs use — today the model's understanding absorbs the missing 10 %, and without it they
+   become **false gaps**: the user is told to learn skills they already have.
+
+**What changes**
+
+| | Today | After |
+|---|---|---|
+| Finding the skills | a model reads 12 000 characters and copies quotes | a **deterministic scan** — the catalogue's 350 skills and 757 aliases — with **exact spans** |
+| The evidence | the model's quote → the locator → possibly excluded | **the span is the evidence** — it cannot be mis-copied |
+| Negation ("I have *never* used X") | the model handles it | the model still handles it — but only the **ambiguous spans** are sent to it |
+| The JD's requirements | a model reads the whole JD and copies quotes | one call for the **requirement list and the flags**, and **code** finds the spans |
+| The narrative | a model call | a deterministic fallback first, the polished version after |
+| **Model calls** | **3–4** | **1** |
+| **Time** | **~5:00** | **~26 s** (≈60 s with the polished narrative) |
+
+**What does not change:** the score, its six factors, its three bands, the matcher, the certificate
+gate, the six self-checks, and the report's shape. The score stays in code (`AD-006`) — the model
+explains the numbers, it never computes them.
+
+**The rule this work obeys:**
+
+> **Discovery needs completeness; retrieval optimises for relevance. Never let a retriever decide what
+> a gap is.**
+
+A gap-finder's "gaps" are *defined* by what was **not** found, so anything a retriever fails to
+surface becomes a false gap — with no warning. Retrieval therefore has exactly one job here: propose
+candidates for the "outside our catalogue" bucket, and let the scan verify them. It needs an
+embedding provider that does not exist yet, so it stays parked
+([`docs/research/06-the-splitter-and-rag-recall.md`](docs/research/06-the-splitter-and-rag-recall.md)).
+
+**The order.** The first task is a **gate**, not a feature: measure the real per-step latency out of
+the ledger and the catalogue's real coverage on real CVs. **Nothing in the pipeline changes until
+those numbers are in.** Then the accuracy work (the truncation, the section labels, the scan), the
+model call, and the re-recorded golden dataset — the current gate replays recorded output, so it is
+blind to all of this until it is re-recorded.
+
+**Two limits stated up front.** A term neither the catalogue nor the JD knows cannot be found by any
+scan — the honest line stays: *"N skills in your resume are outside our catalogue of 350 — we can't
+score them."* And a skill mentioned in passing still counts as a mention; the report says
+*"appears in your resume"*, not *"you evidence Kubernetes"*.
 
 ---
 

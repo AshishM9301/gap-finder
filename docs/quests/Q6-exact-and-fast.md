@@ -1,0 +1,93 @@
+# Q6 · Exact & fast
+
+- **status:** open (2026-11-18 — opened from the manager's planning pass; **no task has been worked
+  yet**)
+- **goal:** the report must be **provably correct** and arrive in **under a minute**. Every claim
+  carries a span the code found; anything the analysis cannot see must be **said**, never silently
+  turned into a gap.
+
+## Why this quest exists
+
+Three findings from the planning pass on 2026-11-18. **Every number below is an estimate until
+`T-060` measures the real ones.**
+
+**1 · The five minutes are decode, not work.** An analysis is 3–4 model calls — extract the
+profile, extract the JD's requirements, write the narrative, critique — at `reasoning_effort=high`,
+and each answers in ~30–120 s. The document is 12 000 characters, about 3 000 tokens: roughly **1 % of
+a call**. Splitting the document, chunking it or embedding it does not move the clock — **the number
+of reasoning calls does.**
+
+**2 · The model is copying text, and the whole verification machinery exists to catch the copies.**
+The chain asks the model to quote the document "character for character". That is why the repo
+carries a four-pass quote locator (exact → case-insensitive → folded → squeezed), a per-item
+exclusion policy, a repair pass and a `warnings` channel: **all of it is there to catch the model's
+copying mistakes.** A model that *names* the claim and code that *finds* the span cannot make the
+mistake — the evidence is exact by construction, and the T-047/T-050 failure class disappears instead
+of shrinking.
+
+**3 · Two silent false gaps live in the current design.**
+
+- The extraction input is truncated at `profile_max_chars = 12000`. The tail of a long CV is **never
+  extracted** → the skill is invisible → the report says "gap" → and the only hint is a
+  `document_truncated` warning.
+- The catalogue's alias coverage is ~90 % on common CV terms. Today the model's semantic
+  understanding absorbs the missing 10 %. Take the model away and the same 10 % become **false
+  gaps** — the user is told to learn skills they already have.
+
+## The rule this quest obeys
+
+> **Discovery needs completeness; retrieval optimises for relevance. Never let a retriever decide
+> what a gap is.**
+
+And: **the score stays in code** (`AD-006`). This quest changes *what the model reads* and *what the
+code concludes*. It does not move the score into the model, and it does not change the matcher, the
+scorer, the bands or the gate's six checks.
+
+## Tasks
+
+| ID | Task | Status | Depends |
+|---|---|---|---|
+| T-060 | The baseline and the coverage gate (measure; the go/no-go) | ready | none |
+| T-061 | Boilerplate removal in the parser | ready | none |
+| T-062 | Section detection and labels | ready | T-061 |
+| T-063 | The span budget: no more silent truncation | ready | none |
+| T-064 | The deterministic scan: skills, certs, years, levels, with exact spans | ready | T-062, T-063 |
+| T-065 | The JD-driven vocabulary: a false gap cannot happen | ready | T-064 |
+| T-066 | The ambiguity triage and the judgement call | ready | T-064 |
+| T-067 | The flag reconciliation: two signals, one verdict | ready | T-068 |
+| T-068 | One structured JD call: the complete requirement list | ready | T-064 |
+| T-069 | The re-recorded golden dataset and the baseline | ready | T-064, T-065, T-066, T-067, T-068 |
+| T-070 | The honest ops page and the loader | ready | T-064 |
+| T-071 | The fast path: the narrative, `manager_fast`, the critique | ready | T-068 |
+
+## Acceptance
+
+- A resume-shaped document — wrapped PDF lines, an em dash, letter-spaced headings, a job title that
+  could be mistaken for a skill, one skill outside the catalogue, and **30 000 characters** of text —
+  produces a report in which **every claim is inside its own span**, **no requirement is a false
+  gap**, and the run **finished in under 60 seconds**.
+- `llm_calls` for that run shows **no extraction call**, and the measured per-step latency accounts
+  for the whole wall clock.
+- The golden gate's six metrics are re-taken against the scan output, and the baseline change is a
+  **documented decision** (`docs/EVAL.md` §5), not a silent bump.
+- The catalogue coverage gate is in CI and **fails** when a common CV term stops resolving.
+- The score, its six factors and its three bands are **unchanged** — the same code, the same
+  weights, the same formula, and `tests/scoring/test_scoring.py` still parses the formula out of
+  `docs/PLAN.md` §5 and refuses drift.
+
+## Notes
+
+- **The privacy promise is load-bearing and unchanged.** Nothing is retained; the scan's
+  intermediate state is PII-free; any cache is keyed by `(session_id, document_id, sha256)` and is
+  purged with the session.
+- **The golden gate replays recorded output.** It never re-runs a chain, so it is **blind** to a
+  change in what the chains are fed. `T-069` re-records the fixtures; until it lands, **no change
+  to the extraction input is protected by CI**.
+- **The retrieval path stays parked.** It needs an embedding provider that does not exist
+  (`AD-007b`), and the core of this quest does not need one. See
+  [`docs/research/06-the-splitter-and-rag-recall.md`](../research/06-the-splitter-and-rag-recall.md).
+- **`unmapped` is a real limit.** A term neither the catalogue nor the JD knows cannot be found by
+  any scan. The honest line stays: *"N skills in your resume are outside our catalogue of 350 — we
+  can't score them."*
+- **Do not widen the scope.** If a task needs more work, write it in the report and stop; the
+  manager re-splits.
