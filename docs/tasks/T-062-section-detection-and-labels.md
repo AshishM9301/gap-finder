@@ -1,11 +1,11 @@
 # T-062 · Section detection and labels
 
-- status: review
+- status: ready
 - quest: Q6
 - depends: T-061
-- owner: s-20261118-1315
-- updated: 2026-11-18
-- files: apps/ai/app/retrieval/chunking.py, apps/ai/app/chains/support.py, apps/ai/app/parsers/base.py, apps/ai/app/core/config.py, apps/ai/tests/retrieval/test_chunking.py, apps/ai/tests/parsers/test_parsers.py
+- owner: -
+- updated: 2026-11-18 16:00
+- files: apps/ai/app/retrieval/chunking.py, apps/ai/app/chains/support.py, apps/ai/app/chains/profile.py, apps/ai/app/chains/requirements.py, apps/ai/app/parsers/base.py, apps/ai/app/core/config.py, apps/ai/tests/retrieval/test_chunking.py, apps/ai/tests/parsers/test_parsers.py, apps/ai/tests/chains/test_profile.py, apps/ai/tests/chains/test_requirements.py
 
 ## Goal
 
@@ -175,4 +175,78 @@ page 2 (the old `_section_for` searched only within the page).
 - **next**: T-063 (the span budget) — it touches both chains and `support.py`, so it is the natural
   home for the one-line prompt wiring this task could not reach. T-064's scan can already read
   `detect_sections()`.
+
+## Manager review
+
+### 2026-11-18 · manager s-20261118-1600 — T-062 verification — **rework**
+
+- verdict: **rework** — the detection is excellent and every test passes, but the brief's **Goal**
+  ("the code **and the model** both know which part of the document they are looking at") is **not
+  met**: the labels are computed, stored and never sent. The fault is the **manager's brief**, which
+  forbade the only change that would have achieved it.
+- checked: the diff, the detector exercised on adversarial input, the tests, the suites, the golden
+  gate and the drift check — and the two call sites, read.
+
+**What passes (re-run by the manager):**
+
+| box | result |
+|---|---|
+| the tests | `tests/retrieval tests/parsers` → **49 passed** (10 new) ✓ |
+| a **title-case** CV's headings are found | the fixture detects `['Summary', 'Experience', 'Education', 'Skills', 'Projects', 'Certifications']`, and a test asserts the **old** ≥80 %-uppercase predicate returned `False` for all four title-case headings — the regression that made a flat blob of the document ✓ |
+| the section is **carried across a page break** | the headings are found once over the assembled text, so a heading on page 1 labels a chunk on page 2 ✓ |
+| the label is **never** in the text the locator searches | `full_text` stays byte-for-byte the document and the labels live in a **second artifact**; a quote of the heading still locates, `"[[section: Experience]]"` raises `EvidenceError`, and `"[[section:"` never appears in `full_text` ✓ — the design is right |
+| the suites | ai **348 passed, 3 skipped** · api **86 passed** · ruff clean · the golden gate **PASS** (six metrics **1.000**) |
+
+**The manager's own spot-check** (a resume with a name, a title, an e-mail, a summary, an
+experience block, an all-caps SKILLS line, an education block, a date, a year range, a comma list
+and a long sentence):
+
+```
+sections: ['Summary', 'Experience', 'SKILLS', 'Education', 'Notes']
+```
+
+and — just as important — **not** found: the name, the title, the e-mail, "2021 - present",
+"Python, FastAPI, PostgreSQL, Docker", "BSc Computer Science, University of the North",
+"2014 - 2018", or the long sentence. The detector finds the headings and invents none.
+
+**The box that fails: the labels never reach the model.**
+
+```
+apps/ai/app/chains/profile.py:108        prompt_text = redact_text(model_text)
+apps/ai/app/chains/requirements.py:91     prompt_text = redact_text(model_text)
+```
+
+`labelled_text` is defined in `chains/support.py` and **used nowhere else** — the manager checked
+every call site. The model's copy of the document still carries **no** section label, so the model
+still *infers* that "Senior Backend Engineer" is a skill — which is the T-047 trap this task exists
+to close. The feature currently changes nothing for the model.
+
+**The manager's error, plainly.** The brief's Goal says *"the code and the model both know"*, and
+its **Do not touch** list put `chains/profile.py` and `chains/requirements.py` off limits ("the
+prompts change in a later task"). Those two lists cannot both hold. The worker did exactly what it
+was allowed to do, **left the box open and said so** in the report — the right behaviour for a
+worker — and the contradiction is mine. The scope is therefore widened to those two files.
+
+**The fix list:**
+
+1. **Both chains must feed the model the labelled text.** The change is small but the **truncation
+   interaction** is the real work: the chains cut the document at `profile_max_chars` (12 000) and
+   warn `document_truncated:<n>`. Labelling **before** the cut would move the cut point and change
+   what `<n>` means; labelling **after** it means the sections must be detected **in the text the
+   model will actually receive**, not in the whole document (the current `labelled_text(pages)`
+   detects them in the full text). Either way the rule is: *the model sees the same document it saw
+   before — the same cut point, the same `<n>` — plus the label lines.*
+2. **A test at the call site**, not at the function: run the chain with a stub model (the pattern
+   T-047/T-050 established) and assert that **the message the model receives** carries
+   `[[section: …]]` and that `strip_section_labels(message)` is the truncated verbatim text. The
+   existing test proves the *function*; the wiring is what is missing.
+3. **The locator's guarantee must hold at the call site too**: a quote of `"[[section: …]]"` must
+   never resolve, and a quote of the heading must still resolve to the verbatim text — the two
+   artifacts stay apart.
+4. The **documented** behaviour in the brief's Context must change with it: `pages_from_documents`
+   is what builds the text the model reads, and after this task it builds the *labelled* copy, with
+   `full_text` still the document.
+
+**Everything else is accepted and must not be undone** — the structural detector, the cross-page
+carry, the per-page section metadata, the two-artifact design, and the shape rules.
 
