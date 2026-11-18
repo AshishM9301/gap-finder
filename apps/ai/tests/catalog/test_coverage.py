@@ -332,6 +332,96 @@ COMMON_CV_TERMS: list[str] = [
     "Big-O",
 ]
 
+#: The T-060 extension: the short forms, cloud services, observability products, test runners and
+#: release/operations vocabulary a 2026 CV or JD actually writes. Every entry either resolves or is
+#: pinned in `DELIBERATE_MISSES` with a reason — that is the whole gate.
+MORE_COMMON_CV_TERMS: list[str] = [
+    # the short forms people type instead of the canonical name
+    "k8s",
+    "Postgres",
+    "Golang",
+    "Node",
+    "React.js",
+    "Tailwind",
+    "Mongo",
+    # managed cloud services: naming the service is naming the skill it is used for
+    "OpenShift",
+    "Amazon SQS",
+    "SQS",
+    "SNS",
+    "EventBridge",
+    "Kinesis",
+    "AWS Glue",
+    "Step Functions",
+    "Azure Data Factory",
+    "Azure DevOps",
+    "Azure Pipelines",
+    "Travis CI",
+    "Buildkite",
+    "CloudWatch",
+    "CloudTrail",
+    "GuardDuty",
+    "AWS Secrets Manager",
+    "KMS",
+    # data and observability products
+    "OpenSearch",
+    "Logstash",
+    "Fluentd",
+    "Grafana Loki",
+    "Grafana Tempo",
+    "Thanos",
+    # test runners
+    "Vitest",
+    "Mocha",
+    # security and operations vocabulary
+    "mTLS",
+    "RBAC",
+    "SCIM",
+    "SBOM",
+    "SAST",
+    "DAST",
+    "Incident response",
+    "Runbooks",
+    "SLO",
+    "SLI",
+    "Error budget",
+    "Postmortem",
+    "Chaos engineering",
+    # release engineering
+    "Blue-green deployment",
+    "Canary releases",
+    "Feature flags",
+    "Trunk-based development",
+    # the Python event loop, which a CV writes as a skill
+    "asyncio",
+    # tools that are deliberately **not** skill rows — the reason is pinned below
+    "npm",
+    "pnpm",
+    "Poetry",
+    "conda",
+    "ESLint",
+    "Prettier",
+    "Fastify",
+    "Koa",
+    "Remix",
+    "Astro",
+    "Traefik",
+    "Caddy",
+    "Micro-frontends",
+    "Server-side rendering",
+    "Design system",
+]
+
+#: The corpus the gate measures: the manager's 2026-11-13 sweep and the common stack, then T-060's
+#: extension. It is the words people write — never the catalogue's canonical names, or the corpus
+#: would resolve by construction and measure nothing.
+CV_TERMS: list[str] = [*COMMON_CV_TERMS, *MORE_COMMON_CV_TERMS]
+
+#: The Q6 go/no-go: at least this share of the corpus's **skill** terms must resolve. Terms we
+#: deliberately do not name are counted out (they are decisions, not coverage) and each carries a
+#: reason. Today the share is 100 %; the floor is the policy, not the measurement.
+COVERAGE_FLOOR = 0.97
+
 #: Words the sweep found that are deliberately **not** skills. A missing row is a decision here,
 #: and the reason is the record of it.
 DELIBERATE_MISSES: dict[str, str] = {
@@ -351,6 +441,22 @@ DELIBERATE_MISSES: dict[str, str] = {
     "Monorepo": "a repository layout, not a skill",
     "Semantic Release": "a release tool, not a skill",
     "Data Mesh": "an organisational architecture pattern, not a skill a course can teach",
+    # T-060's extension
+    "npm": "a package manager, not a skill row — the `nodejs` row carries the runtime",
+    "pnpm": "a package manager, not a skill row — the `nodejs` row carries the runtime",
+    "Poetry": "a Python package manager, not a skill row — the `python` row carries the language",
+    "conda": "an environment manager, not a skill row — the `python` row carries the language",
+    "ESLint": "a linter; the `clean-code` row carries the practice",
+    "Prettier": "a formatter; the `clean-code` row carries the practice",
+    "Fastify": "a Node HTTP framework with no row yet; the API skills carry it",
+    "Koa": "a Node HTTP framework with no row yet; the API skills carry it",
+    "Remix": "a React meta-framework with no row yet; `react`/`nextjs` carry it",
+    "Astro": "a site framework with no row yet; the frontend rows carry it",
+    "Traefik": "a reverse proxy with no row; `load-balancing`/`nginx` carry it",
+    "Caddy": "a web server with no row; `nginx` carries it",
+    "Micro-frontends": "an architecture pattern, not a skill a course can teach",
+    "Server-side rendering": "a rendering technique; the `nextjs` row carries it",
+    "Design system": "a practice, not a skill row",
 }
 
 
@@ -362,22 +468,35 @@ def canonicaliser() -> Canonicaliser:
 def test_common_cv_terms_resolve(
     canonicaliser: Canonicaliser, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    unresolved = [term for term in COMMON_CV_TERMS if canonicaliser.canonicalise(term) is None]
-    resolved = len(COMMON_CV_TERMS) - len(unresolved)
-    share = resolved / len(COMMON_CV_TERMS)
+    unresolved = [term for term in CV_TERMS if canonicaliser.canonicalise(term) is None]
+    resolved = len(CV_TERMS) - len(unresolved)
+    skill_terms = len(CV_TERMS) - len(DELIBERATE_MISSES)
+    skill_share = resolved / skill_terms if skill_terms else 0.0
 
     with capsys.disabled():
         print(
-            f"\ncommon CV terms: {resolved}/{len(COMMON_CV_TERMS)} resolve ({share:.1%}); "
-            f"deliberate misses: {len(unresolved)}"
+            f"\ncommon CV terms: {resolved}/{len(CV_TERMS)} resolve "
+            f"({resolved / len(CV_TERMS):.1%}); deliberate misses: {len(unresolved)} "
+            f"({len(DELIBERATE_MISSES)} pinned)"
+        )
+        print(
+            f"catalogue coverage of skill terms: {resolved}/{skill_terms} = {skill_share:.1%} "
+            f"(gate >= {COVERAGE_FLOOR:.0%})"
         )
         for term in unresolved:
             print(f"  miss: {term} — {DELIBERATE_MISSES.get(term, 'NOT DOCUMENTED')}")
 
-    assert share >= 0.9, f"only {share:.1%} of the sweep resolves"
+    assert set(DELIBERATE_MISSES) <= set(CV_TERMS), "a pinned miss is not in the corpus"
+    # A raw share floor as well: the deliberate-miss list cannot be used to hide a coverage loss.
+    assert resolved / len(CV_TERMS) >= 0.9, (
+        f"only {resolved / len(CV_TERMS):.1%} of the corpus resolves"
+    )
     assert set(unresolved) == set(DELIBERATE_MISSES), (
         "a term is unresolved without a documented reason, or a pinned miss now resolves "
         f"(unresolved: {sorted(unresolved)})"
+    )
+    assert skill_share >= COVERAGE_FLOOR, (
+        f"only {skill_share:.1%} of the corpus's skill terms resolve (gate {COVERAGE_FLOOR:.0%})"
     )
 
 

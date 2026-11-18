@@ -91,3 +91,34 @@ scorer, the bands or the gate's six checks.
   can't score them."*
 - **Do not widen the scope.** If a task needs more work, write it in the report and stop; the
   manager re-splits.
+
+### The baseline (T-060, 2026-11-18) — measured, not estimated
+
+Two real analyses of a ~2 300-character synthetic CV on the dev stack, read out of `llm_calls` by
+`scripts/measure_extraction.py` (the same aggregate the ops page uses):
+
+- **wall clock**: mean **4m 32s**, p95 **4m 53s** (min 4m 08s, max 4m 56s). The ~5-minute estimate
+  was right.
+- **per step**: `extract_profile` 163 s mean / 180 s p95 = **60.0 %** of the wall clock;
+  `extract_requirements` 103 s / 108 s = **37.9 %**; `narrative` 3.4 s / 4.1 s = **1.2 %**.
+- **model time per job: 4m 30s = 99.1 % of the wall clock.** Finding 1 is confirmed by measurement:
+  the clock is decode, not work. Two extraction calls are 98 % of the run, and the document is a
+  rounding error — splitting, chunking or embedding it cannot move the number.
+- **three calls, not four**: the critic runs only when a judge model is configured (`AI_JUDGE_*` is
+  empty here), so T-071's critique is not part of this baseline.
+- **the ledger empties itself** — `llm_calls` rows are deleted with their session (the privacy
+  promise) — so the numbers live here and in `docs/EVAL.md` §10; re-taking them needs a fresh
+  analysis, not a stored file.
+
+### The go/no-go, stated explicitly
+
+- **Latency — go.** 99.1 % of the clock is model time, so the lever is the **number of reasoning
+  calls**, which is what this quest's tasks change. The number to beat is the same script's baseline:
+  p95 **4m 53s** today; the acceptance target is **one analysis in under 60 s**, measured with
+  `scripts/measure_extraction.py`.
+- **Catalogue coverage — go.** The gate is **≥ 97 % of the corpus's skill terms resolve** with
+  **zero undocumented misses** (`apps/ai/tests/catalog/test_coverage.py`). Measured today:
+  **350/350 = 100.0 %** over a 381-term corpus (raw share 91.9 %, 31 documented deliberate misses).
+  A drop below 97 %, or a single undocumented miss, stops the quest until the catalogue is fixed —
+  because with the model's understanding removed from the scan, every unnameable term becomes a
+  **false gap**.

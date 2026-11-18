@@ -178,7 +178,8 @@ BACKEND: list[dict[str, Any]] = [
     _skill(
         "message-queues",
         "Message Queues",
-        ("message queue", "mq", "message broker"),
+        # T-060: the SQS spelling a CV writes — the managed queue service is the skill.
+        ("message queue", "mq", "message broker", "sqs", "amazon sqs"),
         0.65,
     ),
     _skill("websockets", "WebSockets", ("websocket", "ws socket"), 0.55),
@@ -196,7 +197,8 @@ BACKEND: list[dict[str, Any]] = [
     _skill(
         "event-driven-architecture",
         "Event-Driven Architecture",
-        ("event driven architecture", "eda"),
+        # T-060: SNS and EventBridge are how a CV says "event-driven" on AWS.
+        ("event driven architecture", "eda", "sns", "amazon sns", "eventbridge", "aws eventbridge"),
         0.6,
     ),
 ]
@@ -235,7 +237,13 @@ DATABASES: list[dict[str, Any]] = [
         0.6,
         ("amazon-web-services",),
     ),
-    _skill("elasticsearch", "Elasticsearch", ("elastic search", "elastic search engine"), 0.7),
+    _skill(
+        "elasticsearch",
+        "Elasticsearch",
+        # T-060: OpenSearch is the fork; the CV is naming the skill.
+        ("elastic search", "elastic search engine", "opensearch", "aws opensearch"),
+        0.7,
+    ),
     _skill("neo4j", "Neo4j", ("neo 4j", "graph database neo4j"), 0.4),
     _skill("cockroachdb", "CockroachDB", ("cockroach db", "cockroach sql"), 0.35),
     _skill("snowflake", "Snowflake", ("snowflake db", "snowflake data cloud"), 0.7, ("sql",)),
@@ -308,7 +316,7 @@ DATA_ENGINEERING: list[dict[str, Any]] = [
         0.6,
         ("apache-spark",),
     ),
-    _skill("etl", "ETL", ("extract transform load", "etl pipeline"), 0.75),
+    _skill("etl", "ETL", ("extract transform load", "etl pipeline", "glue", "aws glue"), 0.75),
     _skill("elt", "ELT", ("extract load transform", "elt pipeline"), 0.6),
     _skill("data-warehouse", "Data Warehouse", ("dwh", "data warehousing"), 0.7),
     _skill("data-lake", "Data Lake", ("data lakehouse", "lakehouse"), 0.6),
@@ -322,7 +330,15 @@ DATA_ENGINEERING: list[dict[str, Any]] = [
     _skill(
         "data-pipeline",
         "Data Pipelines",
-        ("data pipelines", "pipeline orchestration"),
+        # T-060: the orchestrators a CV names for the same skill.
+        (
+            "data pipelines",
+            "pipeline orchestration",
+            "step functions",
+            "aws step functions",
+            "azure data factory",
+            "adf",
+        ),
         0.7,
     ),
     _skill("data-quality", "Data Quality", ("data validation", "data testing"), 0.6),
@@ -351,7 +367,8 @@ DATA_ENGINEERING: list[dict[str, Any]] = [
     _skill(
         "stream-processing",
         "Stream Processing",
-        ("stream processing", "real-time data"),
+        # T-060: Kinesis is a stream processor; a CV naming it names the skill.
+        ("stream processing", "real-time data", "kinesis", "amazon kinesis"),
         0.55,
         ("kafka",),
     ),
@@ -558,8 +575,28 @@ CLOUD: list[dict[str, Any]] = [
         0.4,
         ("amazon-web-services",),
     ),
-    _skill("iam", "IAM", ("identity and access management", "aws iam"), 0.6),
-    _skill("cloud-security", "Cloud Security", ("cloud security", "cloudsec"), 0.65, ("iam",)),
+    _skill(
+        "iam",
+        "IAM",
+        # T-060: the access-control models a CV names for this skill.
+        ("identity and access management", "aws iam", "rbac", "role based access control", "scim"),
+        0.6,
+    ),
+    _skill(
+        "cloud-security",
+        "Cloud Security",
+        # T-060: the AWS audit and threat-detection services a CV lists for cloud security.
+        (
+            "cloud security",
+            "cloudsec",
+            "cloudtrail",
+            "aws cloudtrail",
+            "guardduty",
+            "aws guardduty",
+        ),
+        0.65,
+        ("iam",),
+    ),
     _skill(
         "cloud-cost-optimization",
         "Cloud Cost Optimization",
@@ -571,7 +608,14 @@ CLOUD: list[dict[str, Any]] = [
 
 DEVOPS: list[dict[str, Any]] = [
     _skill("docker", "Docker", ("docker engine", "containerization"), 0.9),
-    _skill("kubernetes", "Kubernetes", ("k8s", "kube"), 0.9, ("docker",)),
+    _skill(
+        "kubernetes",
+        "Kubernetes",
+        # T-060: OpenShift is a Kubernetes distribution — the CV is naming the skill.
+        ("k8s", "kube", "openshift", "red hat openshift"),
+        0.9,
+        ("docker",),
+    ),
     _skill(
         "docker-compose", "Docker Compose", ("docker compose", "compose files"), 0.6, ("docker",)
     ),
@@ -585,14 +629,22 @@ DEVOPS: list[dict[str, Any]] = [
     _skill("ansible", "Ansible", ("ansible playbooks", "ansible automation"), 0.6),
     _skill("puppet", "Puppet", ("puppet labs", "puppet manifests"), 0.3),
     _skill("chef", "Chef", ("chef infra", "chef cookbooks"), 0.3),
-    _skill("prometheus", "Prometheus", ("prom", "prometheus metrics"), 0.6, ("kubernetes",)),
+    _skill(
+        "prometheus",
+        "Prometheus",
+        # T-060: Thanos is the long-term Prometheus store; the skill is the metrics stack.
+        ("prom", "prometheus metrics", "thanos"),
+        0.6,
+        ("kubernetes",),
+    ),
     _skill("grafana", "Grafana", ("grafana dashboards", "grafana labs"), 0.6),
     _skill("opentelemetry", "OpenTelemetry", ("otel", "open telemetry"), 0.45),
     _skill("datadog", "Datadog", ("data dog", "datadog monitoring"), 0.4),
     _skill(
         "elk-stack",
         "ELK Stack",
-        ("elastic stack", "elk", "kibana"),
+        # T-060: Logstash is the L in ELK; a CV names it as the log pipeline skill.
+        ("elastic stack", "elk", "kibana", "logstash"),
         0.45,
         ("elasticsearch",),
     ),
@@ -603,13 +655,45 @@ DEVOPS: list[dict[str, Any]] = [
     _skill(
         "ci-cd",
         "CI/CD",
-        ("ci/cd", "continuous integration", "continuous delivery", "continuous deployment"),
+        # T-060: the CI services and release patterns a CV writes are the skill.
+        (
+            "ci/cd",
+            "continuous integration",
+            "continuous delivery",
+            "continuous deployment",
+            "azure devops",
+            "azure pipelines",
+            "travis",
+            "travis ci",
+            "buildkite",
+            "blue-green deployment",
+            "canary releases",
+            "canary deployment",
+            "feature flags",
+            "feature toggles",
+        ),
         0.85,
     ),
     _skill(
         "site-reliability-engineering",
         "Site Reliability Engineering",
-        ("sre", "reliability engineering"),
+        # T-060: the SRE vocabulary a CV writes: objectives, budgets, incident practice.
+        (
+            "sre",
+            "reliability engineering",
+            "incident response",
+            "runbook",
+            "runbooks",
+            "slo",
+            "service level objective",
+            "sli",
+            "service level indicator",
+            "error budget",
+            "postmortem",
+            "post-mortem",
+            "chaos engineering",
+            "chaos testing",
+        ),
         0.55,
         ("linux",),
     ),
@@ -619,7 +703,13 @@ DEVOPS: list[dict[str, Any]] = [
 ]
 
 TESTING: list[dict[str, Any]] = [
-    _skill("unit-testing", "Unit Testing", ("unit tests", "unit test"), 0.85),
+    _skill(
+        "unit-testing",
+        "Unit Testing",
+        # T-060: the runners a CV names for unit tests.
+        ("unit tests", "unit test", "vitest", "mocha"),
+        0.85,
+    ),
     _skill(
         "integration-testing", "Integration Testing", ("integration tests", "integration test"), 0.8
     ),
@@ -690,7 +780,10 @@ SECURITY: list[dict[str, Any]] = [
         ("application-security",),
     ),
     _skill("cryptography", "Cryptography", ("crypto", "encryption"), 0.6),
-    _skill("tls", "TLS", ("ssl", "ssl/tls", "https"), 0.55, ("cryptography",)),
+    # T-060: mTLS is the mutual-authentication spelling a CV writes.
+    _skill(
+        "tls", "TLS", ("ssl", "ssl/tls", "https", "mtls", "mutual tls"), 0.55, ("cryptography",)
+    ),
     _skill("saml", "SAML", ("saml 2.0", "security assertion markup language"), 0.35),
     _skill("openid-connect", "OpenID Connect", ("oidc", "open id connect"), 0.4, ("oauth2",)),
     _skill(
@@ -703,14 +796,23 @@ SECURITY: list[dict[str, Any]] = [
     _skill(
         "vulnerability-scanning",
         "Vulnerability Scanning",
-        ("vulnerability scanner", "vuln scanning"),
+        # T-060: the artifact and code scanning acronyms a security CV writes.
+        ("vulnerability scanner", "vuln scanning", "sbom", "sast", "dast"),
         0.45,
         ("application-security",),
     ),
     _skill(
         "secrets-management",
         "Secrets Management",
-        ("secret management", "secrets vault"),
+        # T-060: Secrets Manager and KMS are how a CV names this skill on AWS.
+        (
+            "secret management",
+            "secrets vault",
+            "secrets manager",
+            "aws secrets manager",
+            "kms",
+            "aws kms",
+        ),
         0.5,
         ("vault",),
     ),
@@ -777,7 +879,7 @@ SYSTEMS: list[dict[str, Any]] = [
     _skill(
         "async-programming",
         "Async Programming",
-        ("async/await", "asynchronous programming"),
+        ("async/await", "asynchronous programming", "asyncio"),
         0.7,
         ("concurrency",),
     ),
@@ -801,7 +903,8 @@ SYSTEMS: list[dict[str, Any]] = [
     _skill(
         "version-control",
         "Version Control",
-        ("vcs", "source control"),
+        # T-060: the branching practice a CV writes under version control.
+        ("vcs", "source control", "trunk based development"),
         0.75,
         ("git",),
     ),
@@ -872,7 +975,18 @@ PRACTICES: list[dict[str, Any]] = [
     _skill(
         "observability",
         "Observability",
-        ("observability engineering", "monitoring"),
+        # T-060: the metrics/logs/traces products a CV lists for this skill.
+        (
+            "observability engineering",
+            "monitoring",
+            "cloudwatch",
+            "amazon cloudwatch",
+            "fluentd",
+            "fluent bit",
+            "loki",
+            "grafana loki",
+            "grafana tempo",
+        ),
         0.65,
     ),
     _skill("data-structures", "Data Structures", ("data structures", "data structure"), 0.8),

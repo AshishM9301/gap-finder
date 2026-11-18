@@ -258,3 +258,94 @@ the ai container really has no provider key in its environment.
   report a fixed sentence so the payload stays schema-valid.
 - **The catalogue is the committed one.** A seed that drifts from `app/catalog/data.py` is not this
   gate's subject (the catalogue's own tests cover it).
+
+---
+
+## 10. The latency baseline and the coverage gate (T-060)
+
+Q6 asks two questions the golden gate cannot answer: they depend on the live product and on the
+catalogue's **data**, not on the deterministic surface. Two small measurements answer them — one
+taken by hand and recorded here, one enforced in CI.
+
+### 10.1 The latency baseline
+
+`scripts/measure_extraction.py` reads the `llm_calls` ledger (one row per provider call, written by
+`app/observability/usage.py`) through the same aggregate the ops page uses — `avg(latency_ms)` and
+`percentile_cont(0.95)` per `step`, `apps/ai/app/api/v1/admin.py::usage` — and prints:
+
+- the wall clock of the last N analysed jobs (`jobs.finished_at - jobs.created_at`, queue wait
+  included);
+- per `step`: calls, mean and p95 `latency_ms`, and the step's share of the average job;
+- the model time per job, and what share of the wall clock it explains.
+
+It prints **counts and timings only** — never document text, JD text, a filename or a job id. Rows
+under `MIN_PROVIDER_LATENCY_MS` (100 ms) are excluded: a call that returns that fast decoded nothing,
+and the test doubles in the dev database would otherwise pull every mean toward zero (the skipped
+count is printed instead). The engine is created and disposed inside the run.
+
+**The measurement is a snapshot, not a fixture.** `llm_calls` rows are deleted with their session
+(the privacy promise), so the ledger empties itself: re-taking the number needs a fresh analysis.
+Record the output where it belongs — here, and in the quest's Notes — in the same change.
+
+```bash
+# from the repo root, with the project's virtualenv (reads DATABASE_URL from the repo .env and
+# rewrites the compose host `postgres` to 127.0.0.1)
+python scripts/measure_extraction.py --jobs 20
+python scripts/measure_extraction.py --json
+
+# or inside the image
+docker compose exec -T ai python - < scripts/measure_extraction.py
+```
+
+A ledger with no analysed jobs is a **valid state**: the script prints *"no analysed job in the
+ledger yet — nothing to measure"* and exits 0, never an empty table that looks like a failure.
+
+**The first measurement (2026-11-18 — two real analyses of a ~2 300-character synthetic CV):**
+
+| | |
+|---|---|
+| wall clock per job | mean **4m 32s**, p95 **4m 53s** (min 4m 08s, max 4m 56s) |
+| `extract_profile` | 163 s mean, 180 s p95 — **60.0 %** of the wall clock |
+| `extract_requirements` | 103 s mean, 108 s p95 — **37.9 %** |
+| `narrative` | 3.4 s mean, 4.1 s p95 — **1.2 %** |
+| model time per job | **4m 30s = 99.1 %** of the wall clock |
+
+That is Q6's premise, measured: **the clock is decode**. Two extraction calls account for 98 % of
+the run, so chunking, embedding or reading the document differently cannot move it — the number of
+reasoning calls is the lever. Three calls, not four: the critic runs only when a judge model is
+configured (`AI_JUDGE_*` is empty in this deployment).
+
+The target Q6 has to beat is therefore the same script's number: **one analysis in under 60 s**
+(measured the same way), against a baseline p95 of **4m 53s**.
+
+### 10.2 The catalogue coverage gate
+
+`apps/ai/tests/catalog/test_coverage.py` resolves a corpus of the terms a CV/JD actually writes
+against the committed catalogue. The corpus is **the words people write**, never the catalogue's
+canonical names — a corpus built from the catalogue would resolve by construction and measure
+nothing. T-060 extended it to **381 terms**: the manager's 2026-11-13 sweep (the terms that had not
+resolved), the common stack, then the short forms, managed cloud services, observability products,
+test runners and release/operations vocabulary.
+
+The gate is a conjunction, and each part has a job:
+
+1. **The raw share stays at or above 90 %** — the deliberate-miss list cannot be used to hide a
+   coverage loss.
+2. **Every unresolved term is pinned in `DELIBERATE_MISSES` with a reason**, and every pin still
+   misses. This is the part that bites: removing one alias from `data.py` makes its term an
+   undocumented miss and the test fails (verified by removing `openshift` and restoring it).
+3. **Skill-term coverage is at or above 97 %** (`COVERAGE_FLOOR`) — the Q6 go/no-go. Pinned misses
+   count out; they are decisions, not coverage.
+
+**The first measurement (2026-11-18):** 350/381 terms resolve (**91.9 %** raw); 31 deliberate misses,
+all documented; **350/350 skill terms resolve = 100.0 %** against a 97 % floor. **Go.**
+
+Why the gate exists at all: with embeddings off (`AD-007b`) the alias table is the whole fuzzy signal,
+and today the model's understanding absorbs the ~10 % the table misses. Q6's deterministic scan
+removes that absorber. A term the catalogue cannot name becomes a **false gap** — the worst failure
+class in this product — so a coverage regression must fail the build *before* the scan lands, not
+after.
+
+Re-record the number in this table and in `docs/quests/Q6-exact-and-fast.md` whenever the corpus or
+the catalogue moves materially.
+
