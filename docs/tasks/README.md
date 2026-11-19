@@ -96,7 +96,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 | T-060 | The baseline and the coverage gate (measure; the go/no-go) | [x] | - | none | [T-060](T-060-the-baseline-and-the-coverage-gate.md) |
 | T-061 | Boilerplate removal in the parser | [x] | - | none | [T-061](T-061-boilerplate-removal-in-the-parser.md) |
 | T-062 | Section detection and labels | [ ] | - | T-061 | [T-062](T-062-section-detection-and-labels.md) |
-| T-063 | The span budget: no more silent truncation | [>] | s-20261118-1317 | none | [T-063](T-063-the-span-budget-no-more-silent-truncation.md) |
+| T-063 | The span budget: no more silent truncation | [x] | - | none | [T-063](T-063-the-span-budget-no-more-silent-truncation.md) |
 | T-064 | The deterministic scan: skills, certs, years, levels, with exact spans | [ ] | - | T-062, T-063 | [T-064](T-064-the-deterministic-scan.md) |
 | T-065 | The JD-driven vocabulary: a false gap cannot happen | [ ] | - | T-064 | [T-065](T-065-the-jd-driven-vocabulary.md) |
 | T-066 | The ambiguity triage and the judgement call | [ ] | - | T-064 | [T-066](T-066-the-ambiguity-triage-and-the-judgement-call.md) |
@@ -105,6 +105,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 | T-069 | The re-recorded golden dataset and the baseline | [ ] | - | T-064…T-068 | [T-069](T-069-the-re-recorded-golden-dataset.md) |
 | T-070 | The honest ops page and the loader | [ ] | - | T-064 | [T-070](T-070-the-honest-ops-page-and-the-loader.md) |
 | T-071 | The fast path: the narrative, `manager_fast`, the critique | [ ] | - | T-068 | [T-071](T-071-the-fast-path.md) |
+| T-072 | The page must say what was not read | [ ] | - | T-063 | [T-072](T-072-the-page-must-say-what-was-not-read.md) |
 
 **The order that matters:**
 

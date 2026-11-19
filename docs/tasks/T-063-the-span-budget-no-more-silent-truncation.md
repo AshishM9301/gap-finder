@@ -1,10 +1,10 @@
 # T-063 · The span budget: no more silent truncation
 
-- status: review
+- status: done
 - quest: Q6
 - depends: none
-- owner: s-20261118-1317
-- updated: 2026-11-18 13:17
+- owner: -
+- updated: 2026-11-19 09:00
 - files: apps/ai/app/chains/support.py, apps/ai/app/chains/profile.py, apps/ai/app/chains/requirements.py, apps/ai/app/core/config.py, apps/ai/app/analysis/report.py, apps/ai/tests/chains/test_profile.py, apps/ai/tests/chains/test_requirements.py, apps/ai/tests/analysis/test_report.py
 
 ## Goal
@@ -196,4 +196,65 @@ they already have.
 - **next**: **T-062's rework** (widened: feed the model the labelled text, with the labels detected in
   the window T-063 now returns, and assert it at the call site), then **T-064** (the deterministic
   scan), which is the first consumer of both.
+
+## Manager review
+
+### 2026-11-19 · manager s-20261119-0900 — T-063 verification — **accepted**
+
+- verdict: **accepted** — every `## Done when` check passes, re-run by the manager, and the "unit"
+  is now a **section** (T-062's), not a character count. One gap goes to a new task: the **page**
+  still does not show what went unread.
+- checked: the diff, the window exercised on adversarial input, the tests, the suites, the golden
+  gate, the drift check, and where the warnings actually land.
+
+**What passes (re-run by the manager, the real numbers):**
+
+| box | result |
+|---|---|
+| the tests | `tests/chains tests/analysis` → **100 passed** (8 new) ✓ |
+| a **30 000-character** CV is read **whole** | the fixture is 30 040 chars with its tail skill at 29 956; the test asserts the tail line **is in the message the model received** and pins the regression (`TAIL_SKILLS not in text[:12_000]`) ✓ — the budget moved 12 000 → **48 000**, and the reason is T-060's: the document is ~1 % of a call, so the *number* was never the fix — the *unit* was |
+| the budget cannot cut **mid-claim** | the cut lands **between sections**, or between **lines** when one section is bigger than the whole budget ✓ |
+| the report says **how much** and **what kind** | `document_truncated:<chars>` keeps its shape (so `docs/API.md` §4 stays true) and each drop adds a `document_unread:` line naming the unit — *"the end of the section 'EXPERIENCE' in your resume was not read"*, *"1 whole section of your resume was not read (CERTIFICATIONS)"* ✓ |
+| a document under the budget is **unchanged** | the model's message is **byte-identical** to `profile_messages(redact_text(DOCUMENT))` and `warnings == []` ✓ |
+| the suites | ai **356 passed, 3 skipped** · api **86 passed** · ruff clean · the golden gate **PASS** (six metrics **1.000**) · the drift check **3x MATCH** ✓ |
+
+**The manager's own exercise of the window** (a resume with six sections, a budget of 3000 and 600):
+
+```
+limit  3000 -> read 2947, dropped 913 | cut inside 'Certifications' | dropped whole: ('Projects',)
+                document_truncated:913
+                document_unread:the end of the section 'Certifications' in your resume was not read
+                document_unread:1 whole section of your resume was not read (Projects)
+limit   600 -> read  596, dropped 3264 | cut inside 'Summary' | dropped whole: Experience, Skills, Education, …
+```
+
+and the two properties that matter, asserted at every limit:
+
+```
+fits -> byte-identical: True | dropped: 0 | warnings: []
+the next character after every cut is "\n"  (a line boundary: True)
+the last line of every window is complete ("...Kubernetes, Helm")  -> no claim is halved
+```
+
+**The design, as the manager reads it.** The window is always a **prefix** — a cut in the middle
+would hand the model a document with a hole, and a hole cannot be described to the user. The cut is
+sought past the window's midpoint first (a window that reads almost nothing is worse than a slightly
+long one), then after the span being read, and the markers are ordered by safety: a **paragraph**, a
+**line**, a **sentence**, a **space** — a line before a sentence, because a line is the unit that
+carries a claim. `pages`/`full_text` are untouched, so **every quote still resolves against the
+whole document** while the model reads a prefix of it.
+
+**The gap that goes to a new task: the *page* never shows it.** The chain, the payload and the
+**Markdown download** all carry the `document_unread:` lines ✓ — but the web's `coverage.ts` reads
+`report.warnings` and keeps only the `Excluded '…' from …` ones, so **the truncation warnings are
+dropped on the page** (the web's own test documents it: the fixture carries
+`"document_truncated:120"` and the count stays *2*). So the truncation is loud in the API and
+silent in the browser — the one place most people read. It is **not** a regression (the page never
+rendered `document_truncated` either) and it is rare now that the budget is 48 000 — but "no more
+**silent** truncation" is only true once the page says it. That is **T-072**, and the manager has
+written it.
+
+**Accepted.** T-063 is done: a long CV is read whole, a cut cannot halve a claim, and what was not
+read is named in the unit it was dropped in.
+
 

@@ -466,6 +466,12 @@ gap-finder/
   alias fails it); the measured baseline is `4m 32s` mean / `4m 53s` p95, **99 % model time** — and
   the manager's own re-measure of a 1062-char CV gave `1m 26s` with the **same shape**, so the
   latency is a **band (≈1½-5 min)**, not a constant.
+  **T-063** is **done**: the budget is a **section**, not a character count — a long CV is read whole
+  (12 000 → 48 000 characters; T-060 measured the document at ~1 % of a call, so the *unit* was the
+  fix, not the number), a cut lands **between sections** or **between lines** so a claim is never
+  halved, and what went unread is named in the unit it was dropped in (`document_unread:…`). The one
+  gap: the **page** still drops that warning (the chain, the payload and the Markdown carry it) →
+  **T-072**.
 - **Q3 · Matching & score is complete** (`docs/quests/Q3-matching-and-score.md`): **T-030** (the
   skill catalogue) → **T-030b** (the course and certification coverage) → **T-030c** (the missing
   common skills) → **T-031** (canonicalisation + the matcher) → **T-032** (the score) → **T-033**
