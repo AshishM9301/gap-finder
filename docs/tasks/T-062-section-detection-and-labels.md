@@ -1,10 +1,10 @@
 # T-062 · Section detection and labels
 
-- status: review
+- status: done
 - quest: Q6
 - depends: T-061
-- owner: s-20261119-1008
-- updated: 2026-11-19 10:08
+- owner: -
+- updated: 2026-11-19 12:00
 - files: apps/ai/app/retrieval/chunking.py, apps/ai/app/chains/support.py, apps/ai/app/chains/profile.py, apps/ai/app/chains/requirements.py, apps/ai/app/parsers/base.py, apps/ai/app/core/config.py, apps/ai/tests/retrieval/test_chunking.py, apps/ai/tests/parsers/test_parsers.py, apps/ai/tests/chains/test_profile.py, apps/ai/tests/chains/test_requirements.py
 
 ## Goal
@@ -344,5 +344,58 @@ document it saw before — the same cut point, the same `<n>` — plus the label
     sample, and it is recorded as a shape ("7 skills, 0 warnings"), not as a metric.
 - **next**: T-064 (the deterministic scan), which reads `detect_sections()` and the labels; T-072 (the
   page must say what was not read) is the other open thread.
+
+## Manager review (the rework)
+
+### 2026-11-19 · manager s-20261119-1200 — T-062 verification (the rework) — **accepted**
+
+- verdict: **accepted** — the labels reach the model, the cut point does not move, and the two
+  artifacts stay apart. The manager's live call captures the real message the provider receives.
+- checked: the diff, the two call sites, the call-site tests, the suites, the golden gate, the
+  drift check, and a **live extraction** with the real model.
+
+**The wiring, as the manager reads it.** Both chains now call
+`redact_text(labelled_text(window.text))` — the labels are applied to **T-063's window**, not to the
+whole document, so the cut point and `document_truncated:<n>` **cannot move** and the sections are
+detected in exactly the string the model receives (a heading in the unread tail is never claimed).
+`labelled_text` takes the text it labels (it used to take the pages) — which is what makes that
+possible.
+
+**The live proof** (the manager's own script, the real provider, a title-case resume whose job
+title is exactly the T-047 trap):
+
+```
+the message the model received:
+  … [[section: SUMMARY]] / [[section: EXPERIENCE]] / [[section: EDUCATION]] / [[section: SKILLS]] …
+the labels are in it: True
+the body's own words are still there: True
+
+what the chain made of it:
+  skills    : ['Python', 'FastAPI', 'PostgreSQL', 'Docker', 'Kubernetes', 'AWS', 'Terraform', 'Git']
+  roles     : ['Senior Backend Engineer', 'Backend Engineer']
+  education : ['University of the North']
+  years     : 6.0
+  warnings  : []
+  a job title leaked into skills: False
+```
+
+That last line is the whole point of this task: **"Senior Backend Engineer" landed in `roles`**,
+not in `skills`. Without the labels the same document made the model quote a job title as a skill —
+the failure the manager reproduced twice on the user's real PDF (T-047).
+
+**The two artifacts stay apart, proven at the call site:**
+- a model that quotes `"[[section: SKILLS]]"` has that item **dropped and named** (it cannot cite
+  the tool's own line) — and the heading itself, `"SKILLS"`, resolves to the heading's own span in
+  the document ✓;
+- a truncated document is labelled **without moving the cut**: `strip_section_labels(message) ==
+  text[:limit]`, with the same `document_truncated:<n>` ✓.
+
+**The suites.** `tests/chains tests/retrieval tests/analysis` → **125 passed** · ai **361 passed,
+3 skipped** · api **86 passed** · ruff clean · the golden gate **PASS** (six metrics **1.000**) · the
+drift check **3x MATCH**.
+
+**Accepted.** T-062 is done: the document's sections are found by shape, carried across pages, and
+now **shown to the model** — so the model no longer has to infer that a job title is a skill. The
+brief's Context, files and Do-not-touch lists were corrected with the change (the manager's item 4).
 
 

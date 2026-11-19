@@ -471,7 +471,9 @@ gap-finder/
   fix, not the number), a cut lands **between sections** or **between lines** so a claim is never
   halved, and what went unread is named in the unit it was dropped in (`document_unread:…`). The one
   gap: the **page** still drops that warning (the chain, the payload and the Markdown carry it) →
-  **T-072**.
+  **T-072**. **T-062** is **done**: the sections are found by shape (title case counts, and the
+  detector invents none), carried across pages, and **shown to the model** — a live extraction now
+  puts *"Senior Backend Engineer"* in `roles` instead of quoting it as a skill (the T-047 trap).
 - **Q3 · Matching & score is complete** (`docs/quests/Q3-matching-and-score.md`): **T-030** (the
   skill catalogue) → **T-030b** (the course and certification coverage) → **T-030c** (the missing
   common skills) → **T-031** (canonicalisation + the matcher) → **T-032** (the score) → **T-033**

@@ -95,7 +95,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 |---|---|---|---|---|---|
 | T-060 | The baseline and the coverage gate (measure; the go/no-go) | [x] | - | none | [T-060](T-060-the-baseline-and-the-coverage-gate.md) |
 | T-061 | Boilerplate removal in the parser | [x] | - | none | [T-061](T-061-boilerplate-removal-in-the-parser.md) |
-| T-062 | Section detection and labels | [>] | s-20261119-1008 | T-061 | [T-062](T-062-section-detection-and-labels.md) |
+| T-062 | Section detection and labels | [x] | - | T-061 | [T-062](T-062-section-detection-and-labels.md) |
 | T-063 | The span budget: no more silent truncation | [x] | - | none | [T-063](T-063-the-span-budget-no-more-silent-truncation.md) |
 | T-064 | The deterministic scan: skills, certs, years, levels, with exact spans | [ ] | - | T-062, T-063 | [T-064](T-064-the-deterministic-scan.md) |
 | T-065 | The JD-driven vocabulary: a false gap cannot happen | [ ] | - | T-064 | [T-065](T-065-the-jd-driven-vocabulary.md) |
