@@ -32,6 +32,7 @@ REPORT_KEYS = {
     "tips",
     "fit_summary",
     "warnings",
+    "judgements",
     "catalogue_rows",
     "low_confidence",
     "failed_checks",
@@ -110,6 +111,29 @@ def _missing_entry(
     }
 
 
+def _judgement_entries(table: MatchTable, cv_text: str) -> list[dict[str, Any]]:
+    """The verdicts the judgement call reached, for the matched rows that carry one (T-066).
+
+    A matched skill is not just "matched": a span the triage could not read was judged, and the
+    report says how strongly the sentence supports it. The row order is the table's, so two builds
+    of the same table are byte-identical.
+    """
+    entries: list[dict[str, Any]] = []
+    for row in table.matched:
+        evidence = row.profile_evidence
+        if evidence is None or evidence.judgement is None:
+            continue
+        entries.append(
+            {
+                "skill": row.canonical,
+                "strength": evidence.judgement.strength,
+                "trigger": evidence.judgement.trigger,
+                "doc_evidence": span_text(cv_text, evidence),
+            }
+        )
+    return entries
+
+
 def _unmapped_entries(table: MatchTable, cv_text: str, jd_text: str) -> list[dict[str, Any]]:
     """Free text with no catalogue entry, from **both** sides (T-048).
 
@@ -181,6 +205,7 @@ def build_report(
         "tips": narrative.tips,
         "fit_summary": narrative.fit_summary,
         "warnings": list(warnings),
+        "judgements": _judgement_entries(table, cv_text),
         "catalogue_rows": len(catalogue_rows),
         "low_confidence": False,
         "failed_checks": [],

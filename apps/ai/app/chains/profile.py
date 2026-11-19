@@ -24,13 +24,16 @@ from pydantic import BaseModel, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.chains.support import (
+    Ambiguous,
     ChainBudgetExceeded,
     EvidenceError,
     Page,
     RetryableFailure,
+    ambiguous_span,
     chain_attempts,
     ensure_model_budget,
     exclusion_warning,
+    judgement_warning,
     labelled_text,
     pages_from_documents,
     read_window,
@@ -42,14 +45,22 @@ from app.chains.support import (
     tokens_from_message,
 )
 from app.core.config import get_settings
-from app.llm.pii import redact_text
+from app.llm.pii import redact_messages, redact_text
 from app.llm.registry import Role, model_for
-from app.prompts.profile import PROFILE_PROMPT_VERSION, profile_messages
+from app.prompts.profile import (
+    JUDGEMENT_PROMPT_VERSION,
+    PROFILE_PROMPT_VERSION,
+    judgement_messages,
+    profile_messages,
+)
 from app.schemas.profile import (
     CandidateProfile,
     Certification,
     Education,
     Evidence,
+    Judgement,
+    JudgementStrength,
+    LLMJudgements,
     LLMProfile,
     Skill,
     YearsOfExperience,
@@ -83,6 +94,177 @@ def _resolve_years(quote: str, value: float, pages: list[Page], full_text: str) 
 
 def _excluded(warnings: list[str], kind: str, label: str) -> None:
     warnings.append(exclusion_warning(kind, label))
+
+
+async def _ask_judge(
+    db: AsyncSession,
+    *,
+    job_id: uuid.UUID,
+    task_id: uuid.UUID | None,
+    chat_model: StructuredModel,
+    skills: list[Skill],
+    items: list[tuple[int, Ambiguous]],
+) -> dict[int, JudgementStrength]:
+    """One small call over the ambiguous spans only. Returns skill index → strength.
+
+    The prompt is the claims, their triggers and their sentences — redacted, and nothing else. A
+    failed or unparseable call returns `{}`, which the caller treats as unanswered (excluded and
+    named), not as a pass.
+    """
+    messages = redact_messages(
+        judgement_messages(
+            [
+                (number, skills[index].name, ambiguous.trigger, ambiguous.sentence)
+                for number, (index, ambiguous) in enumerate(items, start=1)
+            ]
+        )
+    )
+    model_name = str(getattr(chat_model, "model_name", "unknown"))
+    started = perf_counter()
+
+    async def record(
+        *, ok: bool, error: str | None, in_tokens: int = 0, out_tokens: int = 0
+    ) -> None:
+        await record_model_call(
+            db,
+            job_id=job_id,
+            task_id=task_id,
+            step="judge_ambiguity",
+            role="judge",
+            model_name=model_name,
+            input_tokens=in_tokens,
+            output_tokens=out_tokens,
+            started=started,
+            ok=ok,
+            error=error,
+        )
+
+    try:
+        await ensure_model_budget(db, job_id)
+    except ChainBudgetExceeded:
+        return {}
+
+    structured = chat_model.with_structured_output(LLMJudgements, include_raw=True)
+    try:
+        result = await structured.ainvoke(messages)
+    except Exception as error:
+        await record(ok=False, error=type(error).__name__)
+        return {}
+
+    if isinstance(result, dict):
+        raw = result.get("raw")
+        parsed = result.get("parsed")
+        parsing_error = result.get("parsing_error")
+    else:
+        raw = None
+        parsed = result
+        parsing_error = None
+
+    input_tokens, output_tokens = tokens_from_message(raw if isinstance(raw, AIMessage) else None)
+    if parsing_error is not None or parsed is None:
+        await record(
+            ok=False,
+            error="StructuredOutputError",
+            in_tokens=input_tokens,
+            out_tokens=output_tokens,
+        )
+        return {}
+    try:
+        judgements = LLMJudgements.model_validate(parsed)
+    except ValidationError:
+        await record(
+            ok=False,
+            error="ValidationError",
+            in_tokens=input_tokens,
+            out_tokens=output_tokens,
+        )
+        return {}
+
+    await record(ok=True, error=None, in_tokens=input_tokens, out_tokens=output_tokens)
+
+    by_number: dict[int, JudgementStrength] = {}
+    for entry in judgements.judgements:
+        if 1 <= entry.index <= len(items):
+            by_number.setdefault(entry.index, entry.strength)
+    return {
+        index: by_number[number]
+        for number, (index, _ambiguous) in enumerate(items, start=1)
+        if number in by_number
+    }
+
+
+async def _judge_ambiguities(
+    db: AsyncSession,
+    *,
+    job_id: uuid.UUID,
+    task_id: uuid.UUID | None,
+    injected_model: StructuredModel | None,
+    skills: list[Skill],
+    full_text: str,
+    warnings: list[str],
+) -> tuple[list[Skill], bool]:
+    """Resolve the spans the deterministic triage could not read (T-066).
+
+    No ambiguous span means **no call at all** — the tests count the `llm_calls` rows. Past the cap,
+    the extra spans are dropped and named rather than growing the prompt. A `negated` verdict, a
+    missing verdict and a failed call all follow the exclusion policy: the claim goes and is named.
+
+    Returns the surviving skills and whether the judgement prompt was used (for `prompt_versions`).
+    """
+    found: list[tuple[int, Ambiguous]] = []
+    for index, skill in enumerate(skills):
+        ambiguous = ambiguous_span(full_text, skill.evidence.char_start, skill.evidence.char_end)
+        if ambiguous is not None:
+            found.append((index, ambiguous))
+
+    if not found:
+        return skills, False
+
+    cap = max(0, get_settings().ambiguity_max_spans)
+    judged = found[:cap]
+    judged_indexes = {index for index, _ambiguous in judged}
+    triggers = {index: ambiguous.trigger for index, ambiguous in found}
+    dropped: set[int] = set()
+    verdicts: dict[int, JudgementStrength] = {}
+
+    if judged:
+        chat_model = injected_model or model_for("judge")
+        verdicts = await _ask_judge(
+            db,
+            job_id=job_id,
+            task_id=task_id,
+            chat_model=chat_model,
+            skills=skills,
+            items=judged,
+        )
+
+    for index, ambiguous in found:
+        strength = verdicts.get(index) if index in judged_indexes else None
+        if strength is None or strength == "negated":
+            dropped.add(index)
+            warnings.append(
+                judgement_warning(
+                    "skills",
+                    skills[index].name,
+                    ambiguous.trigger,
+                    reason="negated" if strength == "negated" else "unanswered",
+                )
+            )
+
+    kept: list[Skill] = []
+    for index, skill in enumerate(skills):
+        if index in dropped:
+            continue
+        strength = verdicts.get(index)
+        if strength is not None:
+            skill = Skill(
+                name=skill.name,
+                evidence=skill.evidence.model_copy(
+                    update={"judgement": Judgement(strength=strength, trigger=triggers[index])}
+                ),
+            )
+        kept.append(skill)
+    return kept, bool(judged)
 
 
 async def extract_profile(
@@ -123,6 +305,7 @@ async def extract_profile(
                 task_id=task_id,
                 role=role,
                 chat_model=chat_model,
+                judge_model=model,
                 pages=pages,
                 full_text=full_text,
                 warnings=warnings,
@@ -144,6 +327,7 @@ async def _attempt(
     task_id: uuid.UUID | None,
     role: Role,
     chat_model: StructuredModel,
+    judge_model: StructuredModel | None,
     pages: list[Page],
     full_text: str,
     warnings: list[str],
@@ -225,6 +409,20 @@ async def _attempt(
             except EvidenceError:
                 _excluded(warnings, "skills", item.name)
 
+        # T-066: a deterministic triage marks what a rule cannot read; one small call judges those.
+        skills, judged = await _judge_ambiguities(
+            db,
+            job_id=job_id,
+            task_id=task_id,
+            injected_model=judge_model,
+            skills=skills,
+            full_text=full_text,
+            warnings=warnings,
+        )
+        prompt_versions = {"profile": PROFILE_PROMPT_VERSION}
+        if judged:
+            prompt_versions["judgement"] = JUDGEMENT_PROMPT_VERSION
+
         roles: list[ProfileRole] = []
         for item in llm_profile.roles:
             try:
@@ -280,7 +478,7 @@ async def _attempt(
             ),
             education=education,
             certifications=certifications,
-            prompt_versions={"profile": PROFILE_PROMPT_VERSION},
+            prompt_versions=prompt_versions,
             warnings=warnings,
         )
     except EvidenceError as error:

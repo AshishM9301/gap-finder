@@ -5,7 +5,25 @@ and `CandidateProfile` is what the chain returns after resolving every quote to 
 in the document. A claim without evidence is impossible in both.
 """
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
+
+#: How well a sentence supports the claim that sits in it (T-066). A strength, not a boolean:
+#: "mentioned" and "evidenced" are both kept, but the report can say which one it is.
+JudgementStrength = Literal["evidenced", "mentioned", "negated"]
+
+
+class Judgement(BaseModel):
+    """The model's verdict on one **ambiguous** span, and the rule that made it ambiguous.
+
+    It lives on the `Evidence` because the evidence is what travels: the matcher copies the skill's
+    evidence onto the requirement row unchanged, so the verdict reaches the report without the
+    matching layer knowing it exists.
+    """
+
+    strength: JudgementStrength
+    trigger: str = Field(min_length=1)
 
 
 class Evidence(BaseModel):
@@ -16,6 +34,7 @@ class Evidence(BaseModel):
     char_start: int = Field(ge=0)
     char_end: int = Field(ge=0)
     page: int | None = None
+    judgement: Judgement | None = None
 
 
 class Skill(BaseModel):
@@ -100,3 +119,19 @@ class LLMProfile(BaseModel):
     years: LLMYears
     education: list[LLMEducation] = Field(default_factory=list)
     certifications: list[LLMCertification] = Field(default_factory=list)
+
+
+# --- what the judgement call produces (T-066) ----------------------------------------------------
+
+
+class LLMJudgement(BaseModel):
+    """One verdict. `index` is the item's number in the prompt, echoed back by the model."""
+
+    index: int = Field(ge=0)
+    strength: JudgementStrength
+
+
+class LLMJudgements(BaseModel):
+    """One entry per item. A missing entry is an unanswered item, never a pass (T-066)."""
+
+    judgements: list[LLMJudgement] = Field(default_factory=list)

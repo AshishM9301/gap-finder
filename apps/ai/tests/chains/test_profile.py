@@ -18,6 +18,7 @@ from app.schemas.profile import (
     LLMCertification,
     LLMEducation,
     LLMEvidence,
+    LLMJudgements,
     LLMProfile,
     LLMRole,
     LLMSkill,
@@ -649,3 +650,322 @@ async def test_a_live_resume_shaped_extraction_cites_its_own_words(
             span = RESUME_SHAPED[role.evidence.char_start : role.evidence.char_end]
             assert role.title.lower() in span.lower(), role.title
         assert profile.years.evidence.char_start < profile.years.evidence.char_end
+
+
+# --- T-066: the ambiguity triage and the judgement call ------------------------------------------
+
+
+class ScriptedStructured:
+    def __init__(self, model: "ScriptedModel", schema) -> None:
+        self._model = model
+        self._schema = schema
+
+    async def ainvoke(self, messages):
+        self._model.calls.append((self._schema, messages))
+        result = self._model.responses[self._schema]
+        return {
+            "raw": AIMessage(
+                content="",
+                usage_metadata={"input_tokens": 10, "output_tokens": 5, "total_tokens": 15},
+            ),
+            "parsed": result,
+            "parsing_error": None,
+        }
+
+
+class ScriptedModel:
+    """One result per schema: the profile turn and the judgement turn are different calls."""
+
+    model_name = "fake-judge"
+
+    def __init__(self, responses) -> None:
+        self.responses = responses
+        self.calls: list[tuple[object, object]] = []
+
+    def with_structured_output(self, schema, *, include_raw: bool = False):
+        assert include_raw is True
+        return ScriptedStructured(self, schema)
+
+
+NEGATED_DOCUMENT = (
+    "SUMMARY\n\n"
+    "Backend engineer with five years of experience.\n\n"
+    "EXPERIENCE\n\n"
+    "I have never used Kubernetes.\n\n"
+    "SKILLS\n\n"
+    "PostgreSQL.\n"
+)
+
+
+def _negated_profile() -> LLMProfile:
+    return LLMProfile(
+        skills=[
+            LLMSkill(
+                name="Kubernetes",
+                evidence=LLMEvidence(quote="I have never used Kubernetes."),
+            ),
+            LLMSkill(name="PostgreSQL", evidence=LLMEvidence(quote="PostgreSQL.")),
+        ],
+        roles=[
+            LLMRole(
+                title="Backend Engineer",
+                employer="Acme",
+                evidence=LLMEvidence(quote="Backend engineer with five years of experience."),
+            )
+        ],
+        years=LLMYears(
+            value=5,
+            evidence=LLMEvidence(quote="Backend engineer with five years of experience."),
+        ),
+        education=[],
+        certifications=[],
+    )
+
+
+def _judgement_prompt(model: ScriptedModel) -> str:
+    for schema, messages in model.calls:
+        if schema is LLMJudgements:
+            return str(messages[-1].content)
+    raise AssertionError("the judgement call was never made")
+
+
+async def test_a_negated_skill_is_excluded_and_named(
+    db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
+) -> None:
+    """The failure T-066 exists for: "I have never used Kubernetes" must not be a matched skill."""
+    model = ScriptedModel(
+        {
+            LLMProfile: _negated_profile(),
+            LLMJudgements: {"judgements": [{"index": 1, "strength": "negated"}]},
+        }
+    )
+
+    profile = await extract_profile(
+        db, job_id=job_id, documents=[_document(NEGATED_DOCUMENT)], model=model
+    )
+
+    assert {skill.name for skill in profile.skills} == {"PostgreSQL"}
+    warning = next(warning for warning in profile.warnings if "'Kubernetes'" in warning)
+    assert "denies it" in warning and "negation" in warning
+    # The sentence is never echoed into the warning.
+    assert "never used" not in warning
+    # The judgement prompt carries the claim and its own sentence, not the whole document.
+    prompt = _judgement_prompt(model)
+    assert "Kubernetes" in prompt
+    assert "I have never used Kubernetes." in prompt
+    # One judgement call, on the judge role, with its own step name.
+    rows = await _calls(job_id)
+    steps = sorted(row.step for row in rows)
+    assert steps == ["extract_profile", "judge_ambiguity"]
+    judge_row = next(row for row in rows if row.step == "judge_ambiguity")
+    assert judge_row.role == "judge"
+    assert judge_row.ok is True
+
+
+async def test_the_judgement_prompt_is_far_smaller_than_the_document(
+    db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
+) -> None:
+    """Only the ambiguous sentence goes to the judge — the document stays where it is."""
+    filler = "Built backend services for internal teams. "
+    text = (
+        "Backend engineer with five years of experience. "
+        + filler * 800
+        + "I have never used Kubernetes."
+    )
+    assert len(text) > 30_000
+    model = ScriptedModel(
+        {
+            LLMProfile: LLMProfile(
+                skills=[
+                    LLMSkill(
+                        name="Kubernetes",
+                        evidence=LLMEvidence(quote="I have never used Kubernetes."),
+                    )
+                ],
+                roles=[
+                    LLMRole(
+                        title="Backend Engineer",
+                        evidence=LLMEvidence(
+                            quote="Backend engineer with five years of experience."
+                        ),
+                    )
+                ],
+                years=LLMYears(
+                    value=5,
+                    evidence=LLMEvidence(quote="Backend engineer with five years of experience."),
+                ),
+                education=[],
+                certifications=[],
+            ),
+            LLMJudgements: {"judgements": [{"index": 1, "strength": "negated"}]},
+        }
+    )
+
+    await extract_profile(db, job_id=job_id, documents=[_document(text)], model=model)
+
+    prompt = _judgement_prompt(model)
+    assert len(prompt) < 2_000
+    assert len(prompt) * 10 < len(text)
+    # The ordinary lines are absent: the judge sees the ambiguous sentence and nothing else.
+    assert "Built backend services" not in prompt
+    assert "I have never used Kubernetes." in prompt
+
+
+async def test_a_document_with_no_ambiguous_span_makes_no_judgement_call(
+    db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
+) -> None:
+    """The triage is the gate: no ambiguity, no call — the ledger proves it."""
+    model = ScriptedModel({LLMProfile: _valid_profile()})
+
+    profile = await extract_profile(db, job_id=job_id, documents=[_document()], model=model)
+
+    assert [schema for schema, _messages in model.calls] == [LLMProfile]
+    rows = await _calls(job_id)
+    assert len(rows) == 1
+    assert rows[0].step == "extract_profile"
+    assert profile.prompt_versions == {"profile": "p2"}
+
+
+async def test_a_mentioned_skill_is_kept_with_its_verdict_on_the_span(
+    db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
+) -> None:
+    """`mentioned` is not `evidenced`, but it is not disqualifying: the verdict rides on it."""
+    document = (
+        "SUMMARY\n\n"
+        "Backend engineer with five years of experience.\n\n"
+        "EXPERIENCE\n\n"
+        "At the Senior engineer meetup I learned about Kubernetes.\n\n"
+        "SKILLS\n\n"
+        "PostgreSQL.\n"
+    )
+    profile_result = LLMProfile(
+        skills=[
+            LLMSkill(
+                name="Kubernetes",
+                evidence=LLMEvidence(
+                    quote="At the Senior engineer meetup I learned about Kubernetes."
+                ),
+            ),
+            LLMSkill(name="PostgreSQL", evidence=LLMEvidence(quote="PostgreSQL.")),
+        ],
+        roles=[],
+        years=LLMYears(
+            value=5,
+            evidence=LLMEvidence(quote="Backend engineer with five years of experience."),
+        ),
+        education=[],
+        certifications=[],
+    )
+    model = ScriptedModel(
+        {
+            LLMProfile: profile_result,
+            LLMJudgements: {"judgements": [{"index": 1, "strength": "mentioned"}]},
+        }
+    )
+
+    result = await extract_profile(db, job_id=job_id, documents=[_document(document)], model=model)
+
+    skill = next(item for item in result.skills if item.name == "Kubernetes")
+    assert skill.evidence.judgement is not None
+    assert skill.evidence.judgement.strength == "mentioned"
+    assert skill.evidence.judgement.trigger == "title"
+    assert result.prompt_versions == {"profile": "p2", "judgement": "j1"}
+    assert not any("'Kubernetes'" in warning for warning in result.warnings)
+
+
+async def test_an_unanswered_span_is_excluded_and_named(
+    db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
+) -> None:
+    """A verdict that never arrives is not a pass: the same exclusion policy as a bad quote."""
+    model = ScriptedModel({LLMProfile: _negated_profile(), LLMJudgements: {"judgements": []}})
+
+    profile = await extract_profile(
+        db, job_id=job_id, documents=[_document(NEGATED_DOCUMENT)], model=model
+    )
+
+    assert {skill.name for skill in profile.skills} == {"PostgreSQL"}
+    warning = next(warning for warning in profile.warnings if "'Kubernetes'" in warning)
+    assert "did not resolve" in warning
+
+
+def test_the_report_carries_the_judgement_beside_the_match() -> None:
+    """The payload keeps its keys plus `judgements`, and each verdict names its span (T-066)."""
+    from app.analysis import build_report, catalogue_certs, certification_report
+    from app.analysis.narrative import Narrative
+    from app.analysis.report import REPORT_KEYS
+    from app.catalog.seed import build_catalog
+    from app.matching import Canonicaliser, build_match_table
+    from app.schemas.profile import CandidateProfile, Evidence, Judgement, Skill, YearsOfExperience
+    from app.schemas.requirements import Requirements, SkillRequirement
+    from app.scoring import score_match_table
+
+    cv = (
+        "Python engineer with five years of experience. "
+        "At the Senior engineer meetup I learned about Kubernetes."
+    )
+    jd = "Required: Python and Kubernetes."
+    catalogue = build_catalog()
+
+    def evidence(needle: str, artifact: str) -> Evidence:
+        start = cv.index(needle)
+        return Evidence(
+            artifact=artifact,
+            span=f"chars {start}-{start + len(needle)}",
+            char_start=start,
+            char_end=start + len(needle),
+            page=1,
+        )
+
+    kubernetes = evidence("Kubernetes", "cv.pdf").model_copy(
+        update={"judgement": Judgement(strength="mentioned", trigger="title")}
+    )
+    profile = CandidateProfile(
+        skills=[
+            Skill(name="Python", evidence=evidence("Python", "cv.pdf")),
+            Skill(name="Kubernetes", evidence=kubernetes),
+        ],
+        roles=[],
+        years=YearsOfExperience(value=5, evidence=evidence("five years", "cv.pdf")),
+    )
+    requirements = Requirements(
+        skills=[
+            SkillRequirement(name="Python", required=True, evidence=evidence("Python", "jd.txt")),
+            SkillRequirement(
+                name="Kubernetes", required=True, evidence=evidence("Kubernetes", "jd.txt")
+            ),
+        ],
+        min_years=None,
+        certifications=[],
+    )
+    table = build_match_table(
+        profile=profile, requirements=requirements, canonicaliser=Canonicaliser(catalogue)
+    )
+    payload = build_report(
+        job_id=uuid.uuid4(),
+        table=table,
+        score=score_match_table(table),
+        certification=certification_report(
+            requirements=requirements,
+            profile=profile,
+            catalogue=catalogue_certs(catalogue),
+            jd_text=jd,
+        ),
+        narrative=Narrative(fit_summary="A plain read.", tips=[]),
+        catalogue_rows=catalogue,
+        cv_text=cv,
+        jd_text=jd,
+        models={"worker": "fake-worker"},
+    )
+
+    assert set(payload) == REPORT_KEYS
+    assert "judgements" in REPORT_KEYS
+    assert payload["judgements"] == [
+        {
+            "skill": "kubernetes",
+            "strength": "mentioned",
+            "trigger": "title",
+            "doc_evidence": "Kubernetes",
+        }
+    ]
+    # The match itself is unchanged by the verdict: it is still a matched requirement.
+    assert "kubernetes" in {entry["skill"] for entry in payload["matched"]}

@@ -92,6 +92,12 @@ class Settings(BaseSettings):
     # chains (T-025, T-063)
     requirements_max_chars: int = 48000
 
+    # the ambiguity triage (T-066): the judgement call sees only the spans a rule cannot read, never
+    # the document. The cap keeps that one call small — when the triage hands it more, the extra
+    # spans are excluded and named (the triggers are too broad, not the prompt too short).
+    ambiguity_max_spans: int = 12
+    ambiguity_context_chars: int = 600
+
     dependency_timeout_seconds: float = 2.5
 
     @property

@@ -28,3 +28,39 @@ def profile_messages(document_text: str) -> list[BaseMessage]:
         SystemMessage(content=PROFILE_SYSTEM_PROMPT),
         HumanMessage(content=document_text),
     ]
+
+
+# --- the judgement call (T-066) ------------------------------------------------------------------
+#
+# The prompt carries **only** what the deterministic triage handed it: a claim, the rule that made
+# its sentence ambiguous, and the sentence itself. It never carries the document.
+
+JUDGEMENT_PROMPT_VERSION = "j1"
+
+JUDGEMENT_SYSTEM_PROMPT = """You read single sentences from a resume and decide how each named
+item is supported.
+
+For every item below, return one verdict with the item's number as `index`:
+- "evidenced": the sentence says the person did, built, shipped, used, maintained or led it.
+- "mentioned": the sentence names it without claiming the person used it - a meetup attended, an
+  interest, a plan, a product they bought.
+- "negated": the sentence says the person did not use it or lacks it, or the item is really an
+  employer name or a job title rather than a skill.
+
+Return every item exactly once, in order, and nothing else. Do not explain your answer and do not
+quote anything beyond the item's own sentence."""
+
+
+def judgement_messages(items: list[tuple[int, str, str, str]]) -> list[BaseMessage]:
+    """The small request: `(number, claim, trigger, sentence)` per ambiguous span, numbered 1..N."""
+    lines = ["Items to judge:", ""]
+    for number, claim, trigger, sentence in items:
+        lines.append(f"Item {number}")
+        lines.append(f"claim: {claim}")
+        lines.append(f"ambiguous because: {trigger}")
+        lines.append(f"sentence: {sentence}")
+        lines.append("")
+    return [
+        SystemMessage(content=JUDGEMENT_SYSTEM_PROMPT),
+        HumanMessage(content="\n".join(lines).strip()),
+    ]

@@ -1,10 +1,10 @@
 # T-066 · The ambiguity triage and the judgement call
 
-- status: ready
+- status: review
 - quest: Q6
 - depends: T-064
-- owner: -
-- updated: 2026-11-18
+- owner: s-20261119-1403
+- updated: 2026-11-19
 - files: apps/ai/app/chains/support.py, apps/ai/app/chains/profile.py, apps/ai/app/prompts/profile.py, apps/ai/app/schemas/profile.py, apps/ai/app/core/config.py, apps/ai/tests/chains/test_profile.py, apps/ai/tests/chains/test_evidence.py
 
 ## Goal
@@ -30,21 +30,21 @@ resolves exactly those.
 
 ## Done when
 
-- [ ] `docker compose exec ai pytest -q tests/chains` → all pass, plus the new cases
-- [ ] The triage is **deterministic**: a span next to a negation pattern, inside a detected employer
+- [x] `docker compose exec ai pytest -q tests/chains` → all pass, plus the new cases
+- [x] The triage is **deterministic**: a span next to a negation pattern, inside a detected employer
       name, or beside a title-level word is marked ambiguous — and a test asserts each of the three
       triggers fires
-- [ ] A CV saying *"I have never used Kubernetes"* does **not** produce a matched Kubernetes skill —
+- [x] A CV saying *"I have never used Kubernetes"* does **not** produce a matched Kubernetes skill —
       the ambiguity call judges the span and the claim is excluded and **named** in `warnings`
-- [ ] The judgement call is **small**: the prompt contains only the ambiguous spans and their
+- [x] The judgement call is **small**: the prompt contains only the ambiguous spans and their
       surrounding sentences, and a test asserts the prompt is **far smaller** than the document
-- [ ] A CV with **no** ambiguous spans makes **no** judgement call at all — asserted by counting the
+- [x] A CV with **no** ambiguous spans makes **no** judgement call at all — asserted by counting the
       model calls
-- [ ] The judgement's verdict is stored with the span, and the report renders the judgement (not just
+- [x] The judgement's verdict is stored with the span, and the report renders the judgement (not just
       "matched" or "missing") — the report payload keeps its existing key set plus the new one, and
       `REPORT_KEYS` is updated with it
-- [ ] `docker compose exec ai ruff check .` → clean
-- [ ] `docker compose exec ai ruff format --check .` → clean
+- [x] `docker compose exec ai ruff check .` → clean
+- [x] `docker compose exec ai ruff format --check .` → clean
 
 ## Files you may touch
 
@@ -106,11 +106,68 @@ resolves exactly those.
 
 ## Work log
 
+- 2026-11-19 s-20261119-1403: claimed. Added the deterministic triage (`sentence_bounds`,
+  `ambiguity_trigger`, `ambiguous_span`, `judgement_warning`) to `chains/support.py`; `Judgement`
+  on `Evidence` plus `LLMJudgement`/`LLMJudgements`; the `j1` prompt; `_judge_ambiguities` in the
+  profile chain; `ambiguity_max_spans` / `ambiguity_context_chars`; the `judgements` payload key.
+  15 tests added (9 triage, 6 chain/report). Rebuild + full ai suite + golden + api + drift: green.
+
 ## Report
 
-### 2026-11-18 · worker s-0000
+### 2026-11-19 · worker s-20261119-1403
 
 - changed:
-- verified:
+  - `apps/ai/app/chains/support.py` — the deterministic triage: `NEGATION_TRIGGER` /
+    `EMPLOYER_TRIGGER` / `TITLE_TRIGGER`, `sentence_bounds`, `ambiguity_trigger` (false friends
+    masked first; employer markers matched **capitalised only**; `engineer`/`developer` excluded
+    from the title list), `ambiguous_span` (sentence capped by `ambiguity_context_chars`) and
+    `judgement_warning` for the exclusion copy.
+  - `apps/ai/app/chains/profile.py` — `_ask_judge` (one `judge_ambiguity` call, `role="judge"`,
+    prompt redacted with `redact_messages`) and `_judge_ambiguities` (early return when the set is
+    empty; cap; `negated` / unanswered / failed → dropped and named; `evidenced` / `mentioned` kept
+    with the verdict on the `Evidence`; `prompt_versions["judgement"] = "j1"` only when the call
+    was made). `extract_profile(..., model=...)` now also drives the judge, so tests stay offline.
+  - `apps/ai/app/schemas/profile.py` — `JudgementStrength`, `Judgement`, `Evidence.judgement`
+    (optional), `LLMJudgement`, `LLMJudgements`.
+  - `apps/ai/app/prompts/profile.py` — `JUDGEMENT_PROMPT_VERSION = "j1"`,
+    `JUDGEMENT_SYSTEM_PROMPT`, `judgement_messages` (claims + triggers + sentences only).
+  - `apps/ai/app/core/config.py` — `ambiguity_max_spans = 12`, `ambiguity_context_chars = 600`.
+  - `apps/ai/app/analysis/report.py` — `_judgement_entries` and the new top-level `judgements`
+    key (skill, strength, trigger, the document's own span), added to `REPORT_KEYS`.
+  - `apps/ai/tests/chains/test_evidence.py` — 9 triage tests: each trigger fires, an ordinary
+    sentence and the three false friends do not, lower-case "systems/solutions/group" is not an
+    employer, sentence bounds are the document's own offsets, two runs are equal, the cap keeps
+    the span and the negating word.
+  - `apps/ai/tests/chains/test_profile.py` — `ScriptedModel` (one result per schema) plus 6 tests:
+    negated skill excluded + named + two ledger rows (`extract_profile`, `judge_ambiguity`,
+    `role=judge`); the judgement prompt is < 2 000 chars against a > 30 000-char document and does
+    not contain the ordinary lines; no ambiguous span → exactly one call and `{"profile": "p2"}`;
+    `mentioned` is kept with `judgement` on the evidence and `j1` in `prompt_versions`; an
+    unanswered item is excluded and named; the report carries `judgements` beside the match with
+    `set(payload) == REPORT_KEYS`.
+- verified (real output):
+  - `docker compose exec ai pytest -q tests/chains` → `80 passed, 3 skipped in 5.89s`
+  - `docker compose exec ai pytest -q` (keys emptied) → `394 passed, 9 skipped in 44.31s`
+  - `docker compose exec ai pytest -q tests/golden` → `18 passed`; `verdict: PASS (no metric below
+    its baseline)`, all six metrics `1.000`
+  - `docker compose exec api pytest -q` → `86 passed in 15.23s`
+  - `docker compose exec ai ruff check .` → `All checks passed!`
+  - `docker compose exec ai ruff format --check .` → `131 files already formatted`
+  - `./scripts/check-drift.ps1` → `api MATCH`, `ai MATCH`, `worker MATCH`; `no drift`
 - issues:
-- next:
+  - **`call_model` was not used**, because it takes plain messages and cannot carry
+    `with_structured_output`. The judgement goes through `record_model_call`, the same helper the
+    other chains use, which writes `llm_calls` via `record_llm_call` — so `/ops` and the budget
+    guard see it (the test asserts the row's step and `role="judge"`). This is the one deviation
+    from the task's research note.
+  - **A failed judgement call is not retried**; it is the exclusion path (dropped + named + one
+    `ok=False` row). Retrying would double a call whose only purpose is to keep a claim.
+  - The triage's `_TITLE` list includes `architect` (a certification named as a skill is T-047's
+    trap) and excludes `engineer` / `developer` (the common case, not a signal).
+  - **Out of scope, for the manager:** `apps/ai/app/evaluation/report_schema.py` still says "the
+    16 keys of `docs/API.md` §4" (it is 19 now, and `extra="allow"` so nothing breaks), and
+    `docs/API.md` §4 does not document `judgements` yet. Both belong to the docs task, not this one.
+- next: **T-068** (one structured JD call) then **T-067** (two signals, one verdict), which can
+  reuse `ambiguous_span` from `chains/support.py` on the scan's candidate list; the web page still
+  does not render `judgements` (explicitly out of scope).
+

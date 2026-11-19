@@ -91,6 +91,150 @@ def exclusion_warning(kind: str, label: str) -> str:
     return f"Excluded {label!r} from {kind}: its claim is not supported by the quote it cited."
 
 
+def judgement_warning(kind: str, label: str, trigger: str, *, reason: str) -> str:
+    """The warning for an ambiguous item the judgement did not keep (T-066).
+
+    `reason` is `"negated"` (the sentence denies the claim) or `"unanswered"` (the call failed or
+    skipped it). The claim is named in the user's own payload; the sentence is never echoed.
+    """
+    if reason == "negated":
+        detail = f"the sentence around it denies it ({trigger})"
+    else:
+        detail = f"it sits in an ambiguous sentence ({trigger}) the judgement did not resolve"
+    return f"Excluded {label!r} from {kind}: {detail}."
+
+
+# --- the ambiguity triage (T-066) ----------------------------------------------------------------
+#
+# A deterministic scan (and a quote matcher) reads a string, not a sentence: "I have never used
+# Kubernetes" and "Kubernetes Studio (my employer)" both contain the name. The triage marks the
+# spans a rule cannot decide; **one** small model call then judges exactly those, and a verdict of
+# `negated` (or no verdict at all) drops the item and names it — never guesses.
+
+NEGATION_TRIGGER = "negation"
+EMPLOYER_TRIGGER = "employer"
+TITLE_TRIGGER = "title"
+
+#: Phrases that carry a negation word but deny nothing. Removed before the negation pattern runs, so
+#: "not only", "not just" and "not sure" do not make an ordinary sentence ambiguous.
+_NEGATION_FALSE_FRIENDS = (
+    "not only",
+    "not just",
+    "not merely",
+    "not to mention",
+    "whether or not",
+    "no doubt",
+    "no matter",
+    "not sure",
+    "nothing but",
+)
+
+#: A negation is a **word**, never a substring: `not` inside `notable` denies nothing.
+_NEGATION = re.compile(
+    r"\b(?:never|no|none|nothing|nobody|neither|nor|not|without|cannot|can't|won't|"
+    r"don't|doesn't|didn't|isn't|aren't|wasn't|weren't|haven't|hasn't|hadn't|"
+    r"wouldn't|shouldn't|couldn't|unfamiliar|lacks?|lacking)\b",
+    re.IGNORECASE,
+)
+
+#: An organisation marker, **capitalised on purpose**: "React Native Studio" and "Acme Systems" are
+#: names, while "our systems" and "the group" are ordinary prose. Case-sensitive is the narrow rule.
+_EMPLOYER_MARKER = re.compile(
+    r"\b(?:Inc|Ltd|LLC|LLP|GmbH|Corp|Corporation|Company|Consulting|Agency|Labs?|"
+    r"Studios?|Systems|Solutions|Technologies|Group|Partners|Associates|Holdings)\b"
+)
+_MY_EMPLOYER = re.compile(r"\bmy employer\b", re.IGNORECASE)
+
+#: Title-level words. `engineer` and `developer` are deliberately **not** here: they are the common
+#: case, and treating every engineer line as ambiguous would make the judgement call the whole scan.
+_TITLE = re.compile(
+    r"\b(?:senior|sr|junior|jr|lead|principal|staff|head|chief|director|manager|intern|"
+    r"architect|president|vp|cto|ceo)\b",
+    re.IGNORECASE,
+)
+
+#: What ends a sentence for the triage's scope. A newline ends the unit a claim sits in.
+_SENTENCE_END = ".!?\n"
+
+
+@dataclass(frozen=True)
+class Ambiguous:
+    """A span a deterministic rule cannot decide, with the sentence that made it ambiguous."""
+
+    start: int
+    end: int
+    sentence: str
+    trigger: str
+
+
+def sentence_bounds(text: str, start: int, end: int) -> tuple[int, int]:
+    """The sentence around a span: from the previous terminator to the next one, inclusive.
+
+    The bounds are the document's own offsets, so the judgement call can quote the sentence and the
+    report can still point at the span. Whitespace at the edges is trimmed, the terminator kept.
+    """
+    begin = max(0, min(len(text), start))
+    while begin > 0 and text[begin - 1] not in _SENTENCE_END:
+        begin -= 1
+    while begin < end and text[begin].isspace():
+        begin += 1
+
+    stop = max(begin, min(len(text), end))
+    while stop < len(text) and text[stop] not in _SENTENCE_END:
+        stop += 1
+    if stop < len(text):
+        stop += 1
+    while stop > end and text[stop - 1].isspace():
+        stop -= 1
+    return begin, stop
+
+
+def ambiguity_trigger(sentence: str) -> str | None:
+    """Which deterministic rule makes this sentence ambiguous, or `None`.
+
+    Order matters and is fixed: negation, then an employer name, then a title-level word. The same
+    sentence always gets the same trigger — no model is consulted here.
+    """
+    lowered = sentence.lower()
+    for phrase in _NEGATION_FALSE_FRIENDS:
+        lowered = lowered.replace(phrase, " ")
+    if _NEGATION.search(lowered):
+        return NEGATION_TRIGGER
+    if _EMPLOYER_MARKER.search(sentence) or _MY_EMPLOYER.search(sentence):
+        return EMPLOYER_TRIGGER
+    if _TITLE.search(sentence):
+        return TITLE_TRIGGER
+    return None
+
+
+def ambiguous_span(
+    text: str, start: int, end: int, *, max_context_chars: int | None = None
+) -> Ambiguous | None:
+    """The span and its sentence when a rule cannot decide it; `None` for an ordinary sentence.
+
+    The sentence is capped (a text layer can have no terminator for a whole page): the window keeps
+    the span and the trigger, so the prompt stays small. The cap is a setting, not a judgement.
+    """
+    begin, stop = sentence_bounds(text, start, end)
+    limit = max_context_chars or get_settings().ambiguity_context_chars
+    if stop - begin > limit:
+        begin = max(begin, start - limit // 3)
+        stop = min(stop, begin + limit)
+        if stop < end:
+            stop = end
+            begin = max(0, stop - limit)
+        while begin < end and text[begin].isspace():
+            begin += 1
+        while stop > end and text[stop - 1].isspace():
+            stop -= 1
+
+    sentence = text[begin:stop]
+    trigger = ambiguity_trigger(sentence)
+    if trigger is None:
+        return None
+    return Ambiguous(start=start, end=end, sentence=sentence, trigger=trigger)
+
+
 @dataclass(frozen=True)
 class Page:
     text: str

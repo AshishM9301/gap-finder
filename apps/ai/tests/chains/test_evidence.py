@@ -7,7 +7,18 @@ points at the **original** text (the report shows the span).
 
 import pytest
 
-from app.chains.support import EvidenceError, Page, resolve_evidence
+from app.chains.support import (
+    EMPLOYER_TRIGGER,
+    NEGATION_TRIGGER,
+    TITLE_TRIGGER,
+    Ambiguous,
+    EvidenceError,
+    Page,
+    ambiguity_trigger,
+    ambiguous_span,
+    resolve_evidence,
+    sentence_bounds,
+)
 
 TEXT = (
     "Fictional resume for the locator check.\n\n"
@@ -161,3 +172,93 @@ def test_a_squeezed_quote_with_a_different_word_is_still_rejected() -> None:
             _pages(RESUME_RUNS),
             RESUME_RUNS,
         )
+
+
+# --- T-066: the deterministic triage — three triggers, and its false friends ---------------------
+
+
+def _span(text: str, needle: str) -> tuple[int, int]:
+    start = text.index(needle)
+    return start, start + len(needle)
+
+
+def test_a_negation_near_the_span_marks_it_ambiguous() -> None:
+    text = "I have never worked with Kubernetes."
+
+    found = ambiguous_span(text, *_span(text, "Kubernetes"))
+
+    assert found is not None
+    assert found.trigger == NEGATION_TRIGGER
+    assert found.sentence == text
+
+
+def test_an_employer_name_marks_the_span_ambiguous() -> None:
+    text = "React Native Studio (my employer) shipped the app."
+
+    found = ambiguous_span(text, *_span(text, "React Native"))
+
+    assert found is not None
+    assert found.trigger == EMPLOYER_TRIGGER
+
+
+def test_a_title_level_word_marks_the_span_ambiguous() -> None:
+    text = "Senior engineer who used Kubernetes daily."
+
+    found = ambiguous_span(text, *_span(text, "Kubernetes"))
+
+    assert found is not None
+    assert found.trigger == TITLE_TRIGGER
+
+
+def test_an_ordinary_sentence_is_not_ambiguous() -> None:
+    text = "Built services with Kubernetes and Helm."
+
+    assert ambiguous_span(text, *_span(text, "Kubernetes")) is None
+
+
+def test_a_negation_false_friend_is_not_a_denial() -> None:
+    """`not only`, `not just` and `not sure` carry a negation word but deny nothing (T-066)."""
+    for sentence in (
+        "Kubernetes, not only Docker, was used.",
+        "Kubernetes is not just a tool, it is a platform.",
+        "Kubernetes is notable for its scheduler.",
+    ):
+        assert ambiguity_trigger(sentence) is None, sentence
+
+
+def test_lower_case_ordinary_words_are_not_employers() -> None:
+    text = "Built systems and solutions for the group with Kubernetes."
+
+    assert ambiguous_span(text, *_span(text, "Kubernetes")) is None
+
+
+def test_the_sentence_bounds_are_the_documents_own_offsets() -> None:
+    text = "Built with Kubernetes.\nThen moved on."
+
+    begin, stop = sentence_bounds(text, *_span(text, "Kubernetes"))
+
+    assert text[begin:stop] == "Built with Kubernetes."
+    assert begin == 0
+
+
+def test_the_triage_is_deterministic() -> None:
+    text = "I have never worked with Kubernetes."
+
+    first = ambiguous_span(text, *_span(text, "Kubernetes"))
+    second = ambiguous_span(text, *_span(text, "Kubernetes"))
+
+    assert first == second
+    assert isinstance(first, Ambiguous)
+
+
+def test_a_sentence_with_no_terminator_is_capped_around_the_span() -> None:
+    """A text layer can run for a page without a full stop; the prompt must stay small."""
+    text = "I have never used Kubernetes and " + ("more context " * 500)
+    start, end = _span(text, "Kubernetes")
+
+    found = ambiguous_span(text, start, end, max_context_chars=200)
+
+    assert found is not None
+    assert "Kubernetes" in found.sentence
+    assert "never" in found.sentence
+    assert len(found.sentence) <= 200
