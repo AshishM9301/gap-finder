@@ -132,7 +132,7 @@ SECTION_LABEL_TEMPLATE = "[[section: {label}]]"
 SECTION_LABEL_LINE = re.compile(r"^\[\[section: .*\]\]\n", re.MULTILINE)
 
 
-def labelled_text(pages: list[Page]) -> str:
+def labelled_text(text: str) -> str:
     """The document as the model should read it: its body **verbatim**, labelled per section.
 
     Two artifacts, never one (T-062): `pages`/`full_text` stay byte-for-byte the document — that is
@@ -141,26 +141,29 @@ def labelled_text(pages: list[Page]) -> str:
     so stripping the label lines returns the verbatim text exactly and every section's body is the
     document's own words.
 
-    A document with no detected heading is returned unchanged.
+    Call it with the text the model will **actually receive** — the `read_window` prefix (T-063),
+    never the whole document — so a heading in the part that was not read is not claimed, and the
+    cut point does not move because of a label.
+
+    A text with no detected heading is returned unchanged.
     """
-    full_text = "\n\n".join(page.text for page in pages)
-    sections = detect_sections(full_text)
+    sections = detect_sections(text)
     if not sections:
-        return full_text
+        return text
 
     parts: list[str] = []
     cursor = 0
     for section in sections:
         if section.start > cursor:
-            parts.append(full_text[cursor : section.start])
+            parts.append(text[cursor : section.start])
         parts.append(SECTION_LABEL_TEMPLATE.format(label=section.label) + "\n")
         cursor = section.start
-    parts.append(full_text[cursor:])
+    parts.append(text[cursor:])
     return "".join(parts)
 
 
 def strip_section_labels(text: str) -> str:
-    """The labelled text minus its label lines — byte-for-byte the verbatim document."""
+    """The labelled text minus its label lines — byte-for-byte the text it was built from."""
     return SECTION_LABEL_LINE.sub("", text)
 
 

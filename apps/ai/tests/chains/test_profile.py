@@ -8,7 +8,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.chains.profile import ProfileExtractionError, extract_profile
-from app.chains.support import ReadWindow, read_window
+from app.chains.support import ReadWindow, read_window, strip_section_labels
 from app.core.config import get_settings
 from app.db.models import LLMCall
 from app.db.session import async_session_factory
@@ -412,13 +412,82 @@ async def test_a_thirty_thousand_character_cv_is_read_whole(
 async def test_a_document_under_the_budget_is_unchanged(
     db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
 ) -> None:
-    """Nothing moves for a short document: the same bytes, the same prompt, no warning (T-063)."""
+    """Nothing moves for a short document: the same bytes, plus the label lines (T-062/T-063)."""
     model = FakeModel(_valid_profile())
 
     profile = await extract_profile(db, job_id=job_id, documents=[_document()], model=model)
 
-    assert model.messages[-1].content == profile_messages(redact_text(DOCUMENT))[1].content
+    sent = model.messages[-1].content
+    assert strip_section_labels(sent) == profile_messages(redact_text(DOCUMENT))[1].content
+    assert "[[section:" in sent
     assert profile.warnings == []
+
+
+# --- T-062's missing half: the labels reach the model's actual message ----------------------------
+
+
+async def test_the_model_receives_the_labelled_document(
+    db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
+) -> None:
+    """At the call site, not just at the function: the prompt carries the sections (T-062)."""
+    model = FakeModel(_valid_profile())
+
+    await extract_profile(db, job_id=job_id, documents=[_document()], model=model)
+
+    sent = model.messages[-1].content
+    assert "[[section: SUMMARY]]" in sent
+    assert "[[section: SKILLS]]" in sent
+    assert "[[section: EXPERIENCE]]" in sent
+    # The body is the document's own words: the labels are lines, not a rewrite.
+    assert strip_section_labels(sent) == DOCUMENT
+
+
+async def test_a_label_is_never_evidence_but_the_heading_is(
+    db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
+) -> None:
+    """The two artifacts stay apart at the call site: the model cannot cite the tool's own line."""
+    profile = _valid_profile()
+    # The model quotes the label syntax instead of the document...
+    profile.skills[0] = LLMSkill(
+        name="Kubernetes", evidence=LLMEvidence(quote="[[section: SKILLS]]")
+    )
+    # ...and the heading itself, which is document text.
+    profile.skills[1] = LLMSkill(name="SKILLS", evidence=LLMEvidence(quote="SKILLS"))
+
+    result = await extract_profile(
+        db, job_id=job_id, documents=[_document()], model=FakeModel(profile)
+    )
+
+    names = {skill.name for skill in result.skills}
+    assert "Kubernetes" not in names
+    assert any("'Kubernetes'" in warning for warning in result.warnings)
+    assert "SKILLS" in names
+    skill = next(item for item in result.skills if item.name == "SKILLS")
+    assert DOCUMENT[skill.evidence.char_start : skill.evidence.char_end] == "SKILLS"
+
+
+async def test_a_truncated_document_is_labelled_without_moving_the_cut(
+    db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
+) -> None:
+    """T-063's window and T-062's labels compose: same cut point, same `<n>`, plus the labels."""
+    text = _sections_text()
+    limit = text.index("EDUCATION")
+    model = FakeModel(_sections_profile())
+
+    profile = await extract_profile(
+        db,
+        job_id=job_id,
+        documents=[_document(text)],
+        model=model,
+        max_chars=limit,
+    )
+
+    sent = model.messages[-1].content
+    assert "[[section: SUMMARY]]" in sent
+    assert "[[section: EXPERIENCE]]" in sent
+    assert "EDUCATION" not in sent  # the dropped tail stays dropped
+    assert strip_section_labels(sent) == text[:limit]  # the same cut T-063 chose
+    assert profile.warnings[0] == f"document_truncated:{len(text) - limit}"
 
 
 def _sections_text() -> str:

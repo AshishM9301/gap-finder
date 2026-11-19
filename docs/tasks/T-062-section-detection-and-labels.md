@@ -1,10 +1,10 @@
 # T-062 · Section detection and labels
 
-- status: ready
+- status: review
 - quest: Q6
 - depends: T-061
-- owner: -
-- updated: 2026-11-18 16:00
+- owner: s-20261119-1008
+- updated: 2026-11-19 10:08
 - files: apps/ai/app/retrieval/chunking.py, apps/ai/app/chains/support.py, apps/ai/app/chains/profile.py, apps/ai/app/chains/requirements.py, apps/ai/app/parsers/base.py, apps/ai/app/core/config.py, apps/ai/tests/retrieval/test_chunking.py, apps/ai/tests/parsers/test_parsers.py, apps/ai/tests/chains/test_profile.py, apps/ai/tests/chains/test_requirements.py
 
 ## Goal
@@ -20,8 +20,9 @@ labels them, so the code and the model both know which part of the document they
 
 - `apps/ai/app/retrieval/chunking.py` — `_looks_like_heading` (the ≥80 % uppercase heuristic that
   misses "Experience") and `_section_for` (which searches only **within the page**).
-- `apps/ai/app/chains/support.py` — `pages_from_documents`, which is what builds the text the model
-  reads.
+- `apps/ai/app/chains/support.py` — `pages_from_documents` builds the text, and since T-063 the text
+  the model reads is `read_window(full_text, limit)` (a section-aligned prefix). The labels are
+  applied to **that** string; `pages`/`full_text` stay the verbatim document.
 - `apps/ai/app/parsers/base.py` — where the page metadata is created.
 - `docs/tasks/T-047-the-chain-must-survive-a-real-resume.md` — the failure this fixes.
 
@@ -38,15 +39,18 @@ labels them, so the code and the model both know which part of the document they
 - [x] The section is **carried across a page break**: a heading on page 1 labels a chunk on page 2 →
       `test_a_heading_on_page_one_labels_a_chunk_on_page_two` (the heading is found once over the
       assembled text, so page 2's chunks carry `section == "Experience"`).
-- [ ] **NOT MET in the live prompt.** The labelled text exists, is tested, and *is* what the prompt
-      builder turns into the model's message — but the two chains still call it with the **verbatim**
-      text. Wiring it is one line in `chains/profile.py` and `chains/requirements.py`
-      (`redact_text(labelled_text(pages))`), and both files are in this task's **Do not touch** list
-      ("the prompts change in a later task", and they are T-063's files). The evidence that exists:
-      `labelled_text(pages)` puts `[[section: …]]` at each heading, `strip_section_labels(labelled) ==
-      full_text` (the body is verbatim), and
-      `test_the_model_text_carries_the_labels_and_the_body_stays_verbatim` feeds it through the real
-      `profile_messages()` and asserts the label is in the prompt and the body is the document's.
+- [x] **MET — 2026-11-19 rework.** Both chains feed the model the **labelled** text:
+      `prompt_text = redact_text(labelled_text(window.text))` in `chains/profile.py` and
+      `chains/requirements.py`. The labels are applied **after** T-063's cut, to the window the model
+      actually receives, so the cut point does not move and `document_truncated:<n>` keeps its
+      meaning. Asserted at the **call site**, not at the function:
+      `test_the_model_receives_the_labelled_document` (the human message carries
+      `[[section: SUMMARY|SKILLS|EXPERIENCE]]` and `strip_section_labels(message) == DOCUMENT`),
+      `test_a_label_is_never_evidence_but_the_heading_is` (a quote of `[[section: SKILLS]]` is
+      excluded and named; a quote of `SKILLS` resolves to the heading's own span),
+      `test_a_truncated_document_is_labelled_without_moving_the_cut`
+      (`strip_section_labels(message) == text[:limit]`, same `document_truncated:<n>`) and
+      `test_the_model_receives_the_labelled_jd` on the JD side.
 - [x] The section label is **never** part of the text the quote locator searches → the labels live
       in a second artifact; `test_the_locator_never_searches_the_labels` asserts that a quote of the
       heading itself still locates (`"Experience\n\n"` → its exact span) and that
@@ -58,16 +62,20 @@ labels them, so the code and the model both know which part of the document they
 ## Files you may touch
 
 - `apps/ai/app/retrieval/chunking.py`
-- `apps/ai/app/chains/support.py`
+- `apps/ai/app/chains/support.py`, `apps/ai/app/chains/profile.py`, `apps/ai/app/chains/requirements.py`
+  (widened by the manager's review: the labels have to reach the model's prompt)
 - `apps/ai/app/parsers/base.py`
 - `apps/ai/app/core/config.py` (new settings only)
-- `apps/ai/tests/retrieval/test_chunking.py`, `apps/ai/tests/parsers/test_parsers.py`
+- `apps/ai/tests/retrieval/test_chunking.py`, `apps/ai/tests/parsers/test_parsers.py`,
+  `apps/ai/tests/chains/test_profile.py`, `apps/ai/tests/chains/test_requirements.py`
 - new fixtures under `apps/ai/tests/retrieval/fixtures/`
 
 ## Do not touch
 
 - `apps/ai/app/matching/**`, `apps/ai/app/scoring/**` — the score does not change
-- `apps/ai/app/chains/profile.py`, `requirements.py` — the prompts change in a later task
+- `apps/ai/app/prompts/**` — the prompt **text** is not what this task changes; the document a chain
+  hands it is. (A sentence explaining `[[section: …]]` to the model is a prompt-version change and a
+  later decision — see the report.)
 - `apps/web/**` — the report page does not render section labels yet
 
 ## Notes / gotchas
@@ -249,4 +257,92 @@ worker — and the contradiction is mine. The scope is therefore widened to thos
 
 **Everything else is accepted and must not be undone** — the structural detector, the cross-page
 carry, the per-page section metadata, the two-artifact design, and the shape rules.
+
+## Work log (continued)
+
+- 2026-11-19 s-20261119-1008: rework from the manager's review. The labels are now in the message the
+  chains send, applied to **T-063's window** (not the whole document) so the cut point and
+  `document_truncated:<n>` cannot move; `labelled_text` takes the text it labels instead of the pages.
+  Four call-site tests, plus one live extraction to prove the model does not quote the label lines.
+
+## Report (continued)
+
+### 2026-11-19 · worker s-20261119-1008 — the rework (the labels reach the model)
+
+**The order of the two tasks solved the truncation problem.** T-063 landed between the review and
+this rework, and it is the better half of the answer: `read_window` already chooses the cut **between
+sections**, so `labelled_text` is applied to the string the model actually receives and nothing moves.
+The cut point, `document_truncated:<n>` and the T-063 tests are untouched.
+
+Fix item by item:
+
+1. **The chains feed the model the labelled text** — `prompt_text = redact_text(labelled_text(window.text))`
+   in `chains/profile.py` and `chains/requirements.py`. `labelled_text(text)` lost its `pages`
+   parameter: it now labels whatever text it is given, which is the window. The sections are therefore
+   detected **in the text the model receives**, exactly as the review requires; a heading in the part
+   that was not read is never claimed as a section.
+2. **The call-site test** — `test_the_model_receives_the_labelled_document`: the stub model's human
+   message carries `[[section: SUMMARY]]`, `[[section: SKILLS]]`, `[[section: EXPERIENCE]]`, and
+   `strip_section_labels(message) == DOCUMENT` (the body is the document's own bytes). Plus
+   `test_a_truncated_document_is_labelled_without_moving_the_cut`:
+   `strip_section_labels(message) == text[:limit]` — the same cut T-063 chose — and
+   `profile.warnings[0] == "document_truncated:<n>"` with the same `n`.
+3. **The locator's guarantee at the call site** — `test_a_label_is_never_evidence_but_the_heading_is`:
+   a skill quoting `"[[section: SKILLS]]"` is **excluded and named** in `warnings` (the analysis
+   returns), while a skill quoting `"SKILLS"` resolves to the heading's own span
+   (`DOCUMENT[start:end] == "SKILLS"`). The two artifacts stay apart.
+4. **The brief's Context** — updated: `pages_from_documents` builds the text; since T-063 the model
+   reads `read_window(full_text, limit)`; the labels are applied to that. `files:` and **Do not touch**
+   were updated too, so the brief no longer contradicts itself (the chains are in scope; `app/prompts/**`
+   is the new "not here" line, with the reason).
+5. **The detection function's test moved with the signature** —
+   `test_the_model_text_carries_the_labels_and_the_body_stays_verbatim` now passes `full_text`, and a
+   new `test_labelling_a_window_never_labels_the_part_that_was_not_read` pins the composition: after a
+   cut at `Education`, `[[section: Summary]]` and `[[section: Experience]]` are present,
+   `Education` is absent, and `strip_section_labels(labelled) == window.text`.
+
+**One T-063 test had to change, and the review is why.** `test_a_document_under_the_budget_is_unchanged`
+asserted the prompt was byte-identical to the pre-T-062 prompt. The review's own rule is *"the same
+document it saw before — the same cut point, the same `<n>` — plus the label lines"*, so it now asserts
+`strip_section_labels(message) == profile_messages(redact_text(DOCUMENT))[1].content` plus
+`"[[section:" in message`: the body is byte-identical, the labels are the only addition.
+
+- **changed**
+  - `apps/ai/app/chains/support.py` — `labelled_text(text)`: labels the given text (was: the pages),
+    with the docstring saying to call it with the `read_window` prefix.
+  - `apps/ai/app/chains/profile.py`, `requirements.py` — `redact_text(labelled_text(window.text))`;
+    module docstrings name the step.
+  - `apps/ai/tests/retrieval/test_chunking.py` — the signature update plus the window test.
+  - `apps/ai/tests/chains/test_profile.py` — 3 call-site tests; the T-063 "unchanged" test now asserts
+    the body-verbatim contract.
+  - `apps/ai/tests/chains/test_requirements.py` — the JD call-site test.
+  - `docs/tasks/T-062-section-detection-and-labels.md` — Context, files, Do-not-touch, this report.
+- **verified** (real output)
+  - `docker compose exec ai pytest -q tests/retrieval tests/chains` → **86 passed, 3 skipped**.
+  - `docker compose exec ai pytest -q` (keys unset) → **355 passed, 9 skipped** (350 before + 5 new);
+    `tests/golden` → **verdict: PASS**, all six metrics **1.000**.
+  - `docker compose exec api pytest -q` → **86 passed**.
+  - `ruff check .` → **All checks passed!**; `ruff format --check .` → **131 files already formatted**.
+  - `./scripts/check-drift.ps1` → **three MATCH** (ai == worker), *"no drift"*, exit 0.
+  - **Live, one real extraction** of a synthetic title-case resume (4 sections: Summary, Experience,
+    Education, Skills): `skills: 7 | roles: 1 | education: 1`, `role titles: ['Senior Backend Engineer']`,
+    `years: 8.0`, **`warnings: []`**. Every skill was found, the title landed in `roles` and not in
+    `skills` (the T-047 trap), and **no item was dropped**, so the model never quoted a label line.
+- **issues**
+  - **The model is not told what `[[section: …]]` means.** The label is self-describing and the live run
+    needed no explanation (no exclusion), but a model that quotes a label line gets that item excluded
+    (visible, never silent). One sentence in `PROFILE_SYSTEM_PROMPT` / `REQUIREMENTS_SYSTEM_PROMPT` plus
+    a version bump (`p2` → `p3`) is the tidy follow-up; `app/prompts/**` was not in this task's files and
+    the prompt version is a golden-dataset decision, so it is left to the manager.
+  - **A mixed-case JD heading is not labelled**: `"Nice to have:"` fails the title-case rule (`have` is a
+    lowercase content word), so only `"Required:"` arrives as a section. Pinned by an assertion in the
+    JD test so nobody "fixes" it by accident; a case-insensitive heading rule is a detector change with
+    its own false positives ("the candidate must have …").
+  - **`document_unread:` and the labels can disagree in wording**: the warning names sections by the
+    detector's labels, which are the document's own headings — the same vocabulary the model sees.
+  - No behavioural claim is made about **accuracy** from the single live run: it is one document, one
+    sample, and it is recorded as a shape ("7 skills, 0 warnings"), not as a metric.
+- **next**: T-064 (the deterministic scan), which reads `detect_sections()` and the labels; T-072 (the
+  page must say what was not read) is the other open thread.
+
 

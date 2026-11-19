@@ -1,11 +1,12 @@
 """extract_profile: parsed documents → a validated `CandidateProfile` with cited spans.
 
 The chain is a fixed sequence: assemble the text, read the largest section-aligned window that fits
-the budget (T-063, recorded when something was left out), redact, one structured model call, then
-resolve every quote to a real character span in the document. A quote that is not in the document —
-even modulo whitespace and dash characters — is a hard error. An **item** whose claim its own quote
-does not support is dropped and named in `warnings` instead: one unsupported label out of fifteen
-must not kill the analysis (T-047). The document's text never enters an exception or a log line.
+the budget (T-063, recorded when something was left out), label its sections for the model (T-062),
+redact, one structured model call, then resolve every quote to a real character span in the
+document. A quote that is not in the document — even modulo whitespace and dash characters — is a
+hard error. An **item** whose claim its own quote does not support is dropped and named in
+`warnings` instead: one unsupported label out of fifteen must not kill the analysis (T-047). The
+document's text never enters an exception or a log line.
 
 The years claim is not an item (the schema needs a value), so it is resolved **in code** when the
 model's own quote cannot be located: the chain looks for the document's own line that states the
@@ -30,6 +31,7 @@ from app.chains.support import (
     chain_attempts,
     ensure_model_budget,
     exclusion_warning,
+    labelled_text,
     pages_from_documents,
     read_window,
     record_model_call,
@@ -102,7 +104,7 @@ async def extract_profile(
     window = read_window(full_text, limit)
     warnings.extend(window.warnings(document="your resume"))
 
-    prompt_text = redact_text(window.text)
+    prompt_text = redact_text(labelled_text(window.text))
     chat_model = model or model_for(role)
     messages = profile_messages(prompt_text)
     attempts = chain_attempts()

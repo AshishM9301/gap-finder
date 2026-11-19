@@ -1,8 +1,8 @@
 """extract_requirements: a parsed job description → validated requirements with cited spans.
 
-Sibling of `extract_profile`: same section-aligned window (T-063), same schema discipline, same
-quote→span resolution, same ledger. `required` comes from the JD's own wording; the chain preserves
-the flag and never guesses.
+Sibling of `extract_profile`: same section-aligned window (T-063), same section labels for the model
+(T-062), same schema discipline, same quote→span resolution, same ledger. `required` comes from the
+JD's own wording; the chain preserves the flag and never guesses.
 
 Like the CV chain (T-047), a **single requirement** that cannot be evidenced is dropped and named in
 `warnings` rather than killing the analysis (T-050): a dropped requirement is a question, never a
@@ -27,6 +27,7 @@ from app.chains.support import (
     chain_attempts,
     ensure_model_budget,
     exclusion_warning,
+    labelled_text,
     pages_from_documents,
     read_window,
     record_model_call,
@@ -86,7 +87,7 @@ async def extract_requirements(
     window = read_window(full_text, limit)
     warnings.extend(window.warnings(document="the job description"))
 
-    prompt_text = redact_text(window.text)
+    prompt_text = redact_text(labelled_text(window.text))
     chat_model = model or model_for(role)
     messages = requirements_messages(prompt_text)
     attempts = chain_attempts()

@@ -8,6 +8,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.chains.requirements import RequirementsExtractionError, extract_requirements
+from app.chains.support import strip_section_labels
 from app.core.config import get_settings
 from app.db.models import LLMCall
 from app.db.session import async_session_factory
@@ -345,6 +346,24 @@ async def test_a_long_jd_is_cut_between_sections_and_says_so(
         warning.startswith("document_unread:") and "PREFERRED" in warning
         for warning in requirements.warnings
     )
+
+
+async def test_the_model_receives_the_labelled_jd(
+    db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
+) -> None:
+    """T-062's wiring on the JD side: the JD's own heading arrives as a section."""
+    model = FakeModel(_valid_requirements())
+
+    await extract_requirements(db, job_id=job_id, documents=[_document()], model=model)
+
+    sent = model.messages[-1].content
+    assert "[[section: Required]]" in sent
+    # "Nice to have:" stays unlabelled: T-062's rule wants heading case (all caps or title case),
+    # and "have" is a mixed-case content word — the detector invents no labels (manager-reviewed).
+    assert "[[section: Nice to have]]" not in sent
+    # The body is the JD's own words, required/nice-to-have wording included.
+    assert strip_section_labels(sent) == JD
+    assert "Nice to have:\n- Kafka experience is a plus." in sent
 
 
 async def test_a_provider_failure_is_safe(

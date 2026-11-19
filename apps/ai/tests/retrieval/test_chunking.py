@@ -7,6 +7,7 @@ from app.chains.support import (
     EvidenceError,
     labelled_text,
     pages_from_documents,
+    read_window,
     resolve_evidence,
     strip_section_labels,
 )
@@ -186,9 +187,9 @@ def test_a_heading_on_page_one_labels_a_chunk_on_page_two() -> None:
 
 
 def test_the_model_text_carries_the_labels_and_the_body_stays_verbatim() -> None:
-    pages, full_text = pages_from_documents([_document(TITLE_CASE_CV)])
+    _, full_text = pages_from_documents([_document(TITLE_CASE_CV)])
 
-    labelled = labelled_text(pages)
+    labelled = labelled_text(full_text)
 
     assert "[[section: Experience]]" in labelled
     assert "[[section: Skills]]" in labelled
@@ -200,6 +201,21 @@ def test_the_model_text_carries_the_labels_and_the_body_stays_verbatim() -> None
     prompt = profile_messages(labelled)[1].content
     assert "[[section: Experience]]" in prompt
     assert strip_section_labels(prompt) == full_text
+
+
+def test_labelling_a_window_never_labels_the_part_that_was_not_read() -> None:
+    """T-063's cut comes first: the labels describe what the model is given, not the whole file."""
+    _, full_text = pages_from_documents([_document(TITLE_CASE_CV)])
+    limit = full_text.index("Education")
+
+    window = read_window(full_text, limit)
+    labelled = labelled_text(window.text)
+
+    assert window.text == full_text[:limit]
+    assert "[[section: Summary]]" in labelled
+    assert "[[section: Experience]]" in labelled
+    assert "Education" not in labelled  # it was not read, so it is not claimed
+    assert strip_section_labels(labelled) == window.text
 
 
 def test_the_locator_never_searches_the_labels() -> None:
