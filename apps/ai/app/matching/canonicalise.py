@@ -13,14 +13,22 @@ a question, not a gap.
 """
 
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any, Literal, Protocol
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.catalog.models import SkillCatalog
+from app.matching.models import ScannedCertification, ScannedSkill, ScannedYears, ScanResult
+from app.schemas.profile import (
+    CandidateProfile,
+    Certification,
+    Evidence,
+    Skill,
+    YearsOfExperience,
+)
 
 MatchKind = Literal["exact", "alias", "normalised"]
 
@@ -134,6 +142,12 @@ class Canonicaliser:
                 raise CatalogueError(f"alias '{text}' shadows the skill {owner[0]}")
 
         self.row_count = len(self._canonical)
+        #: The longest catalogue term, in tokens. The scan reads at most this many words at a step
+        #: (T-064), so a four-word skill ("identity and access management") is still one match.
+        self.max_term_tokens = max(
+            (len(_tokens(term)) for term in (*self._canonical, *self._alias_exact)),
+            default=1,
+        )
 
     def canonicalise(self, text: str) -> CanonicalHit | None:
         cleaned = text.strip()
@@ -175,4 +189,328 @@ async def load_canonicaliser(db: AsyncSession) -> Canonicaliser:
             {"skill": skill, "display_name": display, "aliases": aliases}
             for skill, display, aliases in rows
         ]
+    )
+
+
+# --- the deterministic scan (T-064) -------------------------------------------------------------
+#
+# The scan is the discovery step the quest replaces the extraction model with: the catalogue and a
+# document, in, and a profile-shaped result with a span for every item, out. It **adds** a
+# capability; it does not rewire the pipeline (that is a later task).
+#
+# Three properties are load-bearing and each has its own test:
+#   * **exact spans** — an item's `term` is `text[char_start:char_end]`, character for character;
+#   * **determinism** — document order, sorted catalogue order, no sets on the output path, so two
+#     runs over one document produce the same bytes;
+#   * **no invention** — a term is only an item when the canonicaliser resolved it, and a term that
+#     is not in the document cannot be an item at all.
+
+#: A word as a document writes it: letters/digits plus the characters a technology name carries
+#: (`c++`, `c#`, `node.js`, `3.11`). Matching is therefore word-safe: `s3` is not found inside
+#: `s3bucket`, and `go` is not found inside `going`, because neither is a token.
+_TOKEN = re.compile(r"[A-Za-z0-9+#]+(?:\.[A-Za-z0-9+#]+)*")
+
+
+@dataclass(frozen=True)
+class _Token:
+    text: str
+    start: int
+    end: int
+
+
+class _PageLike(Protocol):
+    """What the scan needs from `app.chains.support.Page` — no import from the chain layer."""
+
+    start: int
+    end: int
+    source: str
+    number: int | None
+
+
+class ScanError(RuntimeError):
+    """The scan cannot answer. The message is static and never contains the document's text."""
+
+
+def _tokens(text: str) -> list[_Token]:
+    return [_Token(match.group(0), match.start(), match.end()) for match in _TOKEN.finditer(text)]
+
+
+def _evidence_at(
+    pages: Sequence[_PageLike], start: int, end: int, artifact: str = "document"
+) -> Evidence:
+    page = next(
+        (candidate for candidate in pages if candidate.start <= start < candidate.end), None
+    )
+    if page is not None:
+        return Evidence(
+            artifact=page.source,
+            span=f"chars {start}-{end}",
+            char_start=start,
+            char_end=end,
+            page=page.number,
+        )
+    return Evidence(
+        artifact=pages[0].source if pages else artifact,
+        span=f"chars {start}-{end}",
+        char_start=start,
+        char_end=end,
+        page=None,
+    )
+
+
+def _close_brackets(text: str, start: int, end: int) -> int:
+    """Never end a span inside a bracketed group the span itself opened: `(CKA)`, not `(CKA`."""
+    span = text[start:end]
+    for opening, closing in (("(", ")"), ("[", "]")):
+        if span.count(opening) > span.count(closing) and text[end : end + 1] == closing:
+            end += 1
+    return end
+
+
+def _scan_skills(
+    text: str, canonicaliser: Canonicaliser, pages: Sequence[_PageLike]
+) -> list[ScannedSkill]:
+    """Every catalogue skill the document evidences, in document order, first span per skill.
+
+    At each word the scan tries the **longest** catalogue phrase first ("identity and access
+    management" before "access"), resolves it through the canonicaliser — never around it, so the
+    alias table and the version fold do the work — and keeps the match. A skill listed twice is one
+    skill with the first span, which is the rule the matcher already relies on.
+    """
+    tokens = _tokens(text)
+    found: dict[str, ScannedSkill] = {}
+    index = 0
+    while index < len(tokens):
+        limit = min(canonicaliser.max_term_tokens, len(tokens) - index)
+        hit: CanonicalHit | None = None
+        size = 0
+        for candidate_size in range(limit, 0, -1):
+            candidate = " ".join(token.text for token in tokens[index : index + candidate_size])
+            hit = canonicaliser.canonicalise(candidate)
+            if hit is not None:
+                size = candidate_size
+                break
+        if hit is None:
+            index += 1
+            continue
+        if hit.skill not in found:
+            start = tokens[index].start
+            end = _close_brackets(text, start, tokens[index + size - 1].end)
+            found[hit.skill] = ScannedSkill(
+                canonical=hit.skill,
+                display_name=hit.display_name,
+                matched_by=hit.matched_by,
+                alias=hit.alias,
+                term=text[start:end],
+                evidence=_evidence_at(pages, start, end),
+            )
+        index += size
+    return list(found.values())
+
+
+#: A parenthetical in a certification name: `(CKA)`, `(AI-102)`, `(PMI-ACP)`.
+_PARENTHETICAL = re.compile(r"\(([^)]*)\)")
+#: A short code, not a sentence: the acronym or exam code a certificate is usually written as.
+_CODE_LIKE = re.compile(r"[A-Za-z0-9][A-Za-z0-9+#./ -]{1,14}")
+
+
+def _looks_like_a_code(text: str) -> bool:
+    cleaned = text.strip()
+    if not cleaned or not _CODE_LIKE.fullmatch(cleaned):
+        return False
+    return any(character.isupper() or character.isdigit() for character in cleaned)
+
+
+def _certificate_phrases(
+    certificates: Sequence[Mapping[str, Any]], canonicaliser: Canonicaliser
+) -> dict[tuple[str, ...], Mapping[str, Any]]:
+    """The word sequences that name a catalogue certification, longest-first at match time.
+
+    A certificate is written several ways in a CV: the full name, the name without its trailing
+    `(ACRONYM)`, or the acronym alone. All three are terms. A phrase that is also a **skill** is not
+    a certification phrase: "GitHub Actions" is both in the catalogue, and a CV mentioning it
+    evidences the skill, not a credential. A phrase two certificates claim is dropped — an
+    ambiguous name is not a claim.
+    """
+    phrases: dict[tuple[str, ...], Mapping[str, Any]] = {}
+    ambiguous: set[tuple[str, ...]] = set()
+
+    for cert in sorted(certificates, key=lambda item: str(item.get("name") or "")):
+        name = str(cert.get("name") or "").strip()
+        if not name:
+            continue
+        variants = [name, _PARENTHETICAL.sub(" ", name)]
+        variants.extend(
+            inner for inner in _PARENTHETICAL.findall(name) if _looks_like_a_code(inner)
+        )
+        seen: set[tuple[str, ...]] = set()
+        for variant in variants:
+            key = tuple(token.text.lower() for token in _tokens(variant))
+            if not key or key in seen:
+                continue
+            seen.add(key)
+            if canonicaliser.canonicalise(" ".join(key)) is not None:
+                continue
+            if key in ambiguous:
+                continue
+            owner = phrases.get(key)
+            if owner is not None and str(owner.get("name") or "") != name:
+                ambiguous.add(key)
+                phrases.pop(key, None)
+                continue
+            phrases[key] = cert
+    return phrases
+
+
+def _scan_certifications(
+    text: str,
+    pages: Sequence[_PageLike],
+    certificates: Sequence[Mapping[str, Any]],
+    canonicaliser: Canonicaliser,
+) -> list[ScannedCertification]:
+    """Every catalogue certification the document names, in document order, first span each."""
+    phrases = _certificate_phrases(certificates, canonicaliser)
+    longest = max((len(key) for key in phrases), default=0)
+    tokens = _tokens(text)
+    found: dict[str, ScannedCertification] = {}
+    index = 0
+    while index < len(tokens):
+        size = min(longest, len(tokens) - index)
+        matched = 0
+        while size > 0:
+            key = tuple(token.text.lower() for token in tokens[index : index + size])
+            cert = phrases.get(key)
+            if cert is not None:
+                name = str(cert.get("name") or "")
+                if name and name not in found:
+                    start = tokens[index].start
+                    end = _close_brackets(text, start, tokens[index + size - 1].end)
+                    found[name] = ScannedCertification(
+                        name=name,
+                        issuer=cert.get("issuer"),
+                        term=text[start:end],
+                        evidence=_evidence_at(pages, start, end),
+                    )
+                matched = size
+                break
+            size -= 1
+        index += matched or 1
+    return list(found.values())
+
+
+#: A years statement: the number, an optional `+`/`plus`, then the unit. The number may be a digit
+#: (`10`), a word (`eight`) or two words (`twenty three` / `twenty-three`).
+_YEARS_STATEMENT = re.compile(
+    r"(?<![A-Za-z0-9])(?P<number>\d{1,3}|[A-Za-z]+(?:[-\s][A-Za-z]+)?)"
+    r"\s*(?:\+|plus)?\s*(?:years?|yrs?)(?![A-Za-z])",
+    re.IGNORECASE,
+)
+
+
+def _number_words() -> dict[str, float]:
+    """Every word a number up to 100 can be written as → its value (T-050's `number_forms`)."""
+    from app.chains.support import number_forms
+
+    mapping: dict[str, float] = {}
+    for value in range(0, 101):
+        for form in number_forms(float(value)):
+            mapping.setdefault(form, float(value))
+            mapping.setdefault(form.replace("-", " "), float(value))
+    return mapping
+
+
+def _number_value(written: str, words: Mapping[str, float]) -> tuple[float, int] | None:
+    """The value of a written number, and the offset in `written` where the number starts.
+
+    The statement's pattern may swallow a word of prose before the number ("with three years"),
+    because a number can be two words ("twenty three"). Only the last one or two words are the
+    number; the rest is context, and the span must not include it.
+    """
+    if written.isdigit():
+        return float(int(written)), 0
+    spaced = written.replace("-", " ")
+    parts = spaced.split()
+    for size in (2, 1):
+        if size > len(parts):
+            continue
+        candidate = " ".join(parts[-size:])
+        value = words.get(candidate)
+        if value is not None:
+            # `-` → " " keeps the length, so the offset is valid in the original slice.
+            return value, spaced.rfind(candidate)
+    return None
+
+
+def _scan_years(text: str, pages: Sequence[_PageLike]) -> ScannedYears | None:
+    """The document's stated total experience, and the phrase that states it.
+
+    The **largest** statement is the total: "3 years with Python" and "8 years of experience" on
+    the same CV describe 8 years of work, not 3. Ties go to the first occurrence, so the result is
+    deterministic. A document that states no number next to "year(s)" states no total.
+    """
+    words = _number_words()
+    best: tuple[float, int, int] | None = None
+    for match in _YEARS_STATEMENT.finditer(text):
+        number = match.group("number")
+        trimmed = number.strip().lower()
+        resolved = _number_value(trimmed, words)
+        if resolved is None:
+            continue
+        value, offset = resolved
+        start = match.start("number") + (len(number) - len(number.lstrip())) + offset
+        if best is None or value > best[0]:
+            best = (value, start, match.end())
+    if best is None:
+        return None
+    value, start, end = best
+    return ScannedYears(value=value, term=text[start:end], evidence=_evidence_at(pages, start, end))
+
+
+def scan_document(
+    text: str,
+    canonicaliser: Canonicaliser,
+    *,
+    pages: Sequence[_PageLike] = (),
+    certificates: Sequence[Mapping[str, Any]] = (),
+) -> ScanResult:
+    """Read a document with the catalogue: skills, certifications, years and the role level.
+
+    `text` is the **verbatim** document — the same string the quote locator searches and the one
+    `pages` index into, never the labelled copy the model reads (T-062). `certificates` is the
+    catalogue's certification vocabulary (`app.analysis.certs.catalogue_cert_terms`).
+
+    No model, no vector, no randomness: the same document and catalogue produce the same bytes.
+    """
+    from app.analysis.seniority import level_span
+
+    level = level_span(text)
+    return ScanResult(
+        skills=_scan_skills(text, canonicaliser, pages),
+        certifications=_scan_certifications(text, pages, certificates, canonicaliser),
+        years=_scan_years(text, pages),
+        level=level[2] if level is not None else None,
+        level_term=text[level[0] : level[1]] if level is not None else None,
+        level_evidence=_evidence_at(pages, level[0], level[1]) if level is not None else None,
+        catalogue_rows=canonicaliser.row_count,
+        certificate_rows=len({str(cert.get("name")) for cert in certificates}),
+    )
+
+
+def profile_from_scan(result: ScanResult) -> CandidateProfile:
+    """The scan as the profile shape the rest of the product already consumes.
+
+    The scan fills what a rule can prove: skills, certifications and years, each with its span.
+    `roles` and `education` are left empty — a rule cannot tell an employer from a technology
+    (T-066), and an invented role is as harmful as an invented skill. A document with no stated
+    years has no profile: the caller must say so, not default to 0.
+    """
+    if result.years is None:
+        raise ScanError("The document states no years of experience.")
+    return CandidateProfile(
+        skills=[Skill(name=skill.display_name, evidence=skill.evidence) for skill in result.skills],
+        years=YearsOfExperience(value=result.years.value, evidence=result.years.evidence),
+        certifications=[
+            Certification(name=cert.name, issuer=cert.issuer, evidence=cert.evidence)
+            for cert in result.certifications
+        ],
     )

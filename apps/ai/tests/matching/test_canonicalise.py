@@ -1,13 +1,28 @@
 """T-031: free text → canonical skill. Exact, alias, normalised — and never invented."""
 
 from collections.abc import AsyncIterator
+from pathlib import Path
 
 import pytest
+from langchain_core.documents import Document
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.analysis.certs import catalogue_cert_terms
 from app.catalog.seed import build_catalog
+from app.chains.support import pages_from_documents
 from app.db.session import async_session_factory
-from app.matching.canonicalise import Canonicaliser, CatalogueError, load_canonicaliser
+from app.matching.canonicalise import (
+    Canonicaliser,
+    CatalogueError,
+    ScanError,
+    load_canonicaliser,
+    profile_from_scan,
+    scan_document,
+)
+from app.matching.models import ScanResult
+
+FIXTURES = Path(__file__).parent / "fixtures"
+CV = (FIXTURES / "cv.txt").read_text(encoding="utf-8")
 
 ROWS = [
     {
@@ -241,3 +256,170 @@ async def test_the_catalogue_can_be_loaded_from_the_table(
     assert hit is not None
     assert hit.skill == "postgresql"
     assert canonicaliser.row_count == len(build_catalog())
+
+
+# --- T-064: the deterministic scan -------------------------------------------------------------
+
+
+def _scan(text: str = CV) -> ScanResult:
+    pages, full_text = pages_from_documents(
+        [Document(page_content=text, metadata={"source": "cv.txt", "page": 1})]
+    )
+    rows = build_catalog()
+    return scan_document(
+        full_text,
+        Canonicaliser(rows),
+        pages=pages,
+        certificates=catalogue_cert_terms(rows),
+    )
+
+
+def _canonicals(scan: ScanResult) -> set[str]:
+    return {skill.canonical for skill in scan.skills}
+
+
+def test_the_scan_returns_the_skills_the_cv_evidences_with_exact_spans() -> None:
+    scan = _scan()
+
+    assert {
+        "python",
+        "fastapi",
+        "postgresql",
+        "docker",
+        "terraform",
+        "kafka",
+        "kubernetes",
+        "ci-cd",
+        "github-actions",
+    } <= _canonicals(scan)
+
+    for skill in scan.skills:
+        # The span is the text that produced the skill: not a name, the document's own slice.
+        assert CV[skill.evidence.char_start : skill.evidence.char_end] == skill.term
+        assert Canonicaliser(build_catalog()).canonicalise(skill.term).skill == skill.canonical
+
+
+def test_every_scanned_item_locates_in_the_document() -> None:
+    """The no-invention property: nothing is in the output that is not in `full_text`."""
+    scan = _scan()
+
+    items = list(scan.skills) + list(scan.certifications)
+    if scan.years is not None:
+        items.append(scan.years)
+    for item in items:
+        assert CV[item.evidence.char_start : item.evidence.char_end] == item.term
+    if scan.level_evidence is not None:
+        assert CV[scan.level_evidence.char_start : scan.level_evidence.char_end] == scan.level_term
+
+
+def test_the_scan_is_deterministic() -> None:
+    first = _scan()
+    second = _scan()
+
+    assert first.model_dump_json() == second.model_dump_json()
+
+
+def test_the_scan_finds_a_skill_the_model_missed_through_the_alias_table() -> None:
+    """The CV says `K8s`; the catalogue knows the alias. A skipped mention is not the limit."""
+    scan = _scan()
+
+    kubernetes = next(skill for skill in scan.skills if skill.canonical == "kubernetes")
+    assert kubernetes.term == "K8s"
+    assert kubernetes.matched_by == "alias"
+    assert kubernetes.alias == "k8s"
+    # ...and it is the first mention, not the one inside the certification's name.
+    assert CV.find("Kubernetes") > kubernetes.evidence.char_end
+
+
+def test_the_scan_does_not_invent_a_skill_from_an_unknown_term() -> None:
+    scan = _scan()
+
+    assert "COBOL Basket Weaving 9000" in CV
+    assert not {"cobol", "basket-weaving"} & _canonicals(scan)
+    assert _scan("Nothing here but words.").skills == []
+
+
+def test_a_skill_inside_a_longer_word_is_not_a_match() -> None:
+    """The narrow version fold is the reason: `s3` must not fire inside `s3bucket`."""
+    assert _scan("We moved an s3bucket while going home.").skills == []
+
+
+def test_a_skill_listed_twice_keeps_the_first_span() -> None:
+    scan = _scan("Python and PostgreSQL. Later, Python 3.12 again.")
+
+    python = next(skill for skill in scan.skills if skill.canonical == "python")
+    assert python.term == "Python"
+    assert python.evidence.char_start == 0
+
+
+def test_the_certification_vocabulary_is_unique_and_sorted() -> None:
+    terms = catalogue_cert_terms(build_catalog())
+    names = [term["name"] for term in terms]
+
+    assert names == sorted(names)
+    assert len(names) == len(set(names))
+    assert "Certified Kubernetes Administrator (CKA)" in names
+
+
+def test_the_scan_finds_a_certification_and_the_span_that_states_it() -> None:
+    scan = _scan()
+
+    cert = next(
+        item
+        for item in scan.certifications
+        if item.name == "Certified Kubernetes Administrator (CKA)"
+    )
+    assert cert.issuer == "Linux Foundation / CNCF"
+    assert cert.term == "Certified Kubernetes Administrator (CKA)"
+    assert CV[cert.evidence.char_start : cert.evidence.char_end] == cert.term
+
+
+def test_a_bare_technology_name_is_a_skill_not_a_certification() -> None:
+    """`GitHub Actions` is a catalogue cert *and* a skill: a mention proves use, not a badge."""
+    scan = _scan()
+
+    assert "github-actions" in _canonicals(scan)
+    assert not any(cert.name == "GitHub Actions" for cert in scan.certifications)
+
+
+def test_years_resolve_through_number_forms() -> None:
+    scan = _scan("Engineer with three years of experience.")
+
+    assert scan.years is not None
+    assert scan.years.value == 3
+    assert scan.years.term == "three years"
+
+
+def test_the_largest_stated_experience_is_the_total() -> None:
+    scan = _scan("Three years with Python, 8+ years of experience overall.")
+
+    assert scan.years is not None
+    assert scan.years.value == 8
+    assert scan.years.term == "8+ years"
+
+
+def test_the_role_level_resolves_through_title_levels() -> None:
+    scan = _scan()
+
+    assert scan.level == 4  # "Senior"
+    assert scan.level_term == "Senior"
+    assert CV[scan.level_evidence.char_start : scan.level_evidence.char_end] == "Senior"
+    assert _scan("Principal Engineer at Northwind.").level == 6
+
+
+def test_the_scan_fills_the_profile_shape() -> None:
+    profile = profile_from_scan(_scan())
+
+    assert {"Python", "PostgreSQL", "Kubernetes"} <= {skill.name for skill in profile.skills}
+    assert profile.years.value == 8
+    assert "Certified Kubernetes Administrator (CKA)" in {
+        cert.name for cert in profile.certifications
+    }
+    # A rule cannot tell an employer from a technology: the scan invents no role or degree.
+    assert profile.roles == []
+    assert profile.education == []
+
+
+def test_a_document_without_years_cannot_become_a_profile() -> None:
+    with pytest.raises(ScanError):
+        profile_from_scan(_scan("Python and Docker, deployed on K8s."))

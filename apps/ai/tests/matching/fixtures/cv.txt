@@ -1,0 +1,26 @@
+Alex Example
+Senior Backend Engineer
+alex@example.test | +00 000 000
+
+Summary
+
+Backend engineer with eight years of experience building data-heavy services.
+
+Experience
+
+Senior Backend Engineer, Northwind Analytics (2021 - present)
+Built the ingestion service with Python, FastAPI and PostgreSQL, deployed with Docker and
+Terraform. Ran event pipelines on Kafka and operated the cluster with K8s.
+Earlier: COBOL Basket Weaving 9000 (1999).
+
+Education
+
+BSc Computer Science, University of the North (2013 - 2016)
+
+Certifications
+
+Certified Kubernetes Administrator (CKA), 2023
+
+Skills
+
+Python, PostgreSQL, Kafka, Docker, Terraform, FastAPI, CI/CD, GitHub Actions

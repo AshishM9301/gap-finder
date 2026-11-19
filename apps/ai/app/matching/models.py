@@ -97,3 +97,81 @@ class MatchTable(BaseModel):
 
     def canonical_skills(self) -> set[str]:
         return {row.canonical for row in self.matched} | {row.canonical for row in self.missing}
+
+
+# --- the deterministic scan (T-064) -------------------------------------------------------------
+
+
+class ScannedSkill(BaseModel):
+    """A skill the document evidences, with **the document's own text** at that span.
+
+    `term` is not the catalogue's name: it is the slice the scan found (`K8s`, not `Kubernetes`), so
+    a reader can always check the claim against the document. `matched_by` / `alias` say how the
+    resolver got from that slice to `canonical`.
+    """
+
+    canonical: str = Field(min_length=1)
+    display_name: str = Field(min_length=1)
+    matched_by: MatchKind
+    alias: str | None = None
+    term: str = Field(min_length=1)
+    evidence: Evidence
+
+    @model_validator(mode="after")
+    def _term_is_the_span(self) -> "ScannedSkill":
+        if len(self.term) != self.evidence.char_end - self.evidence.char_start:
+            raise ValueError("a scanned term must be exactly the text of its span")
+        return self
+
+
+class ScannedCertification(BaseModel):
+    """A certification the document states. `name` is the catalogue's, `term` the document's."""
+
+    name: str = Field(min_length=1)
+    issuer: str | None = None
+    term: str = Field(min_length=1)
+    evidence: Evidence
+
+    @model_validator(mode="after")
+    def _term_is_the_span(self) -> "ScannedCertification":
+        if len(self.term) != self.evidence.char_end - self.evidence.char_start:
+            raise ValueError("a scanned term must be exactly the text of its span")
+        return self
+
+
+class ScannedYears(BaseModel):
+    """The document's stated total experience — the value and the phrase that states it."""
+
+    value: float = Field(ge=0)
+    term: str = Field(min_length=1)
+    evidence: Evidence
+
+    @model_validator(mode="after")
+    def _term_is_the_span(self) -> "ScannedYears":
+        if len(self.term) != self.evidence.char_end - self.evidence.char_start:
+            raise ValueError("a scanned term must be exactly the text of its span")
+        return self
+
+
+class ScanResult(BaseModel):
+    """What the deterministic scan read out of a document: skills, certifications, years, level.
+
+    Every item carries a span in the **verbatim** document. The scan never invents: an item with no
+    span cannot be constructed, and the caller never has to trust a name without a citation.
+    """
+
+    skills: list[ScannedSkill] = Field(default_factory=list)
+    certifications: list[ScannedCertification] = Field(default_factory=list)
+    years: ScannedYears | None = None
+    level: int | None = Field(default=None, ge=1)
+    level_term: str | None = None
+    level_evidence: Evidence | None = None
+    catalogue_rows: int = Field(ge=0, default=0)
+    certificate_rows: int = Field(ge=0, default=0)
+
+    @model_validator(mode="after")
+    def _the_level_is_all_or_nothing(self) -> "ScanResult":
+        parts = (self.level, self.level_term, self.level_evidence)
+        if any(part is None for part in parts) and any(part is not None for part in parts):
+            raise ValueError("a scanned level needs its term and its evidence")
+        return self

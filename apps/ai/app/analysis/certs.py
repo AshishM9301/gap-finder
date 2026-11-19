@@ -41,6 +41,22 @@ def catalogue_certs(rows: Sequence[Mapping[str, Any]]) -> dict[str, CatalogueCer
     return found
 
 
+def catalogue_cert_terms(rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """Every certification name the catalogue knows, once, sorted by name (T-064).
+
+    `catalogue_certs` keeps the comparison key, not the words: it is built to answer *"is this name
+    a cert?"*. A scan over a document has the opposite job — it needs the **terms to look for** — so
+    it gets the names themselves. Sorted and de-duplicated, so the vocabulary is deterministic.
+    """
+    found: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        for cert in row.get("certs") or []:
+            name = str(cert.get("name") or "").strip()
+            if name and name not in found:
+                found[name] = {"name": name, "issuer": cert.get("issuer"), "url": cert.get("url")}
+    return [found[name] for name in sorted(found)]
+
+
 @dataclass
 class CertificationReport:
     entries: list[dict[str, Any]] = field(default_factory=list)
