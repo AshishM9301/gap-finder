@@ -6,7 +6,8 @@ match can never be a claim without a citation.
 
 Requirements partition into `matched` + `missing` + `unmapped` — exactly once each. `unmapped`
 is the fourth bucket the brief asks for: a requirement the catalogue cannot resolve is a
-*question*, not a gap, so it is not counted as missing. `excess` is profile-side: a skill no
+*question*, not a gap, so it is not counted as missing — unless the JD wrote it as a **single
+name**, which is something we can prove absent (T-065). `excess` is profile-side: a skill no
 requirement asked for.
 """
 
@@ -16,7 +17,10 @@ from pydantic import BaseModel, Field, model_validator
 
 from app.schemas.profile import Evidence
 
-MatchKind = Literal["exact", "alias", "normalised"]
+#: How a row found its skill. `wording` is the only one that does **not** go through the catalogue:
+#: a requirement the catalogue cannot resolve was searched for in the profile with the JD's own
+#: words (T-065), so the row says so instead of pretending an alias did it.
+MatchKind = Literal["exact", "alias", "normalised", "wording"]
 RequirementStatus = Literal["matched", "missing"]
 UnmappedSide = Literal["requirement", "profile"]
 
@@ -26,6 +30,9 @@ class RequirementRow(BaseModel):
 
     `matched_by` / `alias` describe how the **requirement** was canonicalised;
     `profile_matched_by` / `profile_alias` describe how the matching **profile skill** was.
+
+    A `wording` row never went through the catalogue: the requirement could not be resolved, so the
+    profile was searched with the JD's own phrase and `alias` is the term that found it (T-065).
     """
 
     requirement: str = Field(min_length=1)

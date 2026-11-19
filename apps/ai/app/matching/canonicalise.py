@@ -89,6 +89,15 @@ def _key(text: str) -> str:
     return normalise(fold_version(text))
 
 
+def search_key(text: str) -> str:
+    """The normalised key the resolver compares on, for code that must search by the same rule.
+
+    The matcher searches a requirement's own wording against a profile's skill names (T-065) and it
+    must fold exactly the way the catalogue does, or `K8s` and `k8s` are two keys again.
+    """
+    return _key(text)
+
+
 class Canonicaliser:
     """An immutable index over catalogue rows.
 

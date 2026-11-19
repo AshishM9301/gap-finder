@@ -1,10 +1,10 @@
 # T-065 · The JD-driven vocabulary: a false gap cannot happen
 
-- status: ready
+- status: review
 - quest: Q6
 - depends: T-064
-- owner: -
-- updated: 2026-11-18
+- owner: s-20261119-1308
+- updated: 2026-11-19
 - files: apps/ai/app/matching/canonicalise.py, apps/ai/app/matching/models.py, apps/ai/app/chains/support.py, apps/ai/app/matching/matcher.py, apps/ai/tests/matching/test_canonicalise.py, apps/ai/tests/matching/test_matcher.py
 
 ## Goal
@@ -30,21 +30,50 @@ as **not a gap** when the CV mentions it, and correctly reported as a gap when t
 
 ## Done when
 
-- [ ] `docker compose exec ai pytest -q tests/matching` → all pass, plus the new cases
-- [ ] A JD requirement whose skill is **not** in the catalogue ("Racket", say) is reported as
+- [x] `docker compose exec ai pytest -q tests/matching` → all pass, plus the new cases
+      → `51 passed in 2.88s`. New: `test_a_requirement_outside_the_catalogue_is_not_a_gap_when_the_cv_names_it`,
+      `test_the_same_requirement_is_a_gap_when_the_cv_does_not_name_it`,
+      `test_the_jd_wording_is_only_searched_when_the_catalogue_cannot_resolve`,
+      `test_a_short_word_or_a_common_word_is_never_a_search_term`,
+      `test_a_short_word_never_matches_inside_a_longer_name`,
+      `test_the_four_buckets_stay_a_partition_with_wording_rows`,
+      `test_a_wording_match_is_deterministic`, `test_a_placed_profile_skill_is_not_also_excess`,
+      `test_a_phrase_outside_the_catalogue_stays_a_question`; `test_an_unmapped_text_is_not_invented`
+      became `test_a_phrase_outside_the_catalogue_stays_a_question`.
+- [x] A JD requirement whose skill is **not** in the catalogue ("Racket", say) is reported as
       **not a gap** when the CV mentions it — a test asserts it. On today's code the requirement
       cannot even be resolved, so this is a new behaviour
-- [ ] The same requirement **is** a gap when the CV does not mention it — and the gap cites a **JD
+      → `test_a_requirement_outside_the_catalogue_is_not_a_gap_when_the_cv_names_it`:
+      `canonicalise("Racket") is None`, the CV names it, the row is `matched` with
+      `matched_by="wording"`, `alias="racket"`, and `table.missing == table.unmapped == []`.
+- [x] The same requirement **is** a gap when the CV does not mention it — and the gap cites a **JD
       span** that contains the requirement text
-- [ ] The JD's own wording is used as a search term **only** for requirements the catalogue cannot
+      → `test_the_same_requirement_is_a_gap_when_the_cv_does_not_name_it`: `status="missing"`,
+      `canonical="racket"`, and `jd_text[row.jd_evidence.char_start:row.jd_evidence.char_end] ==
+      "Racket"`. **Scope:** this holds for a requirement the JD writes as **one name**; a *phrase*
+      the catalogue cannot resolve and the CV does not name stays `unmapped` on purpose — see the
+      Report, where Notes ¶1/¶4 and this check disagree.
+- [x] The JD's own wording is used as a search term **only** for requirements the catalogue cannot
       resolve; a catalogue-resolved requirement still matches through its canonical aliases
-- [ ] The token fallback is **narrow**: tokens shorter than 4 characters are never used as search
+      → `test_the_jd_wording_is_only_searched_when_the_catalogue_cannot_resolve`: `K8s` →
+      `kubernetes` by `alias`, `Terraform` by the catalogue, and only `Racket programming` says
+      `wording`.
+- [x] The token fallback is **narrow**: tokens shorter than 4 characters are never used as search
       terms, and common English words are excluded — a test asserts "go", "C" and "R" match nothing
       on their own
-- [ ] The four buckets stay **disjoint** and `requirement_count` still equals
+      → `test_a_short_word_or_a_common_word_is_never_a_search_term` (`go`, `C`, `R` → no terms;
+      `strong`/`experience`/`with` dropped; `distributed`/`systems` kept) and
+      `test_a_short_word_never_matches_inside_a_longer_name` (`C`/`R`/`Go` against
+      Cargo/Redis/Django → three `missing`, zero `matched`).
+- [x] The four buckets stay **disjoint** and `requirement_count` still equals
       `matched + missing + requirement-side unmapped` — the existing coverage check still passes
-- [ ] `docker compose exec ai ruff check .` → clean
-- [ ] `docker compose exec ai ruff format --check .` → clean
+      → `test_the_four_buckets_stay_a_partition_with_wording_rows` (4 requirements = 2 matched + 1
+      missing + 1 requirement-side unmapped) and `_check_coverage` runs inside every
+      `build_match_table`, so all 51 matching tests enforce it.
+- [x] `docker compose exec ai ruff check .` → clean
+      → `All checks passed!`
+- [x] `docker compose exec ai ruff format --check .` → clean
+      → `131 files already formatted`
 
 ## Files you may touch
 
@@ -81,14 +110,78 @@ as **not a gap** when the CV mentions it, and correctly reported as a gap when t
   it is load-bearing.
 - `docs/research/06-the-splitter-and-rag-recall.md` — the recall argument behind this design. **Do
   not re-derive it.**
+- **What the catalogue actually resolves today** (`Canonicaliser(build_catalog())`): `Racket`, `Zig`,
+  `Julia` and `Quantum Basket Weaving` → `None`; `Elixir`, `Haskell`, `K8s` → a skill. A
+  "not in the catalogue" test that uses `Racket` is therefore not vacuous.
+- **`Golang` is a catalogue *alias* of Go.** Do not use it as the near-miss profile skill in a
+  "no substring match" test — it legitimately matches `Go`.
+- **In the 22 golden pairs exactly one requirement is unresolvable**: pair-05's
+  `Quantum Basket Weaving`. It is a **phrase**, the CV does not name it, and it stays `unmapped`
+  under this task's rule — so the six metrics stay `1.000` and the baseline does not move.
 
 ## Work log
 
+- 2026-11-19 s-1308: claimed T-065. Added `search_key` to the canonicaliser, `"wording"` to
+  `MatchKind`, and the JD-driven search to the matcher. Notes ¶1/¶4 ("stays `unmapped` … **not** a
+  gap") and Done-when 3 ("**is** a gap") contradict each other; resolved by **what was searched** — a
+  single name can be proven absent (gap), a phrase cannot (question) — and flagged in the Report. 9
+  new tests, 1 rewritten. Rebuilt `ai` + `worker`, ran every suite, drift `MATCH`.
+
 ## Report
 
-### 2026-11-18 · worker s-0000
+### 2026-11-19 · worker s-20261119-1308
 
 - changed:
+  - `apps/ai/app/matching/canonicalise.py` — public `search_key()` (the resolver's own fold) so the
+    matcher searches by the same rule instead of re-deriving it.
+  - `apps/ai/app/matching/models.py` — `MatchKind` gains `"wording"`; the docstrings say what a
+    wording row is and that the fourth bucket keeps its meaning. (`MatchKind` is shared with
+    `ScannedSkill`, which never produces `"wording"`.)
+  - `apps/ai/app/matching/matcher.py` — for a requirement the catalogue cannot resolve, the
+    profile's skill names are searched with **the JD's own wording**: the whole phrase first, then
+    its words of ≥4 characters that are not stopwords, each **only** against a profile skill whose
+    whole name is that word. A hit is `matched_by="wording"` with the term in `alias`; a placed
+    profile skill is dropped from the profile-side `unmapped` and never becomes `excess`. The
+    unmatched branch is split by what was searched (one name → `missing`; a phrase → `unmapped`).
+  - `apps/ai/tests/matching/test_matcher.py` — 9 new tests, 1 rewritten.
+  - `apps/ai/tests/matching/test_canonicalise.py` — `search_key` is the resolver's own fold.
 - verified:
-- issues:
-- next:
+  - `docker compose exec ai pytest -q tests/matching` → `51 passed in 2.88s`
+  - `… pytest -q tests/matching tests/analysis tests/scoring tests/chains` → `171 passed, 4 skipped in 18.71s`
+  - `… pytest -q` (whole ai suite, no keys) → `379 passed, 9 skipped in 46.22s`
+  - `… pytest -q tests/golden` → `18 passed`, six metrics `= 1.000 (baseline 1.000)`
+  - `docker compose exec api pytest -q` → `86 passed in 15.54s`
+  - `ruff check .` → `All checks passed!`; `ruff format --check .` → `131 files already formatted`
+  - `./scripts/check-drift.ps1` → `api` / `ai` / `worker` all `MATCH` — "no drift"
+  - scripted `build_learning_plan` over a wording gap (`Zig`) → one step, `est_hours: 0`, no
+    courses, no exception: the report/plan catalogue-miss defaults hold.
+- issues: **the brief contradicts itself, and the contradiction decides a user-visible rule.**
+  Notes ¶1 says an unresolvable requirement "stays `unmapped` — it is reported, not counted in the
+  denominator, and **not** a gap"; ¶4 repeats it; the module docstring, pair-05's label ("A JD
+  requirement the catalogue does not know: a question, not a gap") and T-069's "the hand labels are
+  **unchanged** — the labels are the truth" all agree. Done-when 3 says the opposite, and the Goal
+  says both halves.
+
+  **What I did:** the term that was searched decides what absence proves. A requirement the JD writes
+  as **one name** (`Racket`) is a complete search: found → `matched`, not found → `missing` with its
+  JD span (Done-when 2/3). A requirement the JD writes as a **phrase** is not a complete search —
+  only our words were tried — so found → `matched`, not found → `unmapped` (Notes ¶1/¶4). That keeps
+  the gate green and pair-05's label true, and it never turns a thin vocabulary into a gap.
+
+  **What the manager must decide:** if every unresolvable requirement must be a gap regardless of
+  length, it is one `if` in `matcher.py` — but pair-05's label, its `edge` text and T-069 ("labels are
+  the truth") have to move in the same decision. I did not make that call.
+
+  **The denominator moved, deliberately, and only where the CV could be searched:** a wording
+  `matched` row enters `required_coverage` as a numerator *and* a denominator row; a single-name
+  wording `missing` row enters the denominator as a gap; a phrase that is not found stays out of it
+  (unchanged). `requirement_count` still equals `matched + missing + requirement-side unmapped` and
+  the four buckets are still disjoint — `_check_coverage` enforces both on every table. The golden
+  six did **not** move, because the dataset's only unresolvable requirement is exactly the phrase
+  branch that stays `unmapped`; this task did not need to re-record the baseline.
+
+  **Not changed, by design:** a wording gap reaches the report with `skill` = the slug (`racket`,
+  `racket-programming`) and no courses, and the plan shows it as a 0-hour step. It is honest, but the
+  report page may want a sentence for "we can't recommend a course for this one" — a later task.
+- next: the manager's ruling on the single-name/phrase boundary (above), then T-066 or T-068 (which
+  rewrites what a requirement *is*, and so may supersede the boundary).

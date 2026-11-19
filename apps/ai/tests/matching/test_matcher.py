@@ -13,7 +13,7 @@ from app.catalog.seed import build_catalog
 from app.db.models import LLMCall
 from app.db.session import async_session_factory
 from app.matching.canonicalise import Canonicaliser
-from app.matching.matcher import build_match_table, write_match_table
+from app.matching.matcher import build_match_table, wording_search_terms, write_match_table
 from app.matching.models import MatchTable, RequirementRow
 from app.schemas.profile import (
     CandidateProfile,
@@ -38,8 +38,15 @@ def _skill(name: str, artifact: str = "cv.pdf") -> Skill:
     return Skill(name=name, evidence=_evidence(artifact))
 
 
-def _requirement(name: str, *, required: bool = True, artifact: str = "jd.txt") -> SkillRequirement:
-    return SkillRequirement(name=name, required=required, evidence=_evidence(artifact))
+def _requirement(
+    name: str,
+    *,
+    required: bool = True,
+    artifact: str = "jd.txt",
+    start: int = 0,
+    end: int = 20,
+) -> SkillRequirement:
+    return SkillRequirement(name=name, required=required, evidence=_evidence(artifact, start, end))
 
 
 def _profile(*names: str) -> CandidateProfile:
@@ -159,7 +166,7 @@ async def test_excess_is_the_profiles_extra_skills_with_their_span(
     assert excess.evidence.artifact == "cv.pdf"
 
 
-async def test_an_unmapped_text_is_not_invented(
+async def test_a_phrase_outside_the_catalogue_stays_a_question(
     canonicaliser: Canonicaliser,
 ) -> None:
     table = build_match_table(
@@ -168,12 +175,157 @@ async def test_an_unmapped_text_is_not_invented(
         canonicaliser=canonicaliser,
     )
 
+    requirement_unmapped = [row.text for row in table.unmapped if row.side == "requirement"]
+    assert requirement_unmapped == ["Quantum Basket Weaving"]
+    # A phrase is a description: not finding it is a question, never a gap.
+    assert table.missing == []
+    assert {row.requirement for row in table.matched} == {"Python"}
+    # The profile side keeps its own question, and is not smuggled into excess.
     sides = {(row.side, row.text) for row in table.unmapped}
-    assert ("requirement", "Quantum Basket Weaving") in sides
     assert ("profile", "Underwater Basket Weaving") in sides
-    assert table.matched and not table.missing
-    # The unmapped profile skill is not smuggled into excess either.
     assert {row.canonical for row in table.excess} == set()
+
+
+async def test_a_requirement_outside_the_catalogue_is_not_a_gap_when_the_cv_names_it(
+    canonicaliser: Canonicaliser,
+) -> None:
+    # The premise of the test: "Racket" is a real word the catalogue does not know.
+    assert canonicaliser.canonicalise("Racket") is None
+
+    table = build_match_table(
+        profile=_profile("Racket", "Python"),
+        requirements=_requirements("Racket"),
+        canonicaliser=canonicaliser,
+    )
+
+    [row] = table.matched
+    assert row.requirement == "Racket"
+    assert row.status == "matched"
+    assert row.canonical == "racket"
+    assert row.matched_by == "wording"
+    assert row.alias == "racket"
+    assert row.profile_skill == "Racket"
+    assert row.profile_matched_by == "wording"
+    assert table.missing == []
+    # The profile text was placed by the JD's wording, so it is not also a question.
+    assert table.unmapped == []
+
+
+async def test_the_same_requirement_is_a_gap_when_the_cv_does_not_name_it(
+    canonicaliser: Canonicaliser,
+) -> None:
+    jd_text = "Required: Racket and Python."
+    racket = jd_text.index("Racket")
+    python = jd_text.index("Python")
+
+    table = build_match_table(
+        profile=_profile("Python"),
+        requirements=Requirements(
+            skills=[
+                _requirement("Racket", start=racket, end=racket + len("Racket")),
+                _requirement("Python", start=python, end=python + len("Python")),
+            ]
+        ),
+        canonicaliser=canonicaliser,
+    )
+
+    [row] = table.missing
+    assert row.requirement == "Racket"
+    assert row.status == "missing"
+    assert row.canonical == "racket"
+    assert row.matched_by == "wording"
+    assert row.profile_skill is None
+    assert jd_text[row.jd_evidence.char_start : row.jd_evidence.char_end] == "Racket"
+    assert table.requirement_count == 2
+
+
+async def test_the_jd_wording_is_only_searched_when_the_catalogue_cannot_resolve(
+    canonicaliser: Canonicaliser,
+) -> None:
+    table = build_match_table(
+        profile=_profile("Kubernetes", "Racket", "PostgreSQL"),
+        requirements=_requirements("K8s", "Terraform", "Racket programming"),
+        canonicaliser=canonicaliser,
+    )
+
+    rows = {row.requirement: row for row in table.matched + table.missing}
+    # A catalogue-resolved requirement still matches through its aliases.
+    assert rows["K8s"].canonical == "kubernetes"
+    assert rows["K8s"].matched_by == "alias"
+    assert rows["Terraform"].matched_by != "wording"
+    # Only the requirement the catalogue could not place uses the JD's own words.
+    assert rows["Racket programming"].matched_by == "wording"
+    assert rows["Racket programming"].alias == "racket"
+
+
+async def test_a_placed_profile_skill_is_not_also_excess(
+    canonicaliser: Canonicaliser,
+) -> None:
+    table = build_match_table(
+        profile=_profile("PostgreSQL", "Docker"),
+        requirements=_requirements("PostgreSQL tuning"),
+        canonicaliser=canonicaliser,
+    )
+
+    [row] = table.matched
+    assert row.matched_by == "wording"
+    assert row.canonical == "postgresql-tuning"
+    assert {row.canonical for row in table.excess} == {"docker"}
+
+
+async def test_a_short_word_never_matches_inside_a_longer_name(
+    canonicaliser: Canonicaliser,
+) -> None:
+    table = build_match_table(
+        profile=_profile("Cargo", "Redis", "Django"),
+        requirements=_requirements("C", "R", "Go"),
+        canonicaliser=canonicaliser,
+    )
+
+    # "go" is inside "Django", "r" inside "Redis", "c" inside "Cargo": none of them is a match.
+    assert table.matched == []
+    assert {row.requirement for row in table.missing} == {"C", "R", "Go"}
+
+
+def test_a_short_word_or_a_common_word_is_never_a_search_term() -> None:
+    assert wording_search_terms("go") == ("go", [])
+    assert wording_search_terms("C") == ("c", [])
+    assert wording_search_terms("R") == ("r", [])
+    assert wording_search_terms("Go with C and R") == ("go with c and r", [])
+    phrase, terms = wording_search_terms("Strong experience with distributed systems")
+    assert phrase == "strong experience with distributed systems"
+    assert terms == ["distributed", "systems"]
+
+
+async def test_the_four_buckets_stay_a_partition_with_wording_rows(
+    canonicaliser: Canonicaliser,
+) -> None:
+    table = build_match_table(
+        profile=_profile("Racket", "Python", "Underwater Origami"),
+        requirements=_requirements("Racket", "Zig", "Quantum Basket Weaving", "Python"),
+        canonicaliser=canonicaliser,
+    )
+
+    requirement_unmapped = [row for row in table.unmapped if row.side == "requirement"]
+    assert table.requirement_count == 4
+    assert len(table.matched) + len(table.missing) + len(requirement_unmapped) == 4
+    assert {row.canonical for row in table.matched}.isdisjoint(
+        {row.canonical for row in table.missing}
+    )
+
+
+async def test_a_wording_match_is_deterministic(canonicaliser: Canonicaliser) -> None:
+    profile = _profile("Racket", "Python")
+    requirements = _requirements("Racket", "Zig", "Python")
+
+    results = {
+        build_match_table(
+            profile=profile, requirements=requirements, canonicaliser=canonicaliser
+        ).model_dump_json()
+        for _ in range(5)
+    }
+
+    assert len(results) == 1
 
 
 async def test_a_skill_in_both_lists_is_matched_once(

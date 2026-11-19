@@ -18,6 +18,7 @@ from app.matching.canonicalise import (
     load_canonicaliser,
     profile_from_scan,
     scan_document,
+    search_key,
 )
 from app.matching.models import ScanResult
 
@@ -135,6 +136,18 @@ def test_the_version_fold_stays_narrow() -> None:
     assert real.canonicalise("ec2").skill == "ec2"
     assert real.canonicalise("k8s").skill == "kubernetes"
     assert real.canonicalise("oauth2").skill == "oauth2"
+
+
+def test_the_search_key_is_the_resolvers_own_fold() -> None:
+    """T-065: the matcher searches the JD's wording by this key, not by a rule of its own."""
+    from app.matching.canonicalise import _key
+
+    assert search_key("K8s") == search_key("k8s") == "k8s"
+    assert search_key("PostgreSQL 16") == "postgresql"
+    assert search_key("OWASP Top 10") == "owasp top"
+    assert search_key("  ") == ""
+    for text in ("K8s", "PostgreSQL 16", "OWASP Top 10", "Node.js"):
+        assert search_key(text) == _key(text)
 
 
 # --- T-043b: a hyphenated canonical and its spaced spelling must meet ---------------------------

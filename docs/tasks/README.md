@@ -98,7 +98,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 | T-062 | Section detection and labels | [x] | - | T-061 | [T-062](T-062-section-detection-and-labels.md) |
 | T-063 | The span budget: no more silent truncation | [x] | - | none | [T-063](T-063-the-span-budget-no-more-silent-truncation.md) |
 | T-064 | The deterministic scan: skills, certs, years, levels, with exact spans | [x] | - | T-062, T-063 | [T-064](T-064-the-deterministic-scan.md) |
-| T-065 | The JD-driven vocabulary: a false gap cannot happen | [ ] | - | T-064 | [T-065](T-065-the-jd-driven-vocabulary.md) |
+| T-065 | The JD-driven vocabulary: a false gap cannot happen | [>] | s-20261119-1308 | T-064 | [T-065](T-065-the-jd-driven-vocabulary.md) |
 | T-066 | The ambiguity triage and the judgement call | [ ] | - | T-064 | [T-066](T-066-the-ambiguity-triage-and-the-judgement-call.md) |
 | T-067 | The flag reconciliation: two signals, one verdict | [ ] | - | T-068 | [T-067](T-067-the-flag-reconciliation.md) |
 | T-068 | One structured JD call: the complete requirement list | [ ] | - | T-064 | [T-068](T-068-one-structured-jd-call.md) |
