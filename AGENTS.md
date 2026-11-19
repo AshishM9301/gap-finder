@@ -480,7 +480,11 @@ gap-finder/
   `"K8s"` resolves through the alias table) and it **over-fires on ordinary prose** on purpose —
   the scan is the *evidence*, and T-066's triage + T-067's "two signals, one verdict" are where a
   false match dies (the manager measured six false positives in one paragraph of plain English and
-  put the measurement in T-066's notes).
+  put the measurement in T-066's notes). **T-065** is **done**: a requirement the catalogue cannot
+  name is **searched with the JD's own words** — so it is a gap only when the document genuinely
+  does not name it, and a **question** when the JD's wording is a description rather than a name
+  (*"one word is a name; a phrase is a description"*). The token fallback stays narrow (`"C"`,
+  `"R"`, `"go"` are never search terms), so a false gap cannot happen.
 - **Q3 · Matching & score is complete** (`docs/quests/Q3-matching-and-score.md`): **T-030** (the
   skill catalogue) → **T-030b** (the course and certification coverage) → **T-030c** (the missing
   common skills) → **T-031** (canonicalisation + the matcher) → **T-032** (the score) → **T-033**

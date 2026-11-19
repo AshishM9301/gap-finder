@@ -1,10 +1,10 @@
 # T-065 · The JD-driven vocabulary: a false gap cannot happen
 
-- status: review
+- status: done
 - quest: Q6
 - depends: T-064
-- owner: s-20261119-1308
-- updated: 2026-11-19
+- owner: -
+- updated: 2026-11-19 15:00
 - files: apps/ai/app/matching/canonicalise.py, apps/ai/app/matching/models.py, apps/ai/app/chains/support.py, apps/ai/app/matching/matcher.py, apps/ai/tests/matching/test_canonicalise.py, apps/ai/tests/matching/test_matcher.py
 
 ## Goal
@@ -93,7 +93,19 @@ as **not a gap** when the CV mentions it, and correctly reported as a gap when t
 
 - **This is a safety net, not a replacement.** The catalogue still supplies the canonical label for
   the score; the JD's wording only supplies **search terms**. A requirement the catalogue cannot
-  resolve stays `unmapped` — it is reported, not counted in the denominator, and **not** a gap.
+  resolve is **searched** in the CV with the JD's own words, and then:
+  - **the CV names it** → `matched` (`matched_by="wording"`) — **not a gap**, whatever the catalogue
+    knows;
+  - **the CV does not name it, and the requirement is ONE name** ("Racket") → `missing` — a real
+    gap, cited to the **JD's** span, with the JD's own wording as the label;
+  - **the CV does not name it, and the requirement is a PHRASE** ("Racket programming") → `unmapped`
+    — a question, not a gap.
+  *(The manager corrected this note on 2026-11-19: the brief's Done-when and this note originally
+  disagreed — the Done-when says a one-name requirement is a gap, this note said it always stays
+  `unmapped`. The Done-when wins, and the rule above is the one the implementation follows. The
+  reasoning: **one word is a name** — if the document does not name it, the skill is absent, and the
+  gap is true; **a phrase is a description**, and the absence of a description is not the absence of
+  a skill.)*
 - **The token fallback is where false positives come from.** "C", "R" and "go" are catalogue skills
   *and* English words. Keep the fallback to long, non-stopword tokens, and prefer a **whole-token**
   match over a substring.
@@ -185,3 +197,58 @@ as **not a gap** when the CV mentions it, and correctly reported as a gap when t
   report page may want a sentence for "we can't recommend a course for this one" — a later task.
 - next: the manager's ruling on the single-name/phrase boundary (above), then T-066 or T-068 (which
   rewrites what a requirement *is*, and so may supersede the boundary).
+
+## Manager review
+
+### 2026-11-19 · manager s-20261119-1500 — T-065 verification — **accepted**
+
+- verdict: **accepted** — the JD's wording is **searched**, never guessed, and the manager's probe
+  reproduces all four behaviours on the real catalogue. The brief's own **Notes** contradicted its
+  **Done-when**; the manager has ruled and corrected the brief (the worker flagged the conflict
+  themselves — the right thing to do).
+- checked: the diff, the behaviour exercised by the manager's own probe, the tests, the suites, the
+  golden gate and the drift check.
+
+**The behaviour, re-run by the manager (the real catalogue):**
+
+| case | result |
+|---|---|
+| the catalogue cannot resolve it | `canonicalise("Racket")` → `None` (also "Zig", "Julia") ✓ |
+| **the CV names it** | **matched** — `('Racket', 'racket', 'wording', 'racket')`, `missing == []`, `unmapped == []` → **not a gap** ✓ — *this is the task's title: a false gap cannot happen* |
+| **the CV does not name it** | **missing** — a real gap, cited to the **JD's** span, labelled with the JD's own wording ✓ |
+| **a phrase** the catalogue cannot resolve | **unmapped** — a question, not a gap ✓ |
+| the token fallback is **narrow** | `"go"` → no terms, `"C"` → no terms, `"R"` → no terms; *"strong experience with distributed systems"* → the stopwords dropped, `distributed`/`systems` kept ✓ |
+| the JD's wording is used **only** when the catalogue cannot resolve | `"K8s"` → `kubernetes` **by alias**, not by wording ✓ |
+
+**The design, as the manager reads it.** The whole phrase is tried first (the catalogue's own fold,
+so `K8s`/`k8s`/`K8S.` agree), then each usable word — but **only against a profile skill whose
+whole name is that word**, so *"Racket programming"* finds *"Racket"* and *"Quantum Basket Weaving"*
+does **not** find *"Underwater Basket Weaving"*. A **substring never counts** ✓. The words are ≥4
+characters and not a word a sentence is built from, because *"C"*, *"R"* and *"go"* are catalogue
+skills **and** English words — the brief's own warning, and the tests pin it. Two details the
+manager likes: a profile skill the catalogue *does* know is not "excess" merely because the
+requirement's spelling missed it, and the same text is never reported as both *placed* and
+*unplaceable*.
+
+**The manager's ruling on the brief's contradiction** (and the brief's Notes are corrected above):
+the **Done-when** wins. The reasoning is the worker's, and it is sound — **one word is a name**: if
+the document does not name it, the skill is absent and the gap is true; **a phrase is a
+description**, and the absence of a description is not the absence of a skill. So a one-name
+requirement the CV does not mention is a **gap**, cited to the JD, and a phrase stays a **question**.
+The one consequence to name: such a gap now enters the score's denominator (the scorer counts
+`matched + missing`), which is correct — the gap is real — and the report's own denominator
+sentence (*"Scored 4 of the 7 requirements we could resolve"*) counts it too, so the two agree ✓.
+The matcher's `requirement_count` is **unchanged** (the partition still holds: `matched + missing +
+requirement-side unmapped`), which is what the brief's note demanded ✓.
+
+**The learning plan needs no change:** its docstring already says *"a gap with no catalogue entry is
+still a step — with no courses — because the gap is the fact and the courses are the help"* ✓.
+
+**The suites.** `tests/matching` → **51 passed** · ai **385 passed, 3 skipped** · api **86 passed** ·
+ruff clean · the golden gate **PASS** (six metrics **1.000** — the existing pairs have no
+catalogue-unresolvable requirement, so no score moved) · the drift check **3x MATCH**.
+
+**Accepted.** T-065 is done: a requirement the catalogue cannot name is **searched with the JD's own
+words** — so it is a gap only when the document genuinely does not name it, and a question when the
+JD's wording is a description rather than a name.
+
