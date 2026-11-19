@@ -474,6 +474,13 @@ gap-finder/
   **T-072**. **T-062** is **done**: the sections are found by shape (title case counts, and the
   detector invents none), carried across pages, and **shown to the model** — a live extraction now
   puts *"Senior Backend Engineer"* in `roles` instead of quoting it as a skill (the T-047 trap).
+  **T-064** is **done**: the catalogue and a document in, a profile-shaped result with an **exact
+  span** for every item out — no model, no vector, no pipeline change. The scan is faithful
+  (every span is the document's own slice, character for character; two runs are byte-identical;
+  `"K8s"` resolves through the alias table) and it **over-fires on ordinary prose** on purpose —
+  the scan is the *evidence*, and T-066's triage + T-067's "two signals, one verdict" are where a
+  false match dies (the manager measured six false positives in one paragraph of plain English and
+  put the measurement in T-066's notes).
 - **Q3 · Matching & score is complete** (`docs/quests/Q3-matching-and-score.md`): **T-030** (the
   skill catalogue) → **T-030b** (the course and certification coverage) → **T-030c** (the missing
   common skills) → **T-031** (canonicalisation + the matcher) → **T-032** (the score) → **T-033**

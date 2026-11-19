@@ -51,7 +51,7 @@ scorer, the bands or the gate's six checks.
 | T-061 | Boilerplate removal in the parser | done | none |
 | T-062 | Section detection and labels | done | T-061 |
 | T-063 | The span budget: no more silent truncation | done | none |
-| T-064 | The deterministic scan: skills, certs, years, levels, with exact spans | ready | T-062, T-063 |
+| T-064 | The deterministic scan: skills, certs, years, levels, with exact spans | done | T-062, T-063 |
 | T-065 | The JD-driven vocabulary: a false gap cannot happen | ready | T-064 |
 | T-066 | The ambiguity triage and the judgement call | ready | T-064 |
 | T-067 | The flag reconciliation: two signals, one verdict | ready | T-068 |

@@ -1,10 +1,10 @@
 # T-064 · The deterministic scan: skills, certs, years, levels, with exact spans
 
-- status: review
+- status: done
 - quest: Q6
 - depends: T-062, T-063
-- owner: s-20261119-1039
-- updated: 2026-11-19 11:10
+- owner: -
+- updated: 2026-11-19 13:00
 - files: apps/ai/app/matching/canonicalise.py, apps/ai/app/matching/models.py, apps/ai/app/analysis/certs.py, apps/ai/app/analysis/seniority.py, apps/ai/app/chains/support.py, apps/ai/app/core/config.py, apps/ai/app/schemas/profile.py, apps/ai/tests/matching/test_canonicalise.py, apps/ai/tests/analysis/test_plan.py
 
 ## Goal
@@ -197,3 +197,57 @@ with no stated years raises `ScanError` (static message) instead of defaulting t
     silent default.
 - **next**: T-065 (the JD-driven vocabulary) and T-066 (the ambiguity triage), both of which consume
   this scan; T-069 re-records the golden fixtures over its output.
+
+## Manager review
+
+### 2026-11-19 · manager s-20261119-1300 — T-064 verification — **accepted**
+
+- verdict: **accepted** — the scan is faithful, deterministic and traceable, and it adds the
+  capability without rewiring anything. The manager probed its **false-positive rate** on ordinary
+  prose and recorded the measurement in **T-066's** research notes, where it belongs.
+- checked: the diff, the four load-bearing properties exercised by the manager's own probe, the
+  tests, the suites, the golden gate and the drift check.
+
+**The four properties, re-run by the manager:**
+
+| property | result |
+|---|---|
+| **exact spans** | every item's span is the document's own slice, **character for character** — true for both the adversarial and the realistic document ✓ |
+| **determinism** | two runs over one document produce **byte-identical** output (`model_dump_json()` equal) ✓ |
+| **the alias table does the work** | `"K8s"` → `kubernetes` (`matched_by=alias`, `alias=k8s`), `"Postgres"` → `postgresql` ✓ — and the scan goes **through** the canonicaliser, so the self-contradicting-catalogue check still stands |
+| **no invention** | a term that is not in the document cannot be an item at all; the certs and the years carry a **model validator** that refuses a term whose length is not its span ✓ |
+
+**The design, as the manager reads it.** The scan walks the document token by token and tries the
+**longest** catalogue phrase at each word, so a four-word skill is still one match; the tokens keep
+the characters a technology name carries (`c++`, `c#`, `node.js`, `3.11`), so `s3` cannot fire
+inside `s3bucket` and `go` cannot fire inside `going`; a skill listed twice is **one** skill with
+its **first** span (the matcher's own rule); and `profile_from_scan()` fills only what a rule can
+**prove** — skills, certifications and years — leaving `roles` and `education` empty, because a rule
+cannot tell an employer from a technology (T-066) and an invented role is as harmful as an invented
+skill. A document that states no years raises rather than defaulting to 0.
+
+**The thing the manager measured, and why it is not a T-064 defect.** The scan **over-fires on
+ordinary prose**: one paragraph of plain English produced six findings — `go`, `Swift`, `react`,
+`rails`, `Ruby`, `C` — each a *correct span of a wrong thing*. The word-boundary rule stops
+`s3bucket` and `going` ✓, but a whole English word that is also a catalogue name still fires.
+
+That is **by design**, and the design is settled in the next task's own Goal: *"A deterministic scan
+reads a string, not a sentence. It cannot tell 'I built with Kubernetes' from 'I have never worked
+with Kubernetes' … Negation is the one place a matcher is strictly worse than a reader — and it is a
+false **match**, which is as harmful as a false gap."* The scan is the **evidence producer**; the
+reconciliation (T-066's triage, T-067's "two signals, one verdict") is where a false match dies.
+T-064's own contract — *"The scan must not invent. Every returned item must be traceable to a
+span"* — is met exactly.
+
+**The manager has put the measurement where it belongs**: T-066's research notes now carry the
+paragraph and the six findings, so the next worker gets the false-positive rate **measured**
+instead of re-deriving it.
+
+**The suites.** `tests/matching tests/analysis tests/chains` → **146 passed** · ai **376 passed,
+3 skipped** · api **86 passed** · ruff clean · the golden gate **PASS** (six metrics **1.000**) · the
+drift check **3x MATCH**.
+
+**Accepted.** T-064 is done: the catalogue and a document in, a profile-shaped result with an exact
+span for every item out — no model, no vector, no pipeline change. The switchover is still the
+manager's to schedule.
+

@@ -81,11 +81,28 @@ resolves exactly those.
 
 ## Research notes
 
-- `apps/ai/app/llm/pii.py` — the redaction that runs before any provider call. The judgement prompt
+- `apps/ai/app/llm/pii.py` - the redaction that runs before any provider call. The judgement prompt
   contains document text and **must** go through it.
-- `apps/ai/app/llm/caller.py::call_model` — the one path that writes the `llm_calls` row; use it.
-- `docs/research/06-the-splitter-and-rag-recall.md` — why a reader beats a matcher for context, and
+- `apps/ai/app/llm/caller.py::call_model` - the one path that writes the `llm_calls` row; use it.
+- `docs/research/06-the-splitter-and-rag-recall.md` - why a reader beats a matcher for context, and
   why the retrieval path is parked. **Do not re-derive it.**
+- **The scan's false-positive rate, measured (manager, 2026-11-19).** T-064's scan is faithful — every
+  item's span is the document's own slice, character for character, and two runs are byte-identical —
+  but it **over-fires on ordinary prose**, because a word-boundary rule cannot tell a technology from
+  an English word. One paragraph of ordinary prose:
+
+  ```
+  Research and Development lead. I go to market and drive the go-to-market plan.
+  Grade A in mathematics. Swift delivery is our thing; we react fast to change.
+  Built on rails with a spring 2021 launch. Trust and safety reviews. Ruby on the team.
+  Level B certification. C and D grades in school.
+  ```
+
+  produced **six** findings — `go`, `Swift`, `react`, `rails`, `Ruby`, `C` — every one of them a
+  *correct span of a wrong thing*. The word-boundary rule stops `s3` inside `s3bucket` and `go`
+  inside `going` ✓, but a whole English word that is also a catalogue name still fires. **These six
+  are the triage's input**: the reconciliation must kill them, and the scan's output is the
+  *candidate list*, never the verdict.
 
 ## Work log
 
