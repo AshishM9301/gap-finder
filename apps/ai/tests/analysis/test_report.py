@@ -21,6 +21,7 @@ from app.catalog.seed import build_catalog
 from app.db.models import Analysis
 from app.db.session import async_session_factory
 from app.matching import Canonicaliser, build_match_table
+from app.matching.models import flag_override_warning
 from app.queue.jobs import create_job
 from app.queue.models import Job
 from app.schemas.profile import (
@@ -203,6 +204,92 @@ async def test_the_chain_warnings_reach_the_payload() -> None:
     _, _, _, payload = _payload(warnings=[warning])
 
     assert payload["warnings"] == [warning]
+
+
+FLAG_JD = "Senior Backend Engineer.\nRequired: Python.\nNice to have: Kafka is a plus.\n"
+
+
+def _flag_payload() -> tuple[dict, object]:
+    """A report whose Kafka flag was reconciled by the chain, with the note it emitted (T-067)."""
+    requirements = Requirements(
+        skills=[
+            SkillRequirement(
+                name="Python", required=True, evidence=_ev(FLAG_JD, "Python", "jd.txt")
+            ),
+            SkillRequirement(
+                name="Kafka", required=False, evidence=_ev(FLAG_JD, "Kafka", "jd.txt")
+            ),
+        ]
+    )
+    profile = _profile()
+    table = build_match_table(
+        profile=profile, requirements=requirements, canonicaliser=Canonicaliser(CATALOGUE)
+    )
+    scored = score_match_table(table)
+    certification = certification_report(
+        requirements=requirements,
+        profile=profile,
+        catalogue=catalogue_certs(CATALOGUE),
+        jd_text=FLAG_JD,
+    )
+    note = flag_override_warning(
+        "Kafka",
+        model_required=True,
+        required=False,
+        keyword="a plus",
+        heading=None,
+        line="Nice to have: Kafka is a plus.",
+    )
+    payload = build_report(
+        job_id=uuid.uuid4(),
+        table=table,
+        score=scored,
+        certification=certification,
+        narrative=Narrative(fit_summary="A plain read.", tips=[]),
+        catalogue_rows=CATALOGUE,
+        cv_text=CV,
+        jd_text=FLAG_JD,
+        models={"manager": "m", "worker": "w"},
+        warnings=[note, "Excluded 'X' from skills: its claim is not supported."],
+    )
+    return payload, scored
+
+
+async def test_a_flag_override_reaches_the_requirement_it_names() -> None:
+    payload, _ = _flag_payload()
+
+    [kafka] = [entry for entry in payload["missing"] if entry["requirement"] == "Kafka"]
+    assert kafka["required"] is False
+    assert kafka["jd_line"] == "Nice to have: Kafka is a plus."
+    assert kafka["flag_note"] is not None
+    assert "'Kafka' is not required" in kafka["flag_note"]
+    assert "a plus" in kafka["flag_note"]
+
+    [python] = [entry for entry in payload["matched"] if entry["requirement"] == "Python"]
+    assert python["required"] is True
+    assert python["jd_line"] == "Required: Python."
+    assert python["flag_note"] is None
+
+
+async def test_the_flag_note_is_not_also_a_plain_warning() -> None:
+    """The note travels in `warnings` but belongs to its entry — never both at once."""
+    payload, _ = _flag_payload()
+
+    assert not any(warning.startswith("flag_overridden") for warning in payload["warnings"])
+    assert payload["warnings"] == ["Excluded 'X' from skills: its claim is not supported."]
+
+
+async def test_the_flag_note_moves_no_requirement_in_or_out() -> None:
+    """A flag flip changes the weight, never the membership of the set (T-067)."""
+    payload, scored = _flag_payload()
+
+    assert {entry["skill"] for entry in payload["matched"] + payload["missing"]} == {
+        "python",
+        "kafka",
+    }
+    assert len(payload["missing"]) == 1
+    assert scored.required_total == 1  # only Python survives as required
+    assert scored.required_matched == 1
 
 
 async def test_a_report_with_no_unmapped_text_says_so_with_an_empty_list() -> None:

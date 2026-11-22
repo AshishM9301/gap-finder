@@ -12,6 +12,7 @@ from app.chains.support import strip_section_labels
 from app.core.config import get_settings
 from app.db.models import LLMCall
 from app.db.session import async_session_factory
+from app.matching.models import split_flag_overrides
 from app.schemas.requirements import (
     LLMCertificationRequirement,
     LLMEvidence,
@@ -364,6 +365,116 @@ async def test_the_model_receives_the_labelled_jd(
     # The body is the JD's own words, required/nice-to-have wording included.
     assert strip_section_labels(sent) == JD
     assert "Nice to have:\n- Kafka experience is a plus." in sent
+
+
+FLAG_JD = (
+    "Backend Engineer role.\n\n"
+    "REQUIRED\n"
+    "- Python and PostgreSQL experience.\n"
+    "- Kubernetes is essential.\n\n"
+    "NICE TO HAVE\n"
+    "- Kafka experience is a plus.\n"
+    "- Docker knowledge.\n"
+    "- Redis is required.\n"
+)
+
+
+def _flag_requirements() -> LLMRequirements:
+    return LLMRequirements(
+        skills=[
+            LLMSkillRequirement(
+                name="Python",
+                required=True,
+                evidence=LLMEvidence(quote="Python and PostgreSQL experience."),
+            ),
+            LLMSkillRequirement(
+                name="Kubernetes",
+                required=True,
+                evidence=LLMEvidence(quote="Kubernetes is essential."),
+            ),
+            LLMSkillRequirement(
+                name="Kafka",
+                required=True,
+                evidence=LLMEvidence(quote="Kafka experience is a plus."),
+            ),
+            LLMSkillRequirement(
+                name="Docker",
+                required=True,
+                evidence=LLMEvidence(quote="Docker knowledge."),
+            ),
+            LLMSkillRequirement(
+                name="Redis",
+                required=False,
+                evidence=LLMEvidence(quote="Redis is required."),
+            ),
+        ],
+        min_years=None,
+        certifications=[],
+    )
+
+
+async def test_the_jd_wording_overrides_the_models_flag_both_ways(
+    db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
+) -> None:
+    """T-067: two signals, one verdict — the keyword wins and the disagreement is named."""
+    requirements = await extract_requirements(
+        db,
+        job_id=job_id,
+        documents=[_document(FLAG_JD)],
+        model=FakeModel(_flag_requirements()),
+    )
+
+    by_name = {skill.name: skill for skill in requirements.skills}
+    # The model said required; its own line says "a plus".
+    assert by_name["Kafka"].required is False
+    # The model said preferred; its own line says "required", even under "NICE TO HAVE".
+    assert by_name["Redis"].required is True
+    # A bare item under "NICE TO HAVE" inherits the heading's wording.
+    assert by_name["Docker"].required is False
+    # Agreement changes nothing: the heading and the line both say required.
+    assert by_name["Python"].required is True
+    assert by_name["Kubernetes"].required is True
+
+    notes, rest = split_flag_overrides(requirements.warnings)
+    assert rest == []
+    assert set(notes) == {"Kafka", "Docker", "Redis"}
+    assert "'Kafka' is not required" in notes["Kafka"]
+    assert "a plus" in notes["Kafka"]
+    assert "the model read it as required" in notes["Kafka"]
+    assert "'Docker' is not required" in notes["Docker"]
+    assert "NICE TO HAVE" in notes["Docker"]
+    assert "'Redis' is required" in notes["Redis"]
+    assert "the model read it as not required" in notes["Redis"]
+
+
+async def test_no_keyword_leaves_the_models_verdict_alone(
+    db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
+) -> None:
+    """The scan is a safety net, not the truth: no keyword, no override, no note."""
+    text = "We build distributed systems.\n- Go experience.\n- Rust experience.\n"
+    result = LLMRequirements(
+        skills=[
+            LLMSkillRequirement(
+                name="Go", required=False, evidence=LLMEvidence(quote="Go experience.")
+            ),
+            LLMSkillRequirement(
+                name="Rust", required=True, evidence=LLMEvidence(quote="Rust experience.")
+            ),
+        ],
+        min_years=None,
+        certifications=[],
+    )
+
+    requirements = await extract_requirements(
+        db, job_id=job_id, documents=[_document(text)], model=FakeModel(result)
+    )
+
+    by_name = {skill.name: skill for skill in requirements.skills}
+    assert by_name["Go"].required is False
+    assert by_name["Rust"].required is True
+    notes, rest = split_flag_overrides(requirements.warnings)
+    assert notes == {}
+    assert rest == []
 
 
 async def test_a_provider_failure_is_safe(

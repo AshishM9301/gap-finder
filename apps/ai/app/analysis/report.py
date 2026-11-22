@@ -12,7 +12,7 @@ from typing import Any
 from app.analysis.certs import CertificationReport
 from app.analysis.narrative import Narrative
 from app.analysis.plan import LearningPlan, ordered_courses
-from app.matching.models import MatchTable
+from app.matching.models import MatchTable, split_flag_overrides
 from app.matching.models import RequirementRow as MatchRow
 from app.scoring.models import ScoreResult
 
@@ -48,6 +48,17 @@ def span_text(full_text: str, evidence: Any) -> str:
     return full_text[start:end]
 
 
+def jd_line(text: str, evidence: Any) -> str:
+    """The JD's own line the requirement's span sits on — the basis for its flag (T-067)."""
+    start = max(0, min(len(text), int(evidence.char_start)))
+    end = max(start, min(len(text), int(evidence.char_end)))
+    line_start = text.rfind("\n", 0, start) + 1
+    line_end = text.find("\n", end)
+    if line_end == -1:
+        line_end = len(text)
+    return text[line_start:line_end].strip()
+
+
 def _courses_for(
     skill: str, courses: dict[str, list[dict[str, Any]]], plan: LearningPlan | None = None
 ) -> list[dict[str, Any]]:
@@ -79,11 +90,16 @@ def _certs_for(skill: str, certs: dict[str, list[dict[str, Any]]]) -> list[dict[
     ]
 
 
-def _matched_entry(row: MatchRow, cv_text: str, jd_text: str) -> dict[str, Any]:
+def _matched_entry(
+    row: MatchRow, cv_text: str, jd_text: str, flag_notes: dict[str, str]
+) -> dict[str, Any]:
     return {
         "skill": row.canonical,
         "requirement": row.requirement,
+        "required": row.required,
         "jd_evidence": span_text(jd_text, row.jd_evidence),
+        "jd_line": jd_line(jd_text, row.jd_evidence),
+        "flag_note": flag_notes.get(row.requirement),
         "doc_evidence": (
             span_text(cv_text, row.profile_evidence) if row.profile_evidence else None
         ),
@@ -97,6 +113,7 @@ def _missing_entry(
     importance: dict[str, float],
     courses: dict[str, list[dict[str, Any]]],
     certs: dict[str, list[dict[str, Any]]],
+    flag_notes: dict[str, str],
     plan: LearningPlan | None = None,
 ) -> dict[str, Any]:
     return {
@@ -105,6 +122,8 @@ def _missing_entry(
         "importance": importance.get(row.canonical, 0.5),
         "required": row.required,
         "jd_evidence": span_text(jd_text, row.jd_evidence),
+        "jd_line": jd_line(jd_text, row.jd_evidence),
+        "flag_note": flag_notes.get(row.requirement),
         "doc_evidence": None,
         "courses": _courses_for(row.canonical, courses, plan),
         "certs": _certs_for(row.canonical, certs),
@@ -170,11 +189,15 @@ def build_report(
     warnings: Sequence[str] = (),
 ) -> dict[str, Any]:
     """The payload. `score`, `band` and `factors` come from the scorer untouched."""
+    # T-067: the chain's per-requirement flag notes travel in `warnings`; the entry they name gets
+    # the note, and the prefix never reaches the page's warning list.
+    flag_notes, warnings = split_flag_overrides(warnings)
+
     importance = {row["skill"]: float(row["importance"]) for row in catalogue_rows}
     courses = {row["skill"]: list(row.get("courses") or []) for row in catalogue_rows}
     certs = {row["skill"]: list(row.get("certs") or []) for row in catalogue_rows}
 
-    matched = [_matched_entry(row, cv_text, jd_text) for row in table.matched]
+    matched = [_matched_entry(row, cv_text, jd_text, flag_notes) for row in table.matched]
 
     missing = [
         _missing_entry(
@@ -183,6 +206,7 @@ def build_report(
             importance=importance,
             courses=courses,
             certs=certs,
+            flag_notes=flag_notes,
             plan=plan,
         )
         for row in table.missing

@@ -10,7 +10,10 @@ gap. The overall experience minimum is optional in the schema, so it is dropped 
 scorer then treats the years as unknown, deterministically.
 """
 
+import re
 import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass
 from time import perf_counter
 from typing import Any, Protocol
 
@@ -41,6 +44,8 @@ from app.chains.support import (
 from app.core.config import get_settings
 from app.llm.pii import redact_text
 from app.llm.registry import Role, model_for
+from app.matching.models import flag_override_warning
+from app.parsers.base import Section, detect_sections
 from app.prompts.requirements import REQUIREMENTS_PROMPT_VERSION, requirements_messages
 from app.schemas.requirements import (
     CertificationRequirement,
@@ -66,6 +71,128 @@ class StructuredModel(Protocol):
 def _resolve_claim(claim: str, quote: str, pages: list[Page], full_text: str):
     require_in_quote(claim, quote)
     return resolve_evidence(quote, pages, full_text)
+
+
+# --- the flag reconciliation (T-067) ------------------------------------------------------------
+#
+# `required` decides the coverage denominator, so it gets two signals: the model's verdict and the
+# JD's own wording on the requirement's line (then the heading above it). The list is deliberately
+# narrow — "strong" and "good" are not flags — and when it finds nothing the model's verdict stands.
+# When the two disagree the keyword wins, and the disagreement is named in `warnings`.
+
+REQUIRED_FLAG_TERMS = (
+    "must have",
+    "must-have",
+    "requirements",
+    "required",
+    "essential",
+    "minimum",
+    "must",
+)
+PREFERRED_FLAG_TERMS = (
+    "nice to have",
+    "nice-to-have",
+    "good to have",
+    "preferred",
+    "desirable",
+    "bonus",
+    "a plus",
+    "plus",
+)
+
+#: Longest-first, so "must have" is never read as "must" and "a plus" is never read as "plus".
+_FLAG_TERMS: tuple[tuple[str, bool], ...] = tuple(
+    sorted(
+        [(term, True) for term in REQUIRED_FLAG_TERMS]
+        + [(term, False) for term in PREFERRED_FLAG_TERMS],
+        key=lambda pair: len(pair[0]),
+        reverse=True,
+    )
+)
+_FLAG_REQUIRED = {term: required for term, required in _FLAG_TERMS}
+_FLAG_PATTERN = re.compile(
+    "|".join(rf"(?<![\w-]){re.escape(term)}(?![\w-])" for term, _ in _FLAG_TERMS),
+    re.IGNORECASE,
+)
+
+
+def _is_required_term(term: str) -> bool:
+    """Which way a matched term points. Only a term in the list can reach here."""
+    return _FLAG_REQUIRED[term.casefold()]
+
+
+@dataclass(frozen=True)
+class FlagSignal:
+    """The JD's own verdict for a requirement, and the words that carried it (T-067)."""
+
+    required: bool
+    keyword: str
+    heading: str | None
+    line: str
+
+
+@dataclass(frozen=True)
+class _FlagHit:
+    keyword: str
+    required: bool
+    distance: int
+
+
+def _closest_flag_term(text: str, span_start: int, span_end: int) -> _FlagHit | None:
+    """The keyword nearest the requirement's span; ties go to the earlier one."""
+    best: _FlagHit | None = None
+    for match in _FLAG_PATTERN.finditer(text):
+        if match.end() <= span_start:
+            distance = span_start - match.end()
+        elif match.start() >= span_end:
+            distance = match.start() - span_end
+        else:
+            distance = 0
+        hit = _FlagHit(
+            keyword=match.group(0),
+            required=_is_required_term(match.group(0)),
+            distance=distance,
+        )
+        if best is None or hit.distance < best.distance:
+            best = hit
+    return best
+
+
+def flag_signal(full_text: str, evidence: Any, sections: Sequence[Section]) -> FlagSignal | None:
+    """The keyword signal for one requirement: its own line first, then the heading above it.
+
+    The closest context wins: a requirement's line is about the requirement, so a keyword there
+    decides before the section it sits in. A line with no keyword inherits its section's wording
+    ("NICE TO HAVE"), which is how a bare list under a heading is read. No keyword anywhere means
+    the model's verdict stands — `None`, never a guess.
+    """
+    start = max(0, min(len(full_text), int(evidence.char_start)))
+    end = max(start, min(len(full_text), int(evidence.char_end)))
+    line_start = full_text.rfind("\n", 0, start) + 1
+    line_end = full_text.find("\n", end)
+    if line_end == -1:
+        line_end = len(full_text)
+    line = full_text[line_start:line_end]
+
+    hit = _closest_flag_term(line, start - line_start, end - line_start)
+    if hit is not None:
+        return FlagSignal(required=hit.required, keyword=hit.keyword, heading=None, line=line)
+
+    heading = ""
+    for section in sections:
+        if section.start > line_start:
+            break
+        heading = section.label
+    if heading:
+        heading_hit = _closest_flag_term(heading, 0, 0)
+        if heading_hit is not None:
+            return FlagSignal(
+                required=heading_hit.required,
+                keyword=heading_hit.keyword,
+                heading=heading,
+                line=line,
+            )
+    return None
 
 
 async def extract_requirements(
@@ -199,23 +326,46 @@ async def _attempt(
             "The model did not return valid requirements.", claim="job description"
         ) from None
 
+    sections = detect_sections(full_text)
+
     try:
         skills: list[SkillRequirement] = []
         for item in llm_requirements.skills:
             try:
-                skills.append(
-                    SkillRequirement(
-                        name=item.name,
-                        required=item.required,
-                        min_years=item.min_years,
-                        evidence=_resolved_skill(item, pages, full_text),
-                    )
-                )
+                evidence = _resolved_skill(item, pages, full_text)
             except EvidenceError:
                 # T-050: the same per-item exclusion the CV chain has. A dropped requirement is a
                 # question, not a gap - it never reaches the matcher. The kind says "job", so the
                 # report can tell the two sides apart (T-048).
                 warnings.append(exclusion_warning("job requirements", item.name))
+                continue
+
+            # T-067: the model's flag and the JD's own wording are two signals; the keyword wins
+            # when they disagree, and the note says which words decided it. No keyword means the
+            # model's verdict stands.
+            required = item.required
+            signal = flag_signal(full_text, evidence, sections)
+            if signal is not None and signal.required != item.required:
+                required = signal.required
+                warnings.append(
+                    flag_override_warning(
+                        item.name,
+                        model_required=item.required,
+                        required=required,
+                        keyword=signal.keyword,
+                        heading=signal.heading,
+                        line=signal.line,
+                    )
+                )
+
+            skills.append(
+                SkillRequirement(
+                    name=item.name,
+                    required=required,
+                    min_years=item.min_years,
+                    evidence=evidence,
+                )
+            )
 
         certifications: list[CertificationRequirement] = []
         for item in llm_requirements.certifications:

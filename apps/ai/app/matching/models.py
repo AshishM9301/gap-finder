@@ -11,6 +11,7 @@ name**, which is something we can prove absent (T-065). `excess` is profile-side
 requirement asked for.
 """
 
+from collections.abc import Sequence
 from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
@@ -104,6 +105,65 @@ class MatchTable(BaseModel):
 
     def canonical_skills(self) -> set[str]:
         return {row.canonical for row in self.matched} | {row.canonical for row in self.missing}
+
+
+# --- the flag override, chain → report (T-067) ---------------------------------------------------
+#
+# `required` is reconciled in the JD chain: the model's verdict and a deterministic keyword scan of
+# the requirement's own line (and the heading above it) are two signals, and when they disagree the
+# keyword wins. The chain says so in `Requirements.warnings` with a machine-readable prefix, so the
+# report can attach the note to the requirement it belongs to. Shape:
+# `flag_overridden|<requirement>|<sentence>`; only the requirement is parsed, the sentence is free
+# text (and may contain `|`).
+
+FLAG_OVERRIDE_PREFIX = "flag_overridden"
+
+#: The longest a quoted JD line may be inside a note — the note is copy, not a transcript.
+_FLAG_NOTE_LINE_CHARS = 160
+
+
+def flag_override_warning(
+    name: str,
+    *,
+    model_required: bool,
+    required: bool,
+    keyword: str,
+    heading: str | None,
+    line: str,
+) -> str:
+    """The note naming the disagreement and the JD wording that decided it (T-067).
+
+    The keyword and the deciding heading (or line) are the document's own words — they are already
+    in the user's payload; nothing here is logged or written to a doc.
+    """
+    status = "required" if required else "not required"
+    model_read = "required" if model_required else "not required"
+    if heading is not None:
+        basis = f"the section {heading!r} says {keyword!r}"
+    else:
+        clipped = line if len(line) <= _FLAG_NOTE_LINE_CHARS else line[:_FLAG_NOTE_LINE_CHARS] + "…"
+        basis = f"its line says {keyword!r} ({clipped!r})"
+    sentence = f"{name!r} is {status}: {basis} (the model read it as {model_read})."
+    return f"{FLAG_OVERRIDE_PREFIX}|{name}|{sentence}"
+
+
+def split_flag_overrides(warnings: Sequence[str]) -> tuple[dict[str, str], list[str]]:
+    """Separate the per-requirement flag notes from the rest of the chain warnings (T-067).
+
+    An unparseable entry stays in the warnings list — a note is never lost, it only moves to the
+    requirement it names when the shape is intact.
+    """
+    notes: dict[str, str] = {}
+    rest: list[str] = []
+    for warning in warnings:
+        prefix, separator, remainder = warning.partition("|")
+        if separator and prefix == FLAG_OVERRIDE_PREFIX:
+            name, separator, note = remainder.partition("|")
+            if separator and name and note:
+                notes[name] = note
+                continue
+        rest.append(warning)
+    return notes, rest
 
 
 # --- the deterministic scan (T-064) -------------------------------------------------------------

@@ -404,6 +404,42 @@ async def test_the_match_table_is_written_once_with_its_hash(
     assert path.read_bytes() == body
 
 
+async def test_a_reconciled_flag_reaches_the_row_with_its_jd_span(
+    canonicaliser: Canonicaliser,
+) -> None:
+    """T-067: the chain's reconciled verdict is the row's verdict, with the span it read."""
+    jd_text = "Required: Python.\nNice to have: Kubernetes is a plus."
+    python_start = jd_text.index("Python")
+    kube_start = jd_text.index("Kubernetes")
+    table = build_match_table(
+        profile=_profile("Python"),
+        requirements=Requirements(
+            skills=[
+                _requirement(
+                    "Python",
+                    required=True,
+                    start=python_start,
+                    end=python_start + len("Python"),
+                ),
+                _requirement(
+                    "Kubernetes",
+                    required=False,
+                    start=kube_start,
+                    end=kube_start + len("Kubernetes"),
+                ),
+            ]
+        ),
+        canonicaliser=canonicaliser,
+    )
+
+    rows = {row.requirement: row for row in table.matched + table.missing}
+    assert rows["Python"].required is True
+    assert rows["Kubernetes"].required is False
+    assert rows["Kubernetes"].status == "missing"
+    row = rows["Kubernetes"]
+    assert jd_text[row.jd_evidence.char_start : row.jd_evidence.char_end] == "Kubernetes"
+
+
 async def test_an_llm_call_row_would_be_visible_if_one_happened() -> None:
     """Guard: the count above is not vacuous — a row for the job would be found."""
     job_id = uuid.uuid4()
