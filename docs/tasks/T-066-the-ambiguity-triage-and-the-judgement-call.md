@@ -1,11 +1,11 @@
 # T-066 · The ambiguity triage and the judgement call
 
-- status: review
+- status: done
 - quest: Q6
 - depends: T-064
-- owner: s-20261119-1403
-- updated: 2026-11-19
-- files: apps/ai/app/chains/support.py, apps/ai/app/chains/profile.py, apps/ai/app/prompts/profile.py, apps/ai/app/schemas/profile.py, apps/ai/app/core/config.py, apps/ai/tests/chains/test_profile.py, apps/ai/tests/chains/test_evidence.py
+- owner: -
+- updated: 2026-11-22 12:00
+- files: apps/ai/app/chains/support.py, apps/ai/app/chains/profile.py, apps/ai/app/prompts/profile.py, apps/ai/app/schemas/profile.py, apps/ai/app/core/config.py, apps/ai/app/analysis/report.py, apps/ai/tests/chains/test_profile.py, apps/ai/tests/chains/test_evidence.py
 
 ## Goal
 
@@ -170,4 +170,77 @@ resolves exactly those.
 - next: **T-068** (one structured JD call) then **T-067** (two signals, one verdict), which can
   reuse `ambiguous_span` from `chains/support.py` on the scan's candidate list; the web page still
   does not render `judgements` (explicitly out of scope).
+
+## Manager review
+
+### 2026-11-22 · manager s-20261122-1200 — T-066 verification — **accepted**
+
+- verdict: **accepted** — the triage is deterministic, the judgement call is tiny and only happens
+  when there is something to judge, and a denied claim is **excluded and named**, never guessed.
+- checked: the diff, the triage exercised by the manager's own probe, the prompt's real size, the
+  ledger (the manager's live runs), the tests, the suites, the golden gate and the drift check.
+
+**The triage is deterministic (the manager's probe):**
+
+```
+'I have never used Kubernetes in production.'      -> 'negation'
+'Worked with Kubernetes Studio, my employer.'      -> 'employer'
+'Interested in Kubernetes but never shipped with it.' -> 'negation'
+'Senior Engineer with Acme Systems.'               -> 'employer'   (the employer marker wins: the
+                                                                 order is fixed - negation,
+                                                                 employer, title)
+'Built services with Python and PostgreSQL.'       -> None
+'Our systems run on Kubernetes.'                   -> None         (the marker is case-sensitive)
+'I am not sure about Kubernetes.'                  -> None         (a false friend)
+'This is notable: Kubernetes was mentioned.'       -> None         (a word, not a substring)
+'We are not only using Kubernetes.'                 -> None
+```
+
+**The judgement prompt is tiny — the manager measured it** (a 34 478-character document with one
+denial in it):
+
+```
+the system message : 687 chars   (the instructions)
+the human message  : 109 chars   ("Item 1 / claim: Kubernetes / ambiguous because: negation /
+                                  sentence: I have never used Kubernetes.")
+the document       : 34 478 chars -> the prompt is 316x smaller, and the document is nowhere in it
+```
+
+**The ledger, from the manager's live runs:**
+
+| case | the model calls | the skills | the warnings |
+|---|---|---|---|
+| a CV saying *"I have never used Kubernetes"* | **only** `extract_profile` | Python, FastAPI, PostgreSQL — **no Kubernetes** | none |
+| a CV with no ambiguous span | **only** `extract_profile` | Python, FastAPI, PostgreSQL | none |
+
+So the **model itself** handled the denial in that run (it did not list the skill), and the triage
+correctly made **no call at all** — the brief's box *"a CV with no ambiguous spans makes no judgement
+call at all"* ✓. The triage is the **net** for the case where a model — or the deterministic scan
+(T-064), which *would* find the name — does list a denied skill; the tests prove that path with a
+stub: the claim is **excluded**, **named** (*"denies it"*, with the trigger), the **sentence is never
+echoed** into the warning, and the call lands in the ledger as one `judge_ambiguity` row on the
+`judge` role ✓.
+
+**The design, as the manager reads it.** The verdict is a **strength**, not a boolean — `evidenced` /
+`mentioned` / `negated` — so the report can say *"mentioned"* against *"evidenced"* ✓ (the brief's own
+note). The `Judgement` rides on the **`Evidence`**, so it travels to the matcher and the report
+without the matching layer knowing it exists ✓. A failed or unparseable call returns `{}`, which is
+**unanswered** — the claim goes and is named, never guessed ✓. The call records **its own**
+`llm_calls` row (step `judge_ambiguity`, role `judge`), so `/ops` and the budget guard see it ✓. Past
+the span cap the extra spans are dropped and named rather than growing the prompt ✓.
+
+**The report carries it:** the payload gains a top-level **`judgements`** key (`{skill, strength,
+trigger, doc_evidence}`) beside the match, and `REPORT_KEYS` knows it ✓. The manager has added the
+paragraph to **`docs/API.md` §4** (the worker's report flagged that it was missing) ✓.
+
+**The suites.** `tests/chains` → **83 passed** · ai **400 passed, 3 skipped** · api **86 passed** ·
+ruff clean · the golden gate **PASS** (six metrics **1.000**) · the drift check **3x MATCH**.
+
+**One gap, filed as T-073 (mine):** the payload has the judgements and `docs/API.md` now documents
+them, but **nothing shows them** — the web's `JobReport` type has no such field and the page renders
+no verdict. The worker flagged both gaps; the manager has written the task that closes them.
+
+**Accepted.** T-066 is done: a span a rule cannot read is judged by **one small call**, a denial
+drops the claim and names it, and the verdict is stored with the span for the report to use.
+
 

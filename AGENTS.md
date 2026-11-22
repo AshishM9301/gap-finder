@@ -485,6 +485,13 @@ gap-finder/
   does not name it, and a **question** when the JD's wording is a description rather than a name
   (*"one word is a name; a phrase is a description"*). The token fallback stays narrow (`"C"`,
   `"R"`, `"go"` are never search terms), so a false gap cannot happen.
+  **T-066** is **done**: the spans a rule cannot read are marked by **deterministic** triggers (a
+  negation word, a capitalised employer name, a title word — with *"not only"*, *"not sure"* and
+  *"notable"* excluded), and **one small call** judges exactly those — the manager measured **109
+  characters** of items for a **34 478-character** document, and a CV with no ambiguous span makes
+  **no call at all**. A denial **drops the claim and names it** (never guessed), and the verdict is a
+  **strength** (`evidenced` / `mentioned` / `negated`) stored with the span. The payload carries
+  `judgements` and `docs/API.md` §4 documents it; **nothing shows them yet** → **T-073**.
 - **Q3 · Matching & score is complete** (`docs/quests/Q3-matching-and-score.md`): **T-030** (the
   skill catalogue) → **T-030b** (the course and certification coverage) → **T-030c** (the missing
   common skills) → **T-031** (canonicalisation + the matcher) → **T-032** (the score) → **T-033**

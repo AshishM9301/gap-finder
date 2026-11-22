@@ -272,6 +272,12 @@ Contract rules:
   tail of a named section, or the whole sections that were left out (with their labels) — so a user
   can see whether the skills section was among them. The page renders them as "what we could not
   place".
+- `judgements` (T-066) are the spans a deterministic rule could not read, each with the model's
+  verdict: `{skill, strength, trigger, doc_evidence}` where `strength` is `evidenced` (the sentence
+  says the person did, built, shipped or maintained it), `mentioned` (it only names it — a meetup, an
+  interest, a plan) or `negated` (the sentence denies it, and the claim is **excluded and named** in
+  `warnings` instead). `trigger` says which rule made it ambiguous (`negation`, `employer`, `title`).
+  A row without a judgement is simply a row — the key holds only the judged ones.
 - `catalogue_rows` is how many skills the catalogue holds for this run, so the page can say
   "outside our catalogue of 350 skills" without hard-coding it.
 
