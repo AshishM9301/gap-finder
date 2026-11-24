@@ -277,7 +277,11 @@ def _close_brackets(text: str, start: int, end: int) -> int:
 
 
 def _scan_skills(
-    text: str, canonicaliser: Canonicaliser, pages: Sequence[_PageLike]
+    text: str,
+    canonicaliser: Canonicaliser,
+    pages: Sequence[_PageLike],
+    *,
+    suppressed: Sequence[tuple[int, int, str]] = (),
 ) -> list[ScannedSkill]:
     """Every catalogue skill the document evidences, in document order, first span per skill.
 
@@ -285,6 +289,12 @@ def _scan_skills(
     management" before "access"), resolves it through the canonicaliser — never around it, so the
     alias table and the version fold do the work — and keeps the match. A skill listed twice is one
     skill with the first span, which is the rule the matcher already relies on.
+
+    `suppressed` carries `(start, end, skill)` for a phrase that is **a certification's issuer
+    written inside the certification's own name** ("AWS" in "AWS Certified Machine Learning -
+    Specialty"): it names a credential, so it is not a skill requirement (T-076). The skip happens
+    **here**, not after the scan, so a separate mention elsewhere in the document is still found —
+    the document may ask for the technology as well as the certification.
     """
     tokens = _tokens(text)
     found: dict[str, ScannedSkill] = {}
@@ -302,9 +312,18 @@ def _scan_skills(
         if hit is None:
             index += 1
             continue
+        start = tokens[index].start
+        end = tokens[index + size - 1].end
+        if any(
+            hit.skill == cert_skill and start >= cert_start and end <= cert_end
+            for cert_start, cert_end, cert_skill in suppressed
+        ):
+            # The certification's own name, not a requirement: keep scanning, so the technology
+            # named elsewhere in the document still counts (T-076).
+            index += 1
+            continue
         if hit.skill not in found:
-            start = tokens[index].start
-            end = _close_brackets(text, start, tokens[index + size - 1].end)
+            end = _close_brackets(text, start, end)
             found[hit.skill] = ScannedSkill(
                 canonical=hit.skill,
                 display_name=hit.display_name,
@@ -521,6 +540,33 @@ def _number_value(written: str, words: Mapping[str, float]) -> tuple[float, int]
     return None
 
 
+def _issuer_suppressions(
+    certifications: Sequence[ScannedCertification], canonicaliser: Canonicaliser
+) -> list[tuple[int, int, str]]:
+    """The `(start, end, skill)` spans whose skill is a certification's **issuer** (T-076).
+
+    A credential's name may begin with the body that issues it — "AWS Certified Machine Learning -
+    Specialty" — and the catalogue knows that body ("Amazon Web Services"). The scan then reads
+    "AWS" as a skill requirement, which nothing in a CV has to match: a **false gap** for a skill
+    the JD never asked for, and the score falls for it.
+
+    Narrow on purpose: only a skill whose canonical **is** the issuer's canonical, inside that
+    certification's own span. A technology written **beside** the certification is untouched, and a
+    technology inside a name whose issuer is not a skill is untouched too — "Kubernetes" in
+    "Certified Kubernetes Administrator (CKA)" is a real skill, and dropping it would make a CKA
+    holder look like a gap (the dataset's pair-19 is exactly that CV).
+    """
+    found: list[tuple[int, int, str]] = []
+    for cert in certifications:
+        if not cert.issuer:
+            continue
+        hit = canonicaliser.canonicalise(cert.issuer)
+        if hit is None:
+            continue
+        found.append((cert.evidence.char_start, cert.evidence.char_end, hit.skill))
+    return found
+
+
 def _scan_years(text: str, pages: Sequence[_PageLike]) -> ScannedYears | None:
     """The document's stated total experience, and the phrase that states it.
 
@@ -559,14 +605,25 @@ def scan_document(
     `pages` index into, never the labelled copy the model reads (T-062). `certificates` is the
     catalogue's certification vocabulary (`app.analysis.certs.catalogue_cert_terms`).
 
+    Certifications are found **before** the skills, so a skill that is a certification's own issuer
+    can be set aside (T-076) while the credential itself still reaches the gate.
+
     No model, no vector, no randomness: the same document and catalogue produce the same bytes.
     """
     from app.analysis.seniority import level_span
 
     level = level_span(text)
+    certifications = _scan_certifications(text, pages, certificates, canonicaliser)
     return ScanResult(
-        skills=_scan_skills(text, canonicaliser, pages),
-        certifications=_scan_certifications(text, pages, certificates, canonicaliser),
+        # The certifications come first: a skill that is a certification's own issuer is not a
+        # requirement (T-076), and the rule needs the certification's span to say where "inside" is.
+        skills=_scan_skills(
+            text,
+            canonicaliser,
+            pages,
+            suppressed=_issuer_suppressions(certifications, canonicaliser),
+        ),
+        certifications=certifications,
         years=_scan_years(text, pages),
         level=level[2] if level is not None else None,
         level_term=text[level[0] : level[1]] if level is not None else None,

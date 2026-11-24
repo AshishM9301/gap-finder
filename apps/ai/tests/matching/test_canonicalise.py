@@ -464,6 +464,54 @@ def test_a_bare_technology_name_is_a_skill_not_a_certification() -> None:
     assert not any(cert.name == "GitHub Actions" for cert in scan.certifications)
 
 
+def test_a_certifications_issuer_is_not_a_skill() -> None:
+    """T-076: `AWS Certified …` names a credential; it does not ask for AWS as a separate skill."""
+    scan = _scan("AWS Certified Machine Learning - Specialty is preferred.")
+
+    assert "amazon-web-services" not in _canonicals(scan)
+    assert [cert.name for cert in scan.certifications] == [
+        "AWS Certified Machine Learning - Specialty"
+    ]
+    # The rule is narrow: a phrase inside the name that is **not** the issuer is still a skill.
+    assert "machine-learning" in _canonicals(scan)
+
+
+def test_the_issuer_is_still_a_skill_when_the_document_asks_for_it_separately() -> None:
+    """The document may name the technology as well as the certification — that is a requirement."""
+    text = "AWS Certified Machine Learning - Specialty is preferred. Hands-on AWS is required."
+    scan = _scan(text)
+
+    aws = next(skill for skill in scan.skills if skill.canonical == "amazon-web-services")
+    # The surviving mention is the one **outside** the certification's own name.
+    assert text[aws.evidence.char_start : aws.evidence.char_end] == "AWS"
+    assert aws.evidence.char_start > text.index("Specialty")
+
+
+def test_a_skill_inside_a_certification_whose_issuer_is_not_a_skill_stays() -> None:
+    """A CKA holder knows Kubernetes; the issuer is the Linux Foundation, not a catalogue skill."""
+    scan = _scan("Certified Kubernetes Administrator (CKA) in 2019.")
+
+    assert "kubernetes" in _canonicals(scan)
+    assert [cert.name for cert in scan.certifications] == [
+        "Certified Kubernetes Administrator (CKA)"
+    ]
+
+
+def test_the_certification_itself_survives_the_issuer_rule() -> None:
+    """Dropping the phantom skill must not drop the credential it came from (T-076)."""
+    text = "Engineer with four years of experience.\n\nAWS Certified Machine Learning - Specialty."
+    scan = _scan(text)
+    profile = profile_from_scan(scan)
+
+    assert [cert.name for cert in scan.certifications] == [
+        "AWS Certified Machine Learning - Specialty"
+    ]
+    assert [cert.name for cert in profile.certifications] == [
+        "AWS Certified Machine Learning - Specialty"
+    ]
+    assert "amazon-web-services" not in _canonicals(scan)
+
+
 def test_years_resolve_through_number_forms() -> None:
     scan = _scan("Engineer with three years of experience.")
 
