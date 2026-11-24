@@ -361,3 +361,15 @@ false gap), a **name the canonicaliser can resolve** ("REST APIs" → a false ga
 shape named. The layout work (two fixture sets, the labels-did-not-move test, `golden-v2`,
 `docs/EVAL.md` §2/§5) is then mechanical.
 
+## Manager review
+
+### 2026-11-24 · manager s-20261124-2300
+- verdict: **rework** (the blocker's cause was reproduced and split into five briefs; the task is
+  reissued on top of them)
+- checked: the worker's own reproduction script, run unchanged in the `ai` container — the metrics
+  and the nine disagreeing pairs match exactly; the fixtures' own text read for the three label
+  questions (04, 15, 21) and the catalogue's alias table for the fourth
+- notes: T-075 … T-079 carry the fixes; the label rule is amended (a label the document's own text
+  contradicts may be corrected, named in the decision block); the two `unmapped` pairs stay
+  questions; T-069 resumes when the five fixes are in
+
