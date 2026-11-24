@@ -211,13 +211,24 @@ certified in 2024."`).
 2. **Make the two label lists agree**: the phrase form must know every **acquisition** word the
    parenthetical form knows (`certified` today). It must **never** learn an expiry word —
    `expires`, `expiry`, `until`, and `valid` on its own are **not** acquisitions and stay out.
-3. **Keep the three guards** — the span stays a document slice, the name stays inside it, and an
+3. **The span must never end inside a bracketed group.** `_close_brackets` runs *before* the date is
+   appended, so a date written **inside** the certification's own bracket leaves the span ending at
+   `…(AZ-104, 2023` — unbalanced, and the report shows it that way. The manager's probe:
+
+   ```
+   'Microsoft Certified: Azure Administrator Associate (AZ-104, 2023)'
+       term='Microsoft Certified: Azure Administrator Associate (AZ-104, 2023'   <- no closing bracket
+   ```
+
+   Re-close the brackets **after** the extension (the module's own invariant: *"Never end a span
+   inside a bracketed group the span itself opened"*).
+4. **Keep the three guards** — the span stays a document slice, the name stays inside it, and an
    expiry, a range and the next sentence are never taken. Add a test for each new form, and one that
    asserts a dash followed by **words** is not taken.
-4. **The other missed forms are a limitation, not a defect for now**: `| 2023`, `Awarded 2023`,
+5. **The other missed forms are a limitation, not a defect for now**: `| 2023`, `Awarded 2023`,
    `awarded in 2023`, `received in 2023` are not taken. They fail conservatively. Say so in the
    module's docstring; they can become their own task if the evidence ever asks for them.
-5. Re-run the boxes above. The proof for pairs 03 and 14 stays T-069's scan probe
+6. Re-run the boxes above. The proof for pairs 03 and 14 stays T-069's scan probe
    (`checks_agreement` **0.955**, 03 and 14 out of the disagree list) — the golden gate cannot see
    the scan and that is not a failure.
 

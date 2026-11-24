@@ -534,7 +534,9 @@ gap-finder/
   bullet-list way a CV writes a dated certification, and the em dash this project was already bitten
   by in T-047 — is still missed, so a fresh certification keeps the name-only span and the report
   says `low_confidence` about a certification the user **holds**. The fix list is three lines: take
-  the dash form, make the two label lists agree, keep the three guards.
+  the dash form, make the two label lists agree, and re-close the brackets **after** the date is
+  appended (a date written inside the certification's own bracket leaves the span ending at
+  `…(AZ-104, 2023` — unbalanced).
 - **Q3 · Matching & score is complete** (`docs/quests/Q3-matching-and-score.md`): **T-030** (the
   skill catalogue) → **T-030b** (the course and certification coverage) → **T-030c** (the missing
   common skills) → **T-031** (canonicalisation + the matcher) → **T-032** (the score) → **T-033**
