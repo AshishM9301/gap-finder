@@ -103,3 +103,9 @@ match the pipeline that is actually running.
 - verified:
 - issues:
 - next:
+
+## Blocker
+
+## Manager diagnosis
+
+## Manager review
