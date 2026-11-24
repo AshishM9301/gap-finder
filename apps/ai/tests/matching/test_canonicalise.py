@@ -397,6 +397,10 @@ def test_the_scan_finds_a_certification_and_the_span_that_states_it() -> None:
         ("CompTIA Security+ in 2019.", "CompTIA Security+ in 2019", "2019"),
         ("CompTIA Security+ since 2019.", "CompTIA Security+ since 2019", "2019"),
         ("CompTIA Security+ issued 2019.", "CompTIA Security+ issued 2019", "2019"),
+        ("CompTIA Security+ certified in 2024.", "CompTIA Security+ certified in 2024", "2024"),
+        ("CompTIA Security+ - 2019.", "CompTIA Security+ - 2019", "2019"),
+        ("CompTIA Security+ \u2013 2019.", "CompTIA Security+ \u2013 2019", "2019"),
+        ("CompTIA Security+ \u2014 2019.", "CompTIA Security+ \u2014 2019", "2019"),
         ("CompTIA Security+, 2023.", "CompTIA Security+, 2023", "2023"),
     ],
 )
@@ -418,6 +422,25 @@ def test_a_certification_without_a_date_keeps_the_name_only_span() -> None:
     cert = _scan("CompTIA Security+.").certifications[0]
 
     assert cert.term == "CompTIA Security+"
+
+
+def test_a_dash_followed_by_words_is_not_a_date() -> None:
+    """A dash next to the name is only a date when the year follows it, and nothing else does."""
+    cert = _scan("CompTIA Security+ - a course I took.").certifications[0]
+
+    assert cert.term == "CompTIA Security+"
+
+
+def test_a_date_inside_the_certifications_own_bracket_does_not_leave_it_open() -> None:
+    """T-075 rework: `(AZ-104, 2023)` — the comma date sits inside the name's bracket."""
+    text = "Microsoft Certified: Azure Administrator Associate (AZ-104, 2023)"
+    cert = _scan(text).certifications[0]
+
+    assert cert.name == "Microsoft Certified: Azure Administrator Associate (AZ-104)"
+    assert cert.term == "Microsoft Certified: Azure Administrator Associate (AZ-104, 2023)"
+    assert text[cert.evidence.char_start : cert.evidence.char_end] == cert.term
+    # The bracket the span opened is closed inside the span, not left dangling.
+    assert cert.term.count("(") == cert.term.count(")")
 
 
 def test_a_certifications_span_does_not_swallow_an_expiry() -> None:

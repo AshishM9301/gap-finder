@@ -1,10 +1,10 @@
 # T-075 · A certification's evidence must carry its date
 
-- status: ready
+- status: review
 - quest: Q6
 - depends: T-064
-- owner: -
-- updated: 2026-11-24 23:50
+- owner: s-20261124-2334
+- updated: 2026-11-24 23:34
 - files: apps/ai/app/matching/canonicalise.py, apps/ai/app/analysis/certs.py, apps/ai/tests/matching/test_canonicalise.py, apps/ai/tests/analysis/test_report.py
 
 ## Goal
@@ -97,6 +97,10 @@ that is not true.
   `_certificate_date_end` to `canonicalise.py`, wired into `_scan_certifications`; wrote the scan
   tests and the report-level test; rebuilt `ai`/`worker`; ran the checks below; proved 03/14 with
   T-069's scan probe.
+- 2026-11-24 worker s-2334: rework R1 — the dash form (hyphen/en/em) is taken, the parenthetical and
+  phrase forms share one acquisition list, `certified in 2024` is taken, and the brackets are closed
+  **after** the date so a date inside the name's own bracket leaves a balanced span; tests for each,
+  plus a dash-followed-by-words test; all boxes re-run.
 
 ## Report
 
@@ -143,6 +147,57 @@ that is not true.
     19/22 on `checks_agreement`.
 - **next**: T-076 (the issuer must not become a skill) — the same scan, the other half of a
   certification's context.
+
+### 2026-11-24 · worker s-20261124-2334 — rework R1
+
+The manager's four items, one by one, and nothing else moved:
+
+1. **The dash form is taken** — `_CERT_DASH_DATE = r"\s*[-–—]\s*(?:19|20)\d{2}\b"`: a hyphen, an en
+   dash or an em dash, next to the name, followed by the year **and nothing else**. My own probe (the
+   manager's forms, the image's code):
+   - `… Associate - 2023` → `term = "AWS Certified Solutions Architect - Associate - 2023"`
+   - `… Associate – 2023` → same, en dash
+   - `… Associate — 2023` → same, em dash
+   - `… Associate - a course I took` → `term = "CompTIA Security+"` (a dash followed by words is not
+     a date)
+2. **One acquisition list, both forms** — `_ACQUISITION` is shared by `_DATE_LABEL` (parenthetical)
+   and `_CERT_PHRASE_DATE`, so the phrase form now knows `certified`, the months and `on`; the phrase
+   allows the natural `… certified in 2024` (label, then optional `in`, then the year). No expiry
+   word (`expires`, `expiry`, `until`, bare `valid`) was added: the hole stays closed. Probe:
+   `CompTIA Security+ certified in 2024.` → `term = "CompTIA Security+ certified in 2024"`.
+3. **The span never ends inside its own bracket** — `_close_brackets` now runs a **second** time,
+   *after* `_certificate_date_end`, so a date written inside the certification's own bracket is
+   closed. Probe:
+   `Microsoft Certified: Azure Administrator Associate (AZ-104, 2023)` →
+   `term = "Microsoft Certified: Azure Administrator Associate (AZ-104, 2023)"` — balanced
+   (`count("(") == count(")")`), still a document slice, name inside it.
+4. **The three guards hold** — probed on the same image: `(2024 - 2027)` → name only,
+   `(expires 2027)` → name only, an undated certification → name only, and a date in the next
+   sentence is never taken. The tests for all of them are unchanged and still pass.
+5. **The forms still not taken are a documented limitation** — `| 2023`, `Awarded 2023`,
+   `awarded in 2023`, `received in 2023`. They fail **conservatively** (name-only span → `freshness`
+   fails), never falsely; the module's docstring names them so the next session does not mistake
+   them for a defect, and they can be their own task if a document ever needs them. Probe:
+   `CompTIA Security+ | 2023` → `term = "CompTIA Security+"`.
+6. **The boxes re-run** (this image, my own runs):
+   - `pytest -q tests/matching tests/analysis` → **`108 passed in 12.52s`** (was 102; +4 parametrised
+     date forms, +2 new tests)
+   - `pytest -q tests/golden` → **`18 passed in 1.59s`** (still unchanged — recorded fixtures)
+   - `pytest -q` offline (keys blanked) → **`433 passed, 9 skipped in 45.90s`**
+   - `ruff check .` → `All checks passed!`; `ruff format --check .` → `131 files already formatted`
+   - **T-069's scan probe** (unchanged script, this image): `checks_agreement` **0.955** (21/22),
+     `label_agreement` 0.636 on the glue variant; `03 failed: [] expected: []`,
+     `14 failed: [] expected: []`, `19 failed: ['freshness'] expected: ['freshness']`; disagree list
+     `01,04,05,13,15,20,21,22` — **no regression**, 03 and 14 stay out.
+
+**files changed in the rework**: `apps/ai/app/matching/canonicalise.py` (the shared `_ACQUISITION`,
+`_CERT_DASH_DATE`, the re-close, the docstring) and `apps/ai/tests/matching/test_canonicalise.py`
+(the four new parametrised forms, the `certified in 2024` form, the dash-followed-by-words test, the
+bracketed-date test). `apps/ai/app/analysis/certs.py` still needed no change, and no file in
+`Do not touch` was opened.
+
+**not touched**: `evaluation/`, `scoring/`, `chains/`, `tests/golden/`, pinned versions. The golden
+baseline stays `golden-v1` and T-069 keeps its re-record.
 
 ## Blocker
 

@@ -375,22 +375,35 @@ def _certificate_phrases(
 #: the year is when it was issued. `(2024)` has no label at all. A phrase that says the opposite
 #: ("valid until 2024", "expires 2027") is deliberately **not** here: an expiry is not an
 #: acquisition, and carrying it would make a stale certification look current (T-075).
-_DATE_LABEL = (
+#:
+#: **One list, both forms.** The parenthetical form and the phrase form read the same words, so a
+#: wording one of them understands cannot be a blind spot in the other (`certified in 2024` is the
+#: project's own vocabulary — `tests/evaluation/test_checks.py`). Adding an expiry word here would
+#: open the hole the note above closes, so it is not a list to grow carelessly.
+_ACQUISITION = (
     r"(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*"
-    r"|issued|obtained|earned|acquired|certified|completed|since|in|on|as\s+of)\s*:?\s*"
+    r"|issued|obtained|earned|acquired|certified|completed|since|in|on|as\s+of)"
 )
+_DATE_LABEL = rf"{_ACQUISITION}\s*:?\s*"
 
-#: The date a document states **next to** a certification name, in the three forms a CV writes it
-#: (T-075): `(2024)` / `(Issued 2024)` / `(Jan 2024)`, `in 2019` / `since 2019` / `issued 2019`,
-#: and `..., 2023`. Exactly one four-digit year each.
+#: The date a document states **next to** a certification name, in the forms a CV writes it
+#: (T-075): `(2024)` / `(Issued 2024)` / `(Jan 2024)`, `in 2019` / `since 2019` / `issued 2019` /
+#: `certified in 2024`, `- 2023` (a hyphen, an en dash or an em dash — the bullet-list form), and
+#: `..., 2023`. Exactly one four-digit year each.
+#:
+#: **Not taken, on purpose**: `| 2023`, `Awarded 2023`, `awarded in 2023` and `received in 2023`.
+#: They fail conservatively (the certification keeps its name-only span and `freshness` fails), so
+#: they are a limitation, not a false pass — a separate task if a document ever needs them.
 _CERT_PARENTHETICAL_DATE = re.compile(
     rf"\s*\(\s*(?:{_DATE_LABEL})?(?:19|20)\d{{2}}\s*\)", re.IGNORECASE
 )
 _CERT_PHRASE_DATE = re.compile(
-    r"\s*,?\s+(?:in|since|issued|obtained|earned|acquired|completed|as\s+of)\s*:?\s*"
-    r"(?:19|20)\d{2}\b",
+    rf"\s*,?\s+{_ACQUISITION}\s*:?\s*(?:in\s+)?(?:19|20)\d{{2}}\b",
     re.IGNORECASE,
 )
+#: `- 2023`, `– 2023`, `— 2023`. The dash must sit next to the name and be followed by the year and
+#: nothing else: "… Associate - a course" is not a date.
+_CERT_DASH_DATE = re.compile(r"\s*[-–—]\s*(?:19|20)\d{2}\b")
 _CERT_COMMA_DATE = re.compile(r"\s*,\s*(?:19|20)\d{2}\b")
 
 
@@ -401,13 +414,18 @@ def _certificate_date_end(text: str, end: int) -> int:
     that stops at the name cannot be checked — by the code or by a reader — and **every** held
     certification is reported as unprovable.
 
-    Narrow on purpose: a single four-digit year, immediately after the name, in one of the three
+    Narrow on purpose: a single four-digit year, immediately after the name, in one of the four
     forms above. A parenthetical that carries a **range** (`(2024 - 2027)`) or an expiry
     (`(expires 2027)`) is left alone, because the check reads the last year and would take the
-    expiry for the acquisition date; a bare year with no bracket or comma is not consumed, and a
-    full stop ends the search.
+    expiry for the acquisition date; a bare year with no bracket, comma or dash is not consumed; a
+    dash followed by words is not a date; and a full stop ends the search.
     """
-    for pattern in (_CERT_PARENTHETICAL_DATE, _CERT_PHRASE_DATE, _CERT_COMMA_DATE):
+    for pattern in (
+        _CERT_PARENTHETICAL_DATE,
+        _CERT_DASH_DATE,
+        _CERT_PHRASE_DATE,
+        _CERT_COMMA_DATE,
+    ):
         match = pattern.match(text, end)
         if match is not None:
             return match.end()
@@ -442,6 +460,11 @@ def _scan_certifications(
                     start = tokens[index].start
                     end = _close_brackets(text, start, tokens[index + size - 1].end)
                     end = _certificate_date_end(text, end)
+                    # The date may sit **inside** the certification's own bracket
+                    # (`… Associate (AZ-104, 2023)`), so close what the span opened *after* the
+                    # extension — a span that stops at `2023` is unbalanced and the report shows it
+                    # that way (T-075 rework).
+                    end = _close_brackets(text, start, end)
                     found[name] = ScannedCertification(
                         name=name,
                         issuer=cert.get("issuer"),
