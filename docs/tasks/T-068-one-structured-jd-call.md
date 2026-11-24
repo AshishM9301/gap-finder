@@ -1,10 +1,10 @@
 # T-068 · One structured JD call: the complete requirement list
 
-- status: review
+- status: ready
 - quest: Q6
 - depends: T-064
-- owner: s-20261122-1352
-- updated: 2026-11-24
+- owner: -
+- updated: 2026-11-24 15:00
 - files: apps/ai/app/chains/requirements.py, apps/ai/app/prompts/requirements.py, apps/ai/app/schemas/requirements.py, apps/ai/app/chains/support.py, apps/ai/app/core/config.py, apps/ai/tests/chains/test_requirements.py, apps/ai/tests/chains/test_retry.py
 
 ## Goal
@@ -206,3 +206,70 @@ in the requirements path.
   latency, which is the quest's real clock.
 - Candidate follow-up for the manager: number the lines in the JD prompt (p4) and re-measure; the
   measured reasoning growth is the reason to do it before T-071's fast path is tuned.
+
+## Manager review
+
+### 2026-11-24 · manager s-20261124-1500 — T-068 verification — **rework**
+
+- verdict: **rework** — the *direction* is right and the substance is delivered, but the brief's own
+  open box (the token trade) is unmet for an **avoidable** reason: the model is asked to **count**
+  lines when the code builds that very text. One item.
+- checked: the diff, the suites, the golden gate, and the manager's own **measurement** of the JD
+  call (four live runs) — which also surfaced a defect of its own (filed as T-074).
+
+**What is right and must not be undone:**
+
+- **The model never copies text.** The structured output has **no quote field** — the copy-paste
+  failure class (the one that killed the user's PDF four times) is gone **by construction**, not by
+  tolerance ✓.
+- **The reference is a hint, not a citation.** `document_line_map` maps the model's copy's lines to
+  the document's lines with `None` for the `[[section: ...]]` annotations, so a model that counts a
+  label line anyway still lands on the right line, and a name that is not on the line it named is
+  **searched for** in the document ✓ — the miscount is recoverable.
+- **The completeness safety net.** A requirement the deterministic scan finds and the model omitted
+  is **added from the document's own span and named** in `warnings` — a dropped requirement is a
+  *missed gap*, and it cannot pass unnoticed ✓.
+- **The answer shrank 46 %** ✓ and the repair pass still works for a bad turn ✓.
+
+**The manager's measurement** (a realistic JD, four live runs, the ledger's own numbers):
+
+```
+run 1: output_tokens=4679   the answer=152 chars
+run 2: output_tokens=4076   the answer=152 chars
+run 3: output_tokens=4843   the answer=229 chars   <- the model listed every skill TWICE
+run 4: output_tokens=4707   the answer=152 chars
+the ledger's output_tokens: median 4693
+```
+
+**The ruling on the open box.** The worker reported the honest pair — the **answer** shrank 46 % but
+the **total** output tokens did not (median 3268 → 3597, +10 %), because the model now *reasons
+about line numbers* (reasoning tokens 1327 → 3385). The manager agrees the trade is **directionally
+right** — correctness first, and the copy class is gone — but the cost is **avoidable**, and the
+brief's own goal (one cheap, complete JD call) is not met while the model counts.
+
+**The fix (one item): the code numbers the lines it shows.** The chain already **builds** the
+document the model reads (`labelled_text(window.text)`), so it can number the JD's own lines and
+leave the `[[section: ...]]` annotations out of the numbering — it knows which lines those are. The
+model then **reads off** a number instead of **counting** one, which:
+- removes the 2.5x reasoning growth (the thing that made the total go up),
+- removes the miscount class entirely (the number cannot be off by one — it was read),
+- makes the instruction *"count the document's own lines, and do NOT count the [[section: ...]]
+  lines"* unnecessary (the numbering already excludes them), and
+- makes the call **cheaper than p2** — no copying *and* no counting — which is the brief's actual
+  goal.
+
+The `line` field's description changes accordingly (*"the number beside the line"*), and the
+measurement must then show the **total** output tokens **falling** against p2 on the same JD (the
+worker already has p2's numbers for that JD — p2: 3964/1365/3780/2456).
+
+**One defect the manager found while measuring, filed as T-074:** run 3's model listed all ten
+skills **twice**, and the matcher does **not** de-duplicate the requirement side (the profile side
+does — *"a skill listed twice is one skill, the first evidence wins"*). The report then says
+*"matched 2 / missing 2"* for one matched skill and two requirements. The **ratio** the score uses is
+unaffected (the numerator and the denominator double together), but the **display** is wrong and the
+gap list repeats. p3's new emphasis — *"completeness matters more than brevity"* — may make the
+repetition more likely. T-074 fixes the matcher; it is not this task's file list.
+
+**Rework.** R1 (the code numbers the lines) — everything else in the commit is accepted and must not
+be undone.
+

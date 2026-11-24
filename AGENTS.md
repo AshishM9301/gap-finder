@@ -492,6 +492,14 @@ gap-finder/
   **no call at all**. A denial **drops the claim and names it** (never guessed), and the verdict is a
   **strength** (`evidenced` / `mentioned` / `negated`) stored with the span. The payload carries
   `judgements` and `docs/API.md` §4 documents it; **nothing shows them yet** → **T-073**.
+  **T-068** is **back with the worker** on one item: the JD model now names the **line** instead of
+  copying a quote — the copy-paste failure class is gone **by construction** ✓ — but the model is
+  asked to *count* the lines, and the reasoning it spends doing that (2.5x) is why the call's total
+  output tokens did **not** fall even though its answer shrank 46 %. The **code** builds that text,
+  so it should **number** the lines it shows and the model should read the number off — then the call
+  is cheaper than the old one *and* the miscount class disappears. The manager's own measurement
+  also caught a defect: a model that lists a requirement **twice** doubles the report's counts
+  (*"matched 2 / missing 2"* for one skill) → **T-074**.
 - **Q3 · Matching & score is complete** (`docs/quests/Q3-matching-and-score.md`): **T-030** (the
   skill catalogue) → **T-030b** (the course and certification coverage) → **T-030c** (the missing
   common skills) → **T-031** (canonicalisation + the matcher) → **T-032** (the score) → **T-033**
