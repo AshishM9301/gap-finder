@@ -500,6 +500,12 @@ gap-finder/
   is cheaper than the old one *and* the miscount class disappears. The manager's own measurement
   also caught a defect: a model that lists a requirement **twice** doubles the report's counts
   (*"matched 2 / missing 2"* for one skill) → **T-074**.
+  **T-068** is **done**: the JD model **never copies text** — it names the **line**, and the **code
+  numbers the lines it shows** so the model *reads* the number instead of counting one (the numbered
+  prompt strips back to the document **byte for byte**). The manager measured the same JD: the
+  ledger's output tokens fell from **4693** (the counting version) to **3277** (−30 %), and every
+  requirement's span carries its own name. A requirement the model omitted is **added and named**,
+  and the reference stays a *hint* (the code searches the document when the name is not on the line).
 - **Q3 · Matching & score is complete** (`docs/quests/Q3-matching-and-score.md`): **T-030** (the
   skill catalogue) → **T-030b** (the course and certification coverage) → **T-030c** (the missing
   common skills) → **T-031** (canonicalisation + the matcher) → **T-032** (the score) → **T-033**

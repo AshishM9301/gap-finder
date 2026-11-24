@@ -1,10 +1,10 @@
 # T-068 · One structured JD call: the complete requirement list
 
-- status: review
+- status: done
 - quest: Q6
 - depends: T-064
-- owner: s-20261124-1530
-- updated: 2026-11-24 16:20
+- owner: -
+- updated: 2026-11-24 17:00
 - files: apps/ai/app/chains/requirements.py, apps/ai/app/prompts/requirements.py, apps/ai/app/schemas/requirements.py, apps/ai/app/chains/support.py, apps/ai/app/core/config.py, apps/ai/tests/chains/test_requirements.py, apps/ai/tests/chains/test_retry.py
 
 ## Goal
@@ -348,6 +348,74 @@ unaffected (the numerator and the denominator double together), but the **displa
 gap list repeats. p3's new emphasis — *"completeness matters more than brevity"* — may make the
 repetition more likely. T-074 fixes the matcher; it is not this task's file list.
 
-**Rework.** R1 (the code numbers the lines) — everything else in the commit is accepted and must not
+**Rework.** R1 (the code numbers the lines) - everything else in the commit is accepted and must not
 be undone.
+
+## Manager review (the rework)
+
+### 2026-11-24 · manager s-20261124-1700 — T-068 verification (R1) — **accepted**
+
+- verdict: **accepted** — R1 is closed: the code numbers the lines it shows, the model **reads** the
+  number, and the call is now **cheaper than the old one** — and the numbered prompt is
+  **byte-for-byte the document**.
+- checked: the diff, the prompt's faithfulness, the cost (the manager's own four live runs on the
+  same JD), the spans, the suites, the golden gate and the drift check.
+
+**The prompt is faithful (the manager's check):**
+
+```
+strip_line_numbers(prompt) == the document:  True
+   1 | We are hiring a Senior Backend Engineer to work on our payments platform.
+   2 |
+[[section: Responsibilities]]
+```
+
+The `[[section: ...]]` annotations carry **no number** and are not document lines ✓, so a model
+cannot answer with one — and stripping the numbers and the annotations gives back the document
+**byte for byte** ✓.
+
+**The cost fell (the manager's four live runs, the same JD as the p3 measurement):**
+
+| | the ledger's `output_tokens` |
+|---|---|
+| p3 (the model **counted** the lines) | 4679 / 4076 / 4843 / 4707 → median **4693** |
+| **p4 (the code numbers them)** | 3046 / 3508 / 2898 / 4470 → median **3277** |
+
+**−30 %** against the counting version, on the same JD and the same four-sample shape ✓. The
+worker's own figure agrees on the direction and the shape: p2 median **3118** → p4 median **2687**
+over 12 runs (−14 %), the answer payload 2297 → ~1200 chars, and the **prompt** grew by ~200
+uncached input tokens while the **output** (which is what the clock is made of, per T-060) fell ✓.
+The worker also **corrected an earlier arithmetic slip of their own** (the p2 median was 3118, not
+3268) and reported the completion's spread (2060-4197) beside the median ✓.
+
+**Every reference lands where it should (four live runs):**
+
+```
+run 1: output_tokens=3046  requirements=10  spans that do NOT carry their name: []
+run 2: output_tokens=3508  requirements=10  spans that do NOT carry their name: []
+run 3: output_tokens=2898  requirements=10  spans that do NOT carry their name: []
+run 4: output_tokens=4470  requirements=17  spans that do NOT carry their name: []
+```
+
+(the reference is still a **hint**: the name is searched for when it is not on the line the model
+named ✓.)
+
+**And the manager's measurement saw the duplication defect again** — run 4's model listed all ten
+skills **twice** (17 requirements for 10 skills). That is **T-074**, still open; the report's counts
+would double for the repeated ones.
+
+**The suites.** `tests/chains` → **96 passed** (no live flake in the manager's run) · ai **417
+passed, 3 skipped** · api **86 passed** · ruff clean · the golden gate **PASS** (six metrics
+**1.000**).
+
+**One note for the record:** the worker saw the **live CV extraction** test fail once in a full run
+and pass alone (it passed in the manager's run too). That test exercises the **CV** chain's live
+path — the years claim's code-side resolver — and its flakiness is the model's, not this task's.
+The deterministic scan (T-064) is what removes that class; the switchover is still the manager's to
+schedule.
+
+**Accepted.** T-068 is done: the JD model never copies text, it **reads a line number the code
+printed**, the span is the document's own words, a dropped requirement is added and named, and the
+call is **cheaper than before**.
+
 
