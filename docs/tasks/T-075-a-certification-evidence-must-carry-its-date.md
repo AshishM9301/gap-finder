@@ -236,13 +236,28 @@ certified in 2024."`).
 `evaluation/`, `scoring/`, `chains/` and `tests/golden/` are accepted as they stand.
 
 **The live suite is red, and it is not this task.** The manager ran the whole ai suite with the
-provider keys: **5 failed, 429 passed, 2 skipped**. Every failure is the same thing — OpenRouter
-answers **HTTP 402** *"This request requires more credits, or fewer max_tokens. You requested up to
-131072 tokens, but can only afford 65516"* — and the manager asked the provider directly:
-`total_credits: 20`, `total_usage: 20.0034`, i.e. **the balance is zero**. The failing tests are the
-live provider ones (`test_live_minimax_call_is_recorded`,
-`test_a_live_extraction_produces_evidence`, `test_live_two_turn_reasoning_round_trip`, and two
-more); the offline suite — which is where all of T-075's code lives — is green (**427 passed, 9
-skipped**). T-075 changes the deterministic scan's span building and calls no model at all. The
-balance is the owner's to restore; it is filed in `docs/BACKLOG.md` with the finding that the
-provider layer never caps `max_tokens`, so a thin balance fails every call.
+provider keys, twice: **5 failed, 429 passed, 2 skipped** (53 s the second time — the 402 fails fast).
+The five are exactly the **live provider** tests, and every one of them is the same cause:
+
+```
+tests/chains/test_profile.py::test_a_live_extraction_produces_evidence          -> ProfileExtractionError
+tests/chains/test_profile.py::test_a_live_resume_shaped_extraction_cites_its_own_words -> ProfileExtractionError
+tests/chains/test_requirements.py::test_a_live_extraction_produces_evidence     -> RequirementsExtractionError
+tests/spike/test_reasoning_round_trip.py::test_live_two_turn_reasoning_round_trip
+tests/test_provider_layer.py::test_live_minimax_call_is_recorded                -> openai.APIStatusError
+```
+
+and the provider's own answer is the credit:
+
+```
+openai.APIStatusError: Error code: 402 - This request requires more credits, or fewer max_tokens.
+  You requested up to 131072 tokens, but can only afford 65516.
+```
+
+The manager asked OpenRouter directly (`GET /api/v1/credits`): **`total_credits: 20`,
+`total_usage: 20.0034`** — the balance is **zero**. The offline suite — where all of T-075's code
+lives — is green (**427 passed, 9 skipped**), and T-075 changes the deterministic scan's span
+building and calls no model at all. The balance is the owner's to restore; it is filed in
+`docs/BACKLOG.md` together with the finding that the provider layer **never caps `max_tokens`**, so
+OpenRouter defaults to the model's full context window and refuses a call a thin balance could have
+paid for.
