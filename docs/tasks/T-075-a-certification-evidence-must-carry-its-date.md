@@ -1,10 +1,10 @@
 # T-075 · A certification's evidence must carry its date
 
-- status: review
+- status: ready
 - quest: Q6
 - depends: T-064
-- owner: s-20261124-2321
-- updated: 2026-11-24
+- owner: -
+- updated: 2026-11-24 23:50
 - files: apps/ai/app/matching/canonicalise.py, apps/ai/app/analysis/certs.py, apps/ai/tests/matching/test_canonicalise.py, apps/ai/tests/analysis/test_report.py
 
 ## Goal
@@ -149,3 +149,77 @@ that is not true.
 ## Manager diagnosis
 
 ## Manager review
+
+### 2026-11-24 · manager s-20261124-2350 — the mechanism is right; one form of the date is still missed
+
+**Every Done-when box was re-run by the manager, and every one passes.** The numbers below are the
+manager's own, not the worker's:
+
+- [x] `docker compose exec -T ai pytest -q tests/matching tests/analysis` → **`102 passed in 11.39s`**
+- [x] the undated case keeps the name-only span and `freshness` still fails → the manager's own
+      end-to-end probe (the report's `held_evidence` → the gate): dated `2025` → **freshness
+      passes**; undated → **freshness fails**; stale `2019` → **freshness fails** ✓
+- [x] the span is still a document slice with the name inside → the manager's probe asserts
+      `text[start:end] == term` and `name in term` on **17** forms of the manager's own, not the
+      worker's ✓
+- [x] pairs 03 and 14 → the manager ran T-069's own scan probe, unchanged: **`checks_agreement`
+      0.864 → 0.955** (21/22) on both variants, and the disagree list loses **exactly** 03 and 14
+      (terms: `04,05,13,15,20,21,22`; glue: `01,04,05,13,15,20,21,22`) ✓ — and `label_agreement`
+      is unchanged at 0.682 / 0.636, as the worker said
+- [x] `docker compose exec -T -e AI_MANAGER_API_KEY= -e AI_WORKER_API_KEY= -e AI_JUDGE_API_KEY= ai
+      pytest -q` → **`427 passed, 9 skipped in 43.10s`** ✓
+- [x] `ruff check .` → `All checks passed!`; `ruff format --check .` → `131 files already formatted` ✓
+- [x] `docker compose exec -T ai pytest -q tests/golden` → `18 passed in 1.44s` ✓ (the gate replays
+      recorded fixtures and **cannot** see the scan — the worker said so plainly instead of
+      pretending the command proved it, and the scan probe is the right proof)
+
+**The mechanism is accepted.** The span stays the document's own slice, the name stays first, the
+date follows, and the three guards are right and tested: an **expiry** (`(expires 2027)`) and a
+**range** (`(2024 - 2027)`) are refused (the check reads the **last** year, so an expiry inside the
+span would make a stale certification look current — the worker refused it on purpose), a full stop
+ends the search, and an undated certification still fails `freshness`. The report really does carry
+the year now (`held_evidence` contains `2025`).
+
+**But the goal is not yet met for one form, and it is a common one.** The manager's own probe, with
+forms the worker did not write in its test, shows the scan taking **seven** date forms and missing
+several more. The one that matters:
+
+| the document says | the scan takes |
+|---|---|
+| `AWS Certified Solutions Architect - Associate (2025)` | ✅ |
+| `… Associate in 2019` / `since 2019` / `issued 2019` / `, 2023` | ✅ |
+| **`… Associate - 2023`** (hyphen, en dash, em dash — the bullet-list form) | ❌ **missed** |
+| `… Associate | 2023` | ❌ missed |
+| `… Associate Awarded 2023` / `awarded in 2023` / `received in 2023` | ❌ missed |
+
+The dash form is how a CV lists a dated certification in a **bullet list**, and an em dash is a form
+**this project has already been bitten by** (T-047: *"a wrapped PDF line and an em dash"*). A
+certification whose date is written that way keeps the name-only span → `freshness` fails → the
+report says `low_confidence` for a certification the user **holds** — the exact false failure this
+task exists to remove. It fails **conservatively**, which is why it is a rework and not a blocker.
+
+**One inconsistency in the code, one line.** `_DATE_LABEL` (the parenthetical form) knows
+`certified`, `on`; `_CERT_PHRASE_DATE` (the phrase form) knows neither. The project's own vocabulary
+already uses that wording (`apps/ai/tests/evaluation/test_checks.py`: `"held_evidence": "CKA
+certified in 2024."`).
+
+### Rework (R1) — the fix list, and nothing else changes
+
+1. **Take the dash form**: a hyphen `-`, an en dash `–` or an em dash `—` **immediately followed by
+   a four-digit year**. The dash must be adjacent to the name (whitespace is allowed); a dash
+   followed by words is not taken.
+2. **Make the two label lists agree**: the phrase form must know every **acquisition** word the
+   parenthetical form knows (`certified` today). It must **never** learn an expiry word —
+   `expires`, `expiry`, `until`, and `valid` on its own are **not** acquisitions and stay out.
+3. **Keep the three guards** — the span stays a document slice, the name stays inside it, and an
+   expiry, a range and the next sentence are never taken. Add a test for each new form, and one that
+   asserts a dash followed by **words** is not taken.
+4. **The other missed forms are a limitation, not a defect for now**: `| 2023`, `Awarded 2023`,
+   `awarded in 2023`, `received in 2023` are not taken. They fail conservatively. Say so in the
+   module's docstring; they can become their own task if the evidence ever asks for them.
+5. Re-run the boxes above. The proof for pairs 03 and 14 stays T-069's scan probe
+   (`checks_agreement` **0.955**, 03 and 14 out of the disagree list) — the golden gate cannot see
+   the scan and that is not a failure.
+
+**Nothing else in the task changes**: the mechanism, the guards, the tests, the refusal to touch
+`evaluation/`, `scoring/`, `chains/` and `tests/golden/` are accepted as they stand.

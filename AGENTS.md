@@ -526,6 +526,15 @@ gap-finder/
   the formula does not change, `AD-006`), and a hand label that the **document's own text**
   contradicts **may** be corrected — with every correction **named in the baseline's decision
   block**.
+  **T-075** is **verified and sent back for one fix**: the mechanism is right (the span stays the
+  document's own slice, the name first, the date after; an **expiry** and a **range** are refused on
+  purpose, because the check reads the **last** year; an undated certification still fails
+  `freshness`), and the manager's own probe measured `checks_agreement` **0.864 → 0.955** with
+  pairs **03** and **14** out of the disagree list. But the **dash form** — `… Associate - 2023`, the
+  bullet-list way a CV writes a dated certification, and the em dash this project was already bitten
+  by in T-047 — is still missed, so a fresh certification keeps the name-only span and the report
+  says `low_confidence` about a certification the user **holds**. The fix list is three lines: take
+  the dash form, make the two label lists agree, keep the three guards.
 - **Q3 · Matching & score is complete** (`docs/quests/Q3-matching-and-score.md`): **T-030** (the
   skill catalogue) → **T-030b** (the course and certification coverage) → **T-030c** (the missing
   common skills) → **T-031** (canonicalisation + the matcher) → **T-032** (the score) → **T-033**
