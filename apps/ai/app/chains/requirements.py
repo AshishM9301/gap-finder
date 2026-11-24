@@ -78,6 +78,13 @@ class StructuredModel(Protocol):
 # JD's own wording on the requirement's line (then the heading above it). The list is deliberately
 # narrow — "strong" and "good" are not flags — and when it finds nothing the model's verdict stands.
 # When the two disagree the keyword wins, and the disagreement is named in `warnings`.
+#
+# The safety net must never be worse than the model it overrides (T-067 R1): a keyword only wins
+# on a basis that is confidently the requirement's context. A heading the section detector skipped
+# — a JD writing "Nice to have:", which the detector's title-case rule does not accept — is still a
+# heading here, and a heading with no flag wording **ends** the search: a requirement must not
+# inherit a flag from a section two headings above it. When the basis is doubtful the model's
+# verdict stands and no note is emitted.
 
 REQUIRED_FLAG_TERMS = (
     "must have",
@@ -157,13 +164,68 @@ def _closest_flag_term(text: str, span_start: int, span_end: int) -> _FlagHit | 
     return best
 
 
+#: The shape a context line must have to carry a flag: the detector's own budget (T-062), applied
+#: case-insensitively so a JD's "Nice to have:" is not lost (T-067 R1).
+_CONTEXT_MAX_CHARS = 60
+_CONTEXT_MAX_WORDS = 6
+_CONTEXT_LIST_MARKS = frozenset("-*•–—")
+
+
+def _label_like(line: str) -> str | None:
+    """The label a colon-ended, heading-shaped line carries — whatever its case (T-067 R1).
+
+    T-062's detector accepts all caps or title case, so *"Nice to have:"* is not a section there.
+    The flag scan is local and its failure mode is much worse than a missing label (it can flip a
+    correct verdict), so it accepts the same **shape** the detector wants without the case rule:
+    short, one line, ending with a colon, not a list item. Returns the label, colon removed.
+    """
+    candidate = line.strip()
+    if not candidate.endswith(":") or len(candidate) > _CONTEXT_MAX_CHARS:
+        return None
+    if candidate[0] in _CONTEXT_LIST_MARKS or candidate[0].isdigit():
+        return None
+    label = candidate.rstrip(":").strip()
+    if not label or ":" in label or len(label.split()) > _CONTEXT_MAX_WORDS:
+        return None
+    return label
+
+
+def _nearest_heading(full_text: str, line_start: int, sections: Sequence[Section]) -> str:
+    """The nearest preceding heading, from the detector or a label-like line it skipped (T-067 R1).
+
+    The **nearest** line wins, so a heading the detector missed still shadows the one above it: a
+    requirement under "Nice to have:" must not inherit "Requirements". A nearest heading with no
+    flag wording returns its label too — the caller then finds no keyword and leaves the model's
+    verdict alone, which is the point: doubtful context never overrides.
+    """
+    best_start = -1
+    best_label = ""
+    for section in sections:
+        if section.start < line_start and section.start > best_start:
+            best_start = section.start
+            best_label = section.label
+
+    cursor = 0
+    for line in full_text.split("\n"):
+        if cursor >= line_start:
+            break
+        if cursor > best_start:
+            label = _label_like(line)
+            if label is not None:
+                best_start = cursor
+                best_label = label
+        cursor += len(line) + 1
+    return best_label
+
+
 def flag_signal(full_text: str, evidence: Any, sections: Sequence[Section]) -> FlagSignal | None:
     """The keyword signal for one requirement: its own line first, then the heading above it.
 
     The closest context wins: a requirement's line is about the requirement, so a keyword there
-    decides before the section it sits in. A line with no keyword inherits its section's wording
-    ("NICE TO HAVE"), which is how a bare list under a heading is read. No keyword anywhere means
-    the model's verdict stands — `None`, never a guess.
+    decides before the heading it sits in. A line with no keyword inherits the **nearest** heading
+    ("NICE TO HAVE", or a mixed-case "Nice to have:" the detector skipped), which is how a bare
+    list under a heading is read. A heading with no keyword stops the inheritance, and no keyword
+    anywhere means the model's verdict stands — `None`, never a guess (T-067 R1).
     """
     start = max(0, min(len(full_text), int(evidence.char_start)))
     end = max(start, min(len(full_text), int(evidence.char_end)))
@@ -177,11 +239,7 @@ def flag_signal(full_text: str, evidence: Any, sections: Sequence[Section]) -> F
     if hit is not None:
         return FlagSignal(required=hit.required, keyword=hit.keyword, heading=None, line=line)
 
-    heading = ""
-    for section in sections:
-        if section.start > line_start:
-            break
-        heading = section.label
+    heading = _nearest_heading(full_text, line_start, sections)
     if heading:
         heading_hit = _closest_flag_term(heading, 0, 0)
         if heading_hit is not None:

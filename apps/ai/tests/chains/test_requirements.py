@@ -771,6 +771,167 @@ async def test_no_keyword_leaves_the_models_verdict_alone(
     assert rest == []
 
 
+# --- T-067 R1: the safety net must never be worse than the model it overrides --------------------
+
+
+def test_a_label_like_line_is_short_and_ends_with_a_colon() -> None:
+    """The flag scan's heading shape — no case rule, but not a bullet, a number or a sentence."""
+    from app.chains.requirements import _label_like
+
+    assert _label_like("Nice to have:") == "Nice to have"
+    assert _label_like("  Requirements:  ") == "Requirements"
+    assert _label_like("Must have:") == "Must have"
+    assert _label_like("- Terraform:") is None
+    assert _label_like("2. Requirements:") is None
+    assert _label_like("This sentence is long enough that nobody would call it a heading:") is None
+    assert _label_like("No colon here") is None
+
+
+MIXED_CASE_JD = (
+    "Backend Engineer role.\n\n"
+    "Requirements:\n"
+    "- Python and PostgreSQL experience.\n"
+    "\n"
+    "Nice to have:\n"
+    "- Terraform experience.\n"
+    "- Rust experience.\n"
+)
+
+
+async def test_a_mixed_case_nice_to_have_heading_overrides_the_model(
+    db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
+) -> None:
+    """T-067 R1: the spelling a JD actually writes must not be read as the heading above it.
+
+    The section detector accepts only all caps or title case, so "Nice to have:" is no section —
+    and before the fix a requirement under it inherited "Requirements" and was reported as
+    required. The note must name the wording that actually decided it.
+    """
+    model = LLMRequirements(
+        skills=[LLMSkillRequirement(name="Terraform", required=True, line=7)],
+        min_years=None,
+        certifications=[],
+    )
+
+    requirements = await extract_requirements(
+        db,
+        job_id=job_id,
+        documents=[_document(MIXED_CASE_JD)],
+        model=FakeModel(model),
+        canonicaliser=NO_CATALOGUE,
+    )
+
+    terraform = requirements.skills[0]
+    assert terraform.required is False
+    notes, rest = split_flag_overrides(requirements.warnings)
+    assert rest == []
+    assert "'Terraform' is not required" in notes["Terraform"]
+    assert "nice to have" in notes["Terraform"].lower()
+    assert "Nice to have" in notes["Terraform"]
+    assert "Requirements" not in notes["Terraform"]
+
+
+MIXED_REQUIRED_JD = (
+    "Backend Engineer role.\n\n"
+    "Nice to have:\n"
+    "- Terraform experience.\n"
+    "\n"
+    "Must have:\n"
+    "- Rust experience.\n"
+)
+
+
+async def test_a_mixed_case_must_have_heading_overrides_the_model(
+    db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
+) -> None:
+    """The same fix in the other direction: "Must have:" is still a heading."""
+    model = LLMRequirements(
+        skills=[LLMSkillRequirement(name="Rust", required=False, line=7)],
+        min_years=None,
+        certifications=[],
+    )
+
+    requirements = await extract_requirements(
+        db,
+        job_id=job_id,
+        documents=[_document(MIXED_REQUIRED_JD)],
+        model=FakeModel(model),
+        canonicaliser=NO_CATALOGUE,
+    )
+
+    rust = requirements.skills[0]
+    assert rust.required is True
+    notes, rest = split_flag_overrides(requirements.warnings)
+    assert rest == []
+    assert "'Rust' is required" in notes["Rust"]
+    assert "must have" in notes["Rust"].lower()
+
+
+STOP_JD = "Requirements:\n- Python experience.\n\nWhat you'll bring:\n- Terraform experience.\n"
+
+
+async def test_a_heading_without_a_flag_stops_the_inheritance(
+    db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
+) -> None:
+    """T-067 R1: a heading with no flag wording ends the search — the model's verdict stands.
+
+    Before the fix, Terraform inherited "Requirements" across "What you'll bring:" and was flipped
+    to required; the scan's basis there is a section it did not even recognise as a heading.
+    """
+    model = LLMRequirements(
+        skills=[LLMSkillRequirement(name="Terraform", required=False, line=5)],
+        min_years=None,
+        certifications=[],
+    )
+
+    requirements = await extract_requirements(
+        db,
+        job_id=job_id,
+        documents=[_document(STOP_JD)],
+        model=FakeModel(model),
+        canonicaliser=NO_CATALOGUE,
+    )
+
+    assert requirements.skills[0].required is False
+    notes, rest = split_flag_overrides(requirements.warnings)
+    assert notes == {}
+    assert rest == []
+
+
+LONG_LINE_JD = (
+    "Requirements:\n"
+    "- Python experience.\n"
+    "\n"
+    "This role is for engineers who would find a nice to have list of platform tools useful here:\n"
+    "- Terraform experience.\n"
+)
+
+
+async def test_a_colon_ended_sentence_is_not_a_heading(
+    db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
+) -> None:
+    """A long prose line ending in a colon is not a context line, even when it names a flag."""
+    model = LLMRequirements(
+        skills=[LLMSkillRequirement(name="Terraform", required=True, line=5)],
+        min_years=None,
+        certifications=[],
+    )
+
+    requirements = await extract_requirements(
+        db,
+        job_id=job_id,
+        documents=[_document(LONG_LINE_JD)],
+        model=FakeModel(model),
+        canonicaliser=NO_CATALOGUE,
+    )
+
+    # The model's verdict agrees with "Requirements"; the prose line's "nice to have" must not win.
+    assert requirements.skills[0].required is True
+    notes, rest = split_flag_overrides(requirements.warnings)
+    assert notes == {}
+    assert rest == []
+
+
 async def test_a_provider_failure_is_safe(
     db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
 ) -> None:

@@ -1,10 +1,10 @@
 # T-067 · The flag reconciliation: two signals, one verdict
 
-- status: ready
+- status: review
 - quest: Q6
 - depends: T-068
-- owner: -
-- updated: 2026-11-24 18:30
+- owner: s-20261124-1900
+- updated: 2026-11-24 19:40
 - files: apps/ai/app/chains/requirements.py, apps/ai/app/matching/models.py, apps/ai/app/analysis/report.py, apps/ai/app/core/config.py, apps/ai/tests/chains/test_requirements.py, apps/ai/tests/matching/test_matcher.py, apps/ai/tests/analysis/test_report.py
 
 ## Goal
@@ -31,7 +31,7 @@ keyword wins when the two differ.
 ## Done when
 
 - [x] `docker compose exec ai pytest -q tests/chains tests/matching tests/analysis` → all pass, plus
-      the new cases → `173 passed, 3 skipped in 18.44s`
+      the new cases → `189 passed, 3 skipped in 18.07s`
 - [x] The keyword scan fires on the obvious phrasings: a requirement under a "Nice to Have" heading
       or next to "preferred" is `required = false`, and one next to "must have" is `required = true` —
       tests assert both → `test_the_jd_wording_overrides_the_models_flag_both_ways`: Kafka ("a plus")
@@ -43,9 +43,9 @@ keyword wins when the two differ.
       `flag_note`; the prefix never appears in `payload["warnings"]`
 - [x] The requirement's **JD line** is stored with it, so the report can show the basis for the flag —
       the report's "Why?" block for a requirement can display it → every matched/missing entry now
-      carries `jd_line` (the line bounds of the requirement's stored `jd_evidence` span) and
-      `required`; **deviation**: derived at render time from the existing span because T-068's
-      explicit line reference does not exist yet (see Report)
+      carries `jd_line` (the line bounds of the requirement's stored `evidence` span) and
+      `required`; after T-068 the span **is** the line the model named, so the derivation is exact
+      (the earlier "deviation" note is stale — the manager confirmed it)
 - [x] `required_coverage`'s denominator is **unchanged** in shape: `matched(required)` over
       `total(required)`, and the visible denominator ("Scored 4 of the 7 requirements we could
       resolve") still counts exactly the same requirements as before for an unchanged input →
@@ -53,6 +53,16 @@ keyword wins when the two differ.
       `required_total == 1`, `required_matched == 1`
 - [x] `docker compose exec ai ruff check .` → clean → `All checks passed!`
 - [x] `docker compose exec ai ruff format --check .` → clean → `131 files already formatted`
+- [x] **R1 — the heading fallback must not miss a heading the detector skipped.** A JD writing
+      *"Nice to have:"* (mixed case, which T-062's detector does not accept) under *"Requirements:"*:
+      the requirement under it is **not required** and the note names the wording (`'Nice to have'`);
+      *"Must have:"* flips the other way; a heading with no flag wording **ends** the search (the
+      model's verdict stands, no note); a long colon-ended prose line is not a heading →
+      `test_a_mixed_case_nice_to_have_heading_overrides_the_model`,
+      `test_a_mixed_case_must_have_heading_overrides_the_model`,
+      `test_a_heading_without_a_flag_stops_the_inheritance`,
+      `test_a_colon_ended_sentence_is_not_a_heading`,
+      `test_a_label_like_line_is_short_and_ends_with_a_colon`
 
 ## Files you may touch
 
@@ -100,6 +110,11 @@ keyword wins when the two differ.
   reconciliation to the JD chain, and `jd_line` / `required` / `flag_note` to the report entries.
   Rebuilt `ai` + `worker`, ran the suites, ruff and drift. T-068 (the explicit line reference) is
   still open, so the JD line is derived from the stored evidence span.
+- 2026-11-24 s-20261124-1900: rework R1 — the heading fallback now takes the **nearest** context
+  line, including a colon-ended, heading-shaped line the section detector skipped (T-062's case
+  rule), and a heading with no keyword **ends** the search. Reproduced the defect first
+  (`'Nice to have:'` → `required=True` from `'Requirements'`), then pinned it with five tests.
+  Full suite, golden, ruff and drift green.
 
 ## Report
 
@@ -146,6 +161,62 @@ keyword wins when the two differ.
     columns keep the skill names and the flags, never the document text (the existing column test
     still passes).
 - next: T-068 (the structured JD call), then the web page renders `flag_note` / `jd_line`.
+
+### 2026-11-24 · worker s-20261124-1900 — rework R1 (the heading fallback must not miss a heading)
+
+**reproduced first** (the manager's defect, on the committed code):
+
+```
+'Nice to have:'  looks_like_heading -> False     # the spelling a JD writes
+sections: [('Requirements', 0)]                  # the mixed-case heading is missing
+Terraform (under 'Nice to have:') -> required=True keyword='Requirements' heading='Requirements'
+```
+
+**changed**
+
+- `app/chains/requirements.py` — the heading fallback:
+  - `_label_like(line)`: the shape a context line must have — short (≤ 60 chars, ≤ 6 words), one
+    line, ending with a colon, not a bullet or a numbered item. **No case rule**, because the
+    failure it prevents (a correct verdict flipped) is far worse than a missing label.
+  - `_nearest_heading(full_text, line_start, sections)`: the **nearest** preceding heading, from
+    the detector's sections *or* a label-like line it skipped. The nearest wins, so a
+    *"Nice to have:"* shadows *"Requirements"*.
+  - `flag_signal`: still the requirement's own line first; the heading fallback is now
+    `_nearest_heading`, and a heading with no keyword returns **no signal** — inheritance stops at
+    the nearest heading. The comment states the principle: the safety net must never be worse than
+    the model it overrides; when the basis is doubtful the model's verdict stands and no note is
+    emitted.
+- `tests/chains/test_requirements.py` — five cases pin the shape and the behaviour:
+  *"Nice to have:"* → not required, note names it; *"Must have:"* → required; a heading with no
+  keyword (*"What you'll bring:"*) stops the inheritance and the model's `False` stands; a long
+  colon-ended prose line is not a heading (its *"nice to have"* must not win); `_label_like`
+  rejects bullets, numbered items and sentences.
+
+**verified**
+
+- Probe after the fix:
+  `Terraform -> required=False keyword='Nice to have' heading='Nice to have'`;
+  `Terraform under "What you'll bring:" -> None` (the model stands).
+- `docker compose exec ai pytest -q tests/chains tests/matching tests/analysis` →
+  `189 passed, 3 skipped in 18.07s`
+- full ai suite → `416 passed, 9 skipped in 65.05s`; api → `86 passed in 17.23s`
+- golden gate → `verdict: PASS (no metric below its baseline)` (`18 passed`)
+- `docker compose exec ai ruff check .` → `All checks passed!`;
+  `ruff format --check .` → `131 files already formatted`
+- `./scripts/check-drift.ps1` → `api MATCH`, `ai MATCH`, `worker MATCH`, no drift
+
+**issues**
+
+- The scan is still local and lexical: a requirement's own line that names a flag in an unrelated
+  clause wins on its own line (unchanged — it is the closest context).
+- `docs/API.md` §4 still does not document the entry fields (`required`, `jd_line`, `flag_note`);
+  not in this task's file list (noted in the first report).
+- The page does not render the note yet (`apps/web/**` is out of scope).
+
+**next**
+
+- The manager's verification. Then T-074 (a requirement listed twice) and T-069 (the golden
+  baseline) are the board's next ready tasks.
 
 ## Manager review
 
