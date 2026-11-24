@@ -55,7 +55,7 @@ scorer, the bands or the gate's six checks.
 | T-065 | The JD-driven vocabulary: a false gap cannot happen | done | T-064 |
 | T-066 | The ambiguity triage and the judgement call | done | T-064 |
 | T-073 | The report says how strongly a match is supported | ready | T-066 |
-| T-067 | The flag reconciliation: two signals, one verdict | ready | T-068 |
+| T-067 | The flag reconciliation: two signals, one verdict | done | T-068 |
 | T-068 | One structured JD call: the complete requirement list | done | T-064 |
 | T-074 | A requirement listed twice must not be counted twice | ready | T-065 |
 | T-069 | The re-recorded golden dataset and the baseline | ready | T-064, T-065, T-066, T-067, T-068 |

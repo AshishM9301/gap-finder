@@ -59,6 +59,11 @@ Raw ideas. **The manager** owns this file. A one-liner here is not a task — a 
 - [ ] Object storage when the server's disk becomes the bottleneck (AD-006c)
 - [ ] Rate limits per session and per IP
 - [ ] A nightly "the report is stale, re-run it" check for long-lived sessions
+- [ ] **A transient provider error should be retried with backoff, not converted to a failed
+      analysis after one pass** — the chains' repair pass is for a *bad turn*, not for a transport
+      error. The manager saw three live tests fail with `APIStatusError` (0 tokens, ~0.5 s) while a
+      direct call on the same role answered `ok` a moment later — an intermittent gateway error under
+      parallel load. A flaky gateway must not become a failed report (found during T-067, 2026-11-24).
 - [ ] **The heading test misses the spellings a job description really uses** — `looks_like_heading`
       accepts **all caps** or **every word capitalised**, so *"Nice to have:"* is **not** a heading
       (but *"NICE TO HAVE:"* and *"Nice to Have:"* are). The cost is not only the missing section

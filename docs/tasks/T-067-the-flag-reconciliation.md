@@ -1,10 +1,10 @@
 # T-067 · The flag reconciliation: two signals, one verdict
 
-- status: review
+- status: done
 - quest: Q6
 - depends: T-068
-- owner: s-20261124-1900
-- updated: 2026-11-24 19:40
+- owner: -
+- updated: 2026-11-24 19:00
 - files: apps/ai/app/chains/requirements.py, apps/ai/app/matching/models.py, apps/ai/app/analysis/report.py, apps/ai/app/core/config.py, apps/ai/tests/chains/test_requirements.py, apps/ai/tests/matching/test_matcher.py, apps/ai/tests/analysis/test_report.py
 
 ## Goal
@@ -161,6 +161,68 @@ keyword wins when the two differ.
     columns keep the skill names and the flags, never the document text (the existing column test
     still passes).
 - next: T-068 (the structured JD call), then the web page renders `flag_note` / `jd_line`.
+
+## Manager review (R1)
+
+### 2026-11-24 · manager s-20261124-1900 — T-067 verification (R1) — **accepted**
+
+- verdict: **accepted** — R1 is closed: the flag reads the **nearest** context line, including a
+  colon-ended heading the detector skipped, and **doubtful context never overrides the model**.
+- checked: the rework's diff, the behaviour on a second adversarial example (the manager's), the
+  suites, the golden gate, the drift check, and an intermittent provider failure (diagnosed, not
+  papered over).
+
+**The defect, reproduced first by the manager, is gone.** Before the rework:
+
+```
+the sections found: 'Requirements' at 35, 'NICE TO HAVE' at 117   (the mixed-case one is missing)
+Terraform (under 'Nice to have:') -> required=True  keyword='Requirements'  heading='Requirements'
+```
+
+After it:
+
+```
+Terraform  -> required=False keyword='Nice to have'  heading='Nice to have'
+Rust       -> required=False keyword='NICE TO HAVE'  heading='NICE TO HAVE'
+Curiosity  -> NO SIGNAL (the model's verdict stands)
+weekly     -> NO SIGNAL (the model's verdict stands)
+```
+
+So a JD writing *"Nice to have:"* is read as the nice-to-have it is, and a colon-ended heading with
+**no** flag wording (*"What you'll bring:"*, *"About the team:"*) **stops the inheritance** — the
+model's verdict stands instead of being flipped by a borrowed "requirements".
+
+**The nearest heading wins, including one the detector skipped.** `_nearest_heading` prefers the
+**closest** preceding line, from the detector's sections *or* from a **label-like** line the detector
+skipped (short, colon-ended, not a list item, no leading digit). That is exactly the shape the defect
+needed: the detector's rule (*all caps or every word capitalised*) is unchanged, and the flag scan no
+longer inherits a section the spellings it writes have no right to be read as. A **list item** ending
+with a colon does not become a heading (the manager tested `- Python: the main language` — the real
+`Requirements:` heading won, correctly).
+
+**The suites (re-run by the manager):** `tests/chains tests/matching tests/analysis` → **187 passed** ·
+ai **417 passed, 3 skipped** · api **86 passed** · ruff clean · the golden gate **PASS** (six metrics
+**1.000**) · the drift check **3x MATCH**.
+
+**An intermittent provider failure, diagnosed honestly.** Two of the manager's runs failed three
+live tests with `RequirementsExtractionError: The requirements extraction call failed.` and the
+ledger rows show `APIStatusError`, `input_tokens = output_tokens = 0`, latency ~0.5 s. The manager
+then called the provider directly, on **both** roles:
+
+```
+probe            worker_fast  -> 'ok'
+probe            worker       -> 'ok'
+```
+
+and the JD chain works on its own (all four of the manager's earlier p4 runs succeeded). It is an
+**intermittent gateway error under parallel load**, not a logic defect in the branch. The chain's own
+error policy is the right one for it (a bad turn gets one repair pass, then an exclusion or a fixed
+sentence rather than a fabricated analysis) — and the manager has put the *kind* of error this raises
+in the backlog, because it should not be allowed to become a failed analysis.
+
+**Accepted.** T-067 is done: two signals, one verdict — the JD's own wording decides when it is
+wrong, and a misread context never overrules it.
+
 
 ### 2026-11-24 · worker s-20261124-1900 — rework R1 (the heading fallback must not miss a heading)
 
