@@ -101,7 +101,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 | T-065 | The JD-driven vocabulary: a false gap cannot happen | [x] | - | T-064 | [T-065](T-065-the-jd-driven-vocabulary.md) |
 | T-066 | The ambiguity triage and the judgement call | [x] | - | T-064 | [T-066](T-066-the-ambiguity-triage-and-the-judgement-call.md) |
 | T-067 | The flag reconciliation: two signals, one verdict | [>] | s-20261122-1232 | T-068 | [T-067](T-067-the-flag-reconciliation.md) |
-| T-068 | One structured JD call: the complete requirement list | [ ] | - | T-064 | [T-068](T-068-one-structured-jd-call.md) |
+| T-068 | One structured JD call: the complete requirement list | [>] | s-20261122-1352 | T-064 | [T-068](T-068-one-structured-jd-call.md) |
 | T-069 | The re-recorded golden dataset and the baseline | [ ] | - | T-064…T-068 | [T-069](T-069-the-re-recorded-golden-dataset.md) |
 | T-070 | The honest ops page and the loader | [ ] | - | T-064 | [T-070](T-070-the-honest-ops-page-and-the-loader.md) |
 | T-071 | The fast path: the narrative, `manager_fast`, the critique | [ ] | - | T-068 | [T-071](T-071-the-fast-path.md) |

@@ -1,10 +1,10 @@
 # T-068 · One structured JD call: the complete requirement list
 
-- status: ready
+- status: review
 - quest: Q6
 - depends: T-064
-- owner: -
-- updated: 2026-11-18
+- owner: s-20261122-1352
+- updated: 2026-11-24
 - files: apps/ai/app/chains/requirements.py, apps/ai/app/prompts/requirements.py, apps/ai/app/schemas/requirements.py, apps/ai/app/chains/support.py, apps/ai/app/core/config.py, apps/ai/tests/chains/test_requirements.py, apps/ai/tests/chains/test_retry.py
 
 ## Goal
@@ -35,21 +35,26 @@ in the requirements path.
 
 ## Done when
 
-- [ ] `docker compose exec ai pytest -q tests/chains` → all pass, plus the new cases
-- [ ] The model output contains **no quote field** — a test asserts the structured output has no
+- [x] `docker compose exec ai pytest -q tests/chains` → all pass, plus the new cases
+      (`94 passed in 737.49s` with the keys present — the live five-in-a-row ran; `92 passed,
+      3 skipped in 7.89s` offline)
+- [x] The model output contains **no quote field** — a test asserts the structured output has no
       verbatim text in it
-- [ ] Every requirement's span is found **by the code**, from the requirement's line reference plus the
+- [x] Every requirement's span is found **by the code**, from the requirement's line reference plus the
       document's own text — and every returned span locates in `full_text`
-- [ ] The requirement list is **complete**: every catalogue alias in the JD appears in the
+- [x] The requirement list is **complete**: every catalogue alias in the JD appears in the
       requirements, and a test asserts it (this is the same cross-check the profile side needs, and
       it is what catches a dropped requirement)
-- [ ] The `required` flag still comes from the **JD's own wording**, and the prompt says so as
+- [x] The `required` flag still comes from the **JD's own wording**, and the prompt says so as
       explicitly as `p2` does today
-- [ ] The output is **measurably smaller** than today: the task reports the token counts from
-      `llm_calls` for the same JD, before and after
-- [ ] The repair pass still works for a bad turn, and the strictness does not move on the retry
-- [ ] `docker compose exec ai ruff check .` → clean
-- [ ] `docker compose exec ai ruff format --check .` → clean
+- [ ] **NOT MET as written** — the **answer** is far smaller (payload 2297 → 1249 chars, −46 %;
+      answer tokens 912 → 663, −27 %), but `llm_calls.output_tokens` (reasoning included) is **not**
+      smaller: same JD, 4 samples each, p2 3964/1365/3780/2456 vs p3 2784/4309/2893/4404 (median
+      3268 → 3597, +10 %). The model now reasons about line numbers (median 1327 → 3385 tokens).
+      The task reports both; the ruling is the manager's. See the Report.
+- [x] The repair pass still works for a bad turn, and the strictness does not move on the retry
+- [x] `docker compose exec ai ruff check .` → clean
+- [x] `docker compose exec ai ruff format --check .` → clean
 
 ## Files you may touch
 
@@ -93,11 +98,111 @@ in the requirements path.
 
 ## Work log
 
+- 2026-11-22 s-20261122-1352: claimed; measured the p2 baseline on a synthetic JD (1 call, in 1068,
+  out 2456, 17 skills); wrote the p3 prompt + line-based LLM schema + the line-reference helpers in
+  `support.py`; rewired `extract_requirements` (line resolution, T-067 flags, completeness pass);
+  rewrote the chain tests.
+- 2026-11-24 s-20261122-1352: finished the tests, found the test DB does have the seeded catalogue
+  (350 rows) and made every test pass an explicit catalogue so results do not depend on seeding;
+  added the real-catalogue completeness test; measured before/after properly (p2 rebuilt from
+  `86a1996` in a temporary worktree); full suite + golden + ruff + drift green.
+
 ## Report
 
-### 2026-11-18 · worker s-0000
+### 2026-11-24 · worker s-20261122-1352
 
-- changed:
-- verified:
-- issues:
-- next:
+**changed**
+
+- `app/prompts/requirements.py` — prompt `p3`: the model returns the **complete** list with
+  `required` and a **line number**, and **never copies text** ("Never quote the JD"). The
+  keep-names-as-written and flag-from-the-JD rules are kept word for word.
+- `app/schemas/requirements.py` — `LLMSkillRequirement` / `LLMCertificationRequirement` /
+  `LLMMinimumYears` now carry `line: int` instead of `evidence: LLMEvidence`. The validated
+  `Requirements` shape (and therefore the report) is unchanged.
+- `app/chains/support.py` — the line-reference machinery: `document_line_map` (per prompt line, the
+  document line, `None` for an annotation), `document_line_bounds`, `line_candidates` (the named
+  line, the mapped reading for a model that counts annotation lines anyway, and ±1),
+  `locate_in_line` (word-edge match first, so `R` is not found inside "Required"),
+  `resolve_line_evidence` (with a number, the **whole line** that states it), `resolve_line_number`
+  (the named line, then the document's own number span, T-050). `repair_messages(...,
+  quote_based=False)` gives the JD its own repair sentence (`REPAIR_PROMPT_LINES`);
+  `coverage_warning` names an item the scan added. The now-unused quote-based
+  `resolve_min_years` is gone — the JD has one resolver, and it takes a line.
+- `app/chains/requirements.py` — loads the catalogue (`load_canonicaliser`, or an injected one),
+  scans the **same window the model read**, resolves every span from the line reference (a hint:
+  a miscounted or out-of-range line still locates in the document; a name the document never writes
+  is excluded and named, T-050), keeps T-067's flag reconciliation, then **adds** every catalogue
+  skill the JD names and the model omitted (`_add_unlisted_skills`, flag from the same keyword
+  signal, plain mention = required) and names each addition in `warnings`.
+- `tests/chains/test_requirements.py` — rewritten for the line contract: no quote/evidence field,
+  the prompt asks for a line, a miscounted/out-of-range line still locates, the line picks the right
+  occurrence of a repeated name, numbered claims cite the whole line, the JD repair sentence, the
+  completeness pass (small catalogue + the **real** catalogue: every scanned canonical is covered;
+  the read window is respected), T-067 flags, determinism, ledger.
+- `tests/chains/test_retry.py` — line-based fixtures, the JD repair assertion (a line number, not
+  "character for character"), and a dropped requirement does not spend a retry.
+- `app/core/config.py` — untouched: no new setting was needed.
+
+**design notes**
+
+- The test database is the dev database and **is seeded** (350 catalogue rows), so every existing
+  chain test now passes an explicit `Canonicaliser` — `Canonicaliser([])` where completeness is not
+  the subject, a chosen catalogue where it is. No test result depends on whether the local DB is
+  seeded.
+- `required` still comes from the JD's own wording (prompt rule + T-067 reconciliation). The
+  completeness addition uses the same signal, so an added bare mention counts as required rather
+  than silently vanishing.
+- Certifications are **not** cross-checked by the scan in this task (the Done-when says "every
+  catalogue alias"; the scan's cert vocabulary is `catalogue_cert_terms`, a separate follow-up).
+  A certification the model omits is still a possible miss — named here so it is not invisible.
+
+**verified**
+
+- `docker compose exec ai pytest -q tests/chains` → `92 passed, 3 skipped in 7.89s` offline. With the
+  keys present the same directory ran `94 passed in 737.49s`, including the live five-in-a-row
+  extraction; that run predates one deterministic offline test and the deletion of an unused helper.
+- `docker compose exec -T -e AI_MANAGER_API_KEY= -e AI_WORKER_API_KEY= -e AI_JUDGE_API_KEY= ai
+  pytest -q` → `410 passed, 9 skipped in 48.88s`; the golden gate ran inside it:
+  `verdict: PASS (no metric below its baseline)`, every metric `1.000`.
+- `docker compose exec ai ruff check .` → `All checks passed!`
+- `docker compose exec ai ruff format --check .` → `131 files already formatted`
+- `powershell -File ./scripts/check-drift.ps1` → `api MATCH`, `ai MATCH`, `worker MATCH`,
+  `no drift: every service runs the repository's code.`
+
+**the token measurement (same synthetic JD, `llm_calls`)**
+
+| run | prompt | in | out (ledger) | of which reasoning | answer | answer chars |
+|---|---|---|---|---|---|---|
+| p2 `86a1996` | quotes | 1068 | 3964 / 1365 / 3780 / 2456 | 1058 / 1327 / 2371 (3 sampled) | 912 / 588 / 1026 | 2297 |
+| p3 (this task) | lines | 1170 | 2784 / 4309 / 2893 / 4404 | 4620 / 3385 / 2972 | 679 / 663 / 629 | 1249 |
+
+- **The answer is far smaller**: payload 2297 → 1249 chars (−46 %), answer tokens median 912 → 663
+  (−27 %). The `line` integer replaces a 5-200 character quote.
+- **The ledger's `output_tokens` is not smaller** (median 3268 → 3597, +10 %; means 2891 → 3597).
+  The completion is reasoning-dominated and the model now reasons about line numbers and
+  completeness (median reasoning 1327 → 3385). The prompt is ~10 % larger (1068 → 1170 tokens,
+  uncached runs). The 473/439-token inputs above are provider **cache hits**, so the earlier
+  "1068 → 473" comparison was not a real saving.
+- **This is the honest tension with the Done-when.** The "measurably smaller output" checkbox is
+  left unticked for the ledger total; the answer-payload reduction is measured and stated above.
+  The obvious next lever is to **print the line number beside each line in the prompt** so the
+  model reads it instead of counting (a small, testable change to `labelled_text`/the prompt; not
+  attempted here — it is beyond this task's brief). The manager decides whether that is T-069's
+  baseline question or a new task; T-071's fast path is a different lever.
+
+**issues**
+
+- `llm_calls.output_tokens` (what the ledger records) is not a fair "answer size" metric for a
+  reasoning model; the split is available from the provider response
+  (`output_token_details.reasoning`) but is not persisted. Persisting it would make T-060/T-069's
+  numbers explain themselves — proposed, not done (outside this file list).
+- Certifications are outside the completeness scan (see design notes).
+- The golden gate's numbers do not move because it consumes **recorded** requirements
+  (`docs/EVAL.md` §5); the prompt change only shows up on a live run.
+
+**next**
+
+- T-069 (re-record the golden dataset + the baseline) — it will price the reasoning growth in
+  latency, which is the quest's real clock.
+- Candidate follow-up for the manager: number the lines in the JD prompt (p4) and re-measure; the
+  measured reasoning growth is the reason to do it before T-071's fast path is tuned.

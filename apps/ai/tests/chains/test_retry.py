@@ -19,6 +19,7 @@ from app.chains.requirements import RequirementsExtractionError, extract_require
 from app.core.config import Settings, get_settings
 from app.db.models import LLMCall
 from app.db.session import async_session_factory
+from app.matching import Canonicaliser
 from app.schemas.profile import (
     LLMCertification,
     LLMEducation,
@@ -34,9 +35,10 @@ from app.schemas.requirements import (
     LLMRequirements,
     LLMSkillRequirement,
 )
-from app.schemas.requirements import (
-    LLMEvidence as RequirementEvidence,
-)
+
+#: The completeness cross-check is not what these tests are about; an empty catalogue keeps the
+#: result independent of whether the local database happens to be seeded (T-068).
+NO_CATALOGUE = Canonicaliser([])
 
 OUTPUT_MARKER = "MODEL-OUTPUT-MARKER"
 
@@ -135,30 +137,28 @@ def _valid_requirements() -> LLMRequirements:
                 name="Python",
                 required=True,
                 min_years=3,
-                evidence=RequirementEvidence(quote="3+ years of Python experience."),
+                line=4,
             ),
             LLMSkillRequirement(
                 name="PostgreSQL",
                 required=True,
-                evidence=RequirementEvidence(quote="PostgreSQL and Redis are required."),
+                line=5,
             ),
             LLMSkillRequirement(
                 name="Kafka",
                 required=False,
-                evidence=RequirementEvidence(quote="Kafka experience is a plus."),
+                line=9,
             ),
         ],
         min_years=LLMMinimumYears(
             value=3,
-            evidence=RequirementEvidence(quote="Minimum of 3 years of professional experience."),
+            line=11,
         ),
         certifications=[
             LLMCertificationRequirement(
                 name="AWS Certified Solutions Architect",
                 required=True,
-                evidence=RequirementEvidence(
-                    quote="AWS Certified Solutions Architect is required."
-                ),
+                line=6,
             )
         ],
     )
@@ -248,7 +248,9 @@ async def test_a_bad_requirements_turn_is_repaired(
 ) -> None:
     model = ScriptedModel([{"parsing_error": "bad turn"}, {"parsed": _valid_requirements()}])
 
-    requirements = await extract_requirements(db, job_id=job_id, documents=[_jd()], model=model)
+    requirements = await extract_requirements(
+        db, job_id=job_id, documents=[_jd()], model=model, canonicaliser=NO_CATALOGUE
+    )
 
     assert {skill.name for skill in requirements.skills} == {"Python", "PostgreSQL", "Kafka"}
     assert len(model.calls) == 2
@@ -258,13 +260,57 @@ async def test_a_bad_requirements_turn_is_repaired(
     assert rows[0].error == "StructuredOutputError"
 
 
+async def test_the_requirements_repair_asks_for_a_line_not_a_quote(
+    db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
+) -> None:
+    """T-068: the JD repair instruction matches the contract the retry can satisfy."""
+    model = ScriptedModel([{"parsing_error": "bad turn"}, {"parsed": _valid_requirements()}])
+
+    await extract_requirements(
+        db, job_id=job_id, documents=[_jd()], model=model, canonicaliser=NO_CATALOGUE
+    )
+
+    first, second = model.calls
+    assert "could not be used" not in _text(first)
+    repair = str(second[-1].content)
+    assert "could not be used" in repair
+    assert "The model did not return valid requirements." in repair
+    assert "line number" in repair
+    assert "[[section: ...]]" in repair
+    # The quote-based instruction belongs to the CV chain only.
+    assert "character for character" not in repair
+    assert "verbatim" not in repair
+
+
+async def test_a_rejected_requirement_is_excluded_not_repaired_into_existence(
+    db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
+) -> None:
+    """T-050: the exclusion policy is the same on the first turn and on a retry — a bad claim is
+    dropped and named, it is never accepted because the attempt is a retry."""
+    bad = _valid_requirements()
+    bad.skills[0] = LLMSkillRequirement(name="Go", required=True, line=4)
+    model = ScriptedModel([{"parsed": bad}])
+
+    requirements = await extract_requirements(
+        db, job_id=job_id, documents=[_jd()], model=model, canonicaliser=NO_CATALOGUE
+    )
+
+    assert len(model.calls) == 1
+    assert "Go" not in {skill.name for skill in requirements.skills}
+    assert any("'Go'" in warning for warning in requirements.warnings)
+    rows = await _calls(job_id)
+    assert [row.ok for row in rows] == [True]
+
+
 async def test_the_retry_happens_at_most_once(
     db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
 ) -> None:
     model = ScriptedModel([{"parsing_error": "still bad"}])
 
     with pytest.raises(RequirementsExtractionError) as caught:
-        await extract_requirements(db, job_id=job_id, documents=[_jd()], model=model)
+        await extract_requirements(
+            db, job_id=job_id, documents=[_jd()], model=model, canonicaliser=NO_CATALOGUE
+        )
 
     assert str(caught.value) == "The model did not return valid requirements."
     assert len(model.calls) == 2

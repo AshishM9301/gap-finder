@@ -1,13 +1,15 @@
 """extract_requirements: a parsed job description → validated requirements with cited spans.
 
 Sibling of `extract_profile`: same section-aligned window (T-063), same section labels for the model
-(T-062), same schema discipline, same quote→span resolution, same ledger. `required` comes from the
-JD's own wording; the chain preserves the flag and never guesses.
+(T-062), same schema discipline, same ledger. T-068 removed the model's copy step: the call returns
+the **complete requirement list with a flag and a line reference, no quotes**, and the code finds
+every span from the document's own text. The prompt still says `required` comes from the JD's own
+wording, and T-067 reconciles that verdict with a deterministic keyword scan of the same line.
 
-Like the CV chain (T-047), a **single requirement** that cannot be evidenced is dropped and named in
-`warnings` rather than killing the analysis (T-050): a dropped requirement is a question, never a
-gap. The overall experience minimum is optional in the schema, so it is dropped the same way; the
-scorer then treats the years as unknown, deterministically.
+A missed requirement is a missed gap, so the deterministic catalogue scan reads the same window the
+model read: any catalogue skill in the JD that the model did not list is **added** from the
+document's own span and named in `warnings`. A single requirement that cannot be evidenced is still
+dropped and named (T-050): a dropped requirement is a question, never a gap.
 """
 
 import re
@@ -28,6 +30,8 @@ from app.chains.support import (
     Page,
     RetryableFailure,
     chain_attempts,
+    coverage_warning,
+    document_line_map,
     ensure_model_budget,
     exclusion_warning,
     labelled_text,
@@ -35,16 +39,15 @@ from app.chains.support import (
     read_window,
     record_model_call,
     repair_messages,
-    require_in_quote,
-    require_number,
-    resolve_evidence,
-    resolve_min_years,
+    resolve_line_evidence,
+    resolve_line_number,
     tokens_from_message,
 )
 from app.core.config import get_settings
 from app.llm.pii import redact_text
 from app.llm.registry import Role, model_for
-from app.matching.models import flag_override_warning
+from app.matching.canonicalise import Canonicaliser, load_canonicaliser, scan_document
+from app.matching.models import ScanResult, flag_override_warning
 from app.parsers.base import Section, detect_sections
 from app.prompts.requirements import REQUIREMENTS_PROMPT_VERSION, requirements_messages
 from app.schemas.requirements import (
@@ -66,11 +69,6 @@ class StructuredModel(Protocol):
     def with_structured_output(
         self, schema: type[BaseModel], *, include_raw: bool = False
     ) -> Any: ...
-
-
-def _resolve_claim(claim: str, quote: str, pages: list[Page], full_text: str):
-    require_in_quote(claim, quote)
-    return resolve_evidence(quote, pages, full_text)
 
 
 # --- the flag reconciliation (T-067) ------------------------------------------------------------
@@ -204,6 +202,7 @@ async def extract_requirements(
     role: Role = "worker",
     model: StructuredModel | None = None,
     max_chars: int | None = None,
+    canonicaliser: Canonicaliser | None = None,
 ) -> Requirements:
     pages, full_text = pages_from_documents(documents)
     if not pages or not full_text.strip():
@@ -214,7 +213,14 @@ async def extract_requirements(
     window = read_window(full_text, limit)
     warnings.extend(window.warnings(document="the job description"))
 
-    prompt_text = redact_text(labelled_text(window.text))
+    # The completeness safety net (T-068) reads the **same prefix** the model read, so a requirement
+    # can never be added from text the report says was never read (T-064's warning).
+    catalogue = canonicaliser or await load_canonicaliser(db)
+    scan = scan_document(window.text, catalogue, pages=pages)
+
+    labelled = labelled_text(window.text)
+    prompt_text = redact_text(labelled)
+    line_map = document_line_map(labelled)
     chat_model = model or model_for(role)
     messages = requirements_messages(prompt_text)
     attempts = chain_attempts()
@@ -238,6 +244,9 @@ async def extract_requirements(
                 warnings=warnings,
                 messages=messages,
                 failure=failure,
+                line_map=line_map,
+                scan=scan,
+                canonicaliser=catalogue,
             )
         except RetryableFailure as caught:
             failure = caught
@@ -259,11 +268,14 @@ async def _attempt(
     warnings: list[str],
     messages: list[BaseMessage],
     failure: RetryableFailure | None,
+    line_map: list[int | None],
+    scan: ScanResult,
+    canonicaliser: Canonicaliser,
 ) -> Requirements:
     """One model turn, validated by the same rules every time. A bad turn is `RetryableFailure`."""
     model_name = str(getattr(chat_model, "model_name", "unknown"))
     structured = chat_model.with_structured_output(LLMRequirements, include_raw=True)
-    sent = messages if failure is None else repair_messages(messages, failure)
+    sent = messages if failure is None else repair_messages(messages, failure, quote_based=False)
     started = perf_counter()
 
     async def record(
@@ -332,7 +344,14 @@ async def _attempt(
         skills: list[SkillRequirement] = []
         for item in llm_requirements.skills:
             try:
-                evidence = _resolved_skill(item, pages, full_text)
+                evidence = resolve_line_evidence(
+                    item.name,
+                    item.line,
+                    line_map,
+                    full_text,
+                    pages,
+                    number=item.min_years,
+                )
             except EvidenceError:
                 # T-050: the same per-item exclusion the CV chain has. A dropped requirement is a
                 # question, not a gap - it never reaches the matcher. The kind says "job", so the
@@ -367,6 +386,17 @@ async def _attempt(
                 )
             )
 
+        # The completeness cross-check (T-068): a catalogue skill the JD names and the model did not
+        # list is added, so a dropped requirement cannot become a silent missed gap.
+        skills = _add_unlisted_skills(
+            skills,
+            scan,
+            canonicaliser=canonicaliser,
+            full_text=full_text,
+            sections=sections,
+            warnings=warnings,
+        )
+
         certifications: list[CertificationRequirement] = []
         for item in llm_requirements.certifications:
             try:
@@ -374,7 +404,9 @@ async def _attempt(
                     CertificationRequirement(
                         name=item.name,
                         required=item.required,
-                        evidence=_resolve_claim(item.name, item.evidence.quote, pages, full_text),
+                        evidence=resolve_line_evidence(
+                            item.name, item.line, line_map, full_text, pages
+                        ),
                     )
                 )
             except EvidenceError:
@@ -385,11 +417,12 @@ async def _attempt(
             try:
                 min_years = MinimumYears(
                     value=llm_requirements.min_years.value,
-                    evidence=_resolved_years(
-                        llm_requirements.min_years.evidence.quote,
+                    evidence=resolve_line_number(
                         llm_requirements.min_years.value,
-                        pages,
+                        llm_requirements.min_years.line,
+                        line_map,
                         full_text,
+                        pages,
                     ),
                 )
             except EvidenceError:
@@ -421,12 +454,41 @@ async def _attempt(
     return requirements
 
 
-def _resolved_skill(item, pages: list[Page], full_text: str):
-    if item.min_years is not None:
-        require_number(item.evidence.quote, item.min_years)
-    return _resolve_claim(item.name, item.evidence.quote, pages, full_text)
+def _add_unlisted_skills(
+    skills: list[SkillRequirement],
+    scan: ScanResult,
+    *,
+    canonicaliser: Canonicaliser,
+    full_text: str,
+    sections: list[Section],
+    warnings: list[str],
+) -> list[SkillRequirement]:
+    """Every catalogue skill the JD names is a requirement, even when the model missed it (T-068).
 
+    A dropped requirement is a missed gap: the user is told they are ready for a job they are not.
+    The scan is deterministic and every item carries its own span, so an unlisted item is added with
+    the document's own words and named in `warnings`. Its flag comes from the same keyword signal as
+    any other requirement; a plain mention with no signal counts as required.
+    """
+    covered: set[str] = set()
+    for requirement in skills:
+        hit = canonicaliser.canonicalise(requirement.name)
+        if hit is not None:
+            covered.add(hit.skill)
 
-def _resolved_years(quote: str, value: float, pages: list[Page], full_text: str):
-    """A stated minimum: the quote must carry the number, else the JD's own span for it (T-050)."""
-    return resolve_min_years(quote, value, pages, full_text)
+    added: list[SkillRequirement] = []
+    for scanned in scan.skills:
+        if scanned.canonical in covered:
+            continue
+        covered.add(scanned.canonical)
+        signal = flag_signal(full_text, scanned.evidence, sections)
+        added.append(
+            SkillRequirement(
+                name=scanned.term,
+                required=signal.required if signal is not None else True,
+                min_years=None,
+                evidence=scanned.evidence,
+            )
+        )
+        warnings.append(coverage_warning("job requirements", scanned.term))
+    return [*skills, *added]

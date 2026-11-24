@@ -5,6 +5,7 @@ Both `extract_profile` and `extract_requirements` use this so the citation rules
 
 import re
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from time import perf_counter
 
@@ -42,6 +43,16 @@ REPAIR_PROMPT = (
     "a quote to fit a claim, and write every name exactly as the document spells it."
 )
 
+#: The JD chain names a **line**, never a quote (T-068) — the repair instruction must match it.
+REPAIR_PROMPT_LINES = (
+    "Your previous answer could not be used: {reason} "
+    "The claim that failed: {claim}. "
+    "Answer again with the same schema. Give the 1-based line number of the document line that "
+    "states the claim - the [[section: ...]] annotation lines are not counted - and write every "
+    "name exactly as the document spells it. If the document does not state the claim, leave that "
+    "item out: never invent one."
+)
+
 
 class RetryableFailure(Exception):
     """One bad model turn — the shape the chains give a retry.
@@ -73,11 +84,18 @@ async def ensure_model_budget(db: AsyncSession, job_id: uuid.UUID) -> None:
         raise ChainBudgetExceeded(BUDGET_MESSAGE)
 
 
-def repair_messages(messages: list[BaseMessage], failure: RetryableFailure) -> list[BaseMessage]:
-    """The same request plus one fixed sentence saying what went wrong, and which claim."""
+def repair_messages(
+    messages: list[BaseMessage], failure: RetryableFailure, *, quote_based: bool = True
+) -> list[BaseMessage]:
+    """The same request plus one fixed sentence saying what went wrong, and which claim.
+
+    The CV chains quote; the JD chain names a line (T-068). Each gets the instruction its own
+    contract can satisfy; neither ever echoes the model's output or the document (T-029c).
+    """
+    template = REPAIR_PROMPT if quote_based else REPAIR_PROMPT_LINES
     return [
         *messages,
-        HumanMessage(content=REPAIR_PROMPT.format(reason=failure.message, claim=failure.claim)),
+        HumanMessage(content=template.format(reason=failure.message, claim=failure.claim)),
     ]
 
 
@@ -89,6 +107,15 @@ def exclusion_warning(kind: str, label: str) -> str:
     ledger.
     """
     return f"Excluded {label!r} from {kind}: its claim is not supported by the quote it cited."
+
+
+def coverage_warning(kind: str, label: str) -> str:
+    """The warning for an item the deterministic scan found and the model did not list (T-068).
+
+    A dropped requirement is a missed gap — the user is told they are ready for a job they are not.
+    The item is added from the document's own span and named here, so the addition is visible.
+    """
+    return f"Added {label!r} to {kind}: the document names it, the model did not list it."
 
 
 def judgement_warning(kind: str, label: str, trigger: str, *, reason: str) -> str:
@@ -742,16 +769,169 @@ def resolve_years(quote: str, pages: list[Page], full_text: str, *, value: float
         return located
 
 
-def resolve_min_years(quote: str, value: float, pages: list[Page], full_text: str) -> Evidence:
-    """A stated minimum (a JD literal): the quote must carry the number, else the document's own."""
-    try:
-        require_number(quote, value)
-        return resolve_evidence(quote, pages, full_text)
-    except EvidenceError:
-        located = find_number_span(full_text, pages, value)
-        if located is None:
-            raise EvidenceError("The model cited evidence that is not in the document.") from None
-        return located
+# --- the line reference (T-068) ------------------------------------------------------------------
+#
+# The JD model names a line and never copies text. The code maps the reference to the document's
+# own line and finds the name there; a span is always a slice of `full_text`. The reference is a
+# hint, not a citation: if the name is not on the line the model named (a miscount, a label line
+# counted by mistake), the document is searched and the span still locates.
+
+SECTION_LABEL_CONTENT = re.compile(r"^\[\[section: .*\]\]$")
+
+
+def document_line_map(labelled: str) -> list[int | None]:
+    """Per line of the model's copy, the 0-based line in the document — `None` for a label line.
+
+    `labelled_text` inserts one annotation line before each heading and redaction keeps every
+    newline, so the model's copy has the document's lines plus the labels. A model that counts the
+    labels anyway still gets its reference mapped back (T-068).
+    """
+    mapping: list[int | None] = []
+    document_line = 0
+    for content in labelled.split("\n"):
+        if SECTION_LABEL_CONTENT.match(content):
+            mapping.append(None)
+            continue
+        mapping.append(document_line)
+        document_line += 1
+    return mapping
+
+
+def document_line_bounds(full_text: str, line: int) -> tuple[int, int] | None:
+    """The `line`-th **0-based** line's offsets in `full_text`, or `None` past the end."""
+    if line < 0:
+        return None
+    start = 0
+    for _ in range(line):
+        found = full_text.find("\n", start)
+        if found == -1:
+            return None
+        start = found + 1
+    end = full_text.find("\n", start)
+    if end == -1:
+        end = len(full_text)
+    while end > start and full_text[end - 1].isspace():
+        end -= 1
+    return start, end
+
+
+def line_candidates(line: int, mapping: Sequence[int | None] = ()) -> list[int]:
+    """The document lines a 1-based reference may mean, most likely first — labels never included.
+
+    The prompt asks the model not to count the annotation lines, so the reference is read as a
+    document line first. A model that counts them anyway is mapped through `mapping`, and each
+    reading also tolerates being off by one. An out-of-range reference yields no candidate, so the
+    caller falls back to the document itself rather than guessing a line.
+    """
+    if line < 1:
+        return []
+    candidates: list[int] = []
+
+    def add(value: int | None) -> None:
+        if value is not None and value >= 0 and value not in candidates:
+            candidates.append(value)
+
+    direct = line - 1
+    mapped = mapping[line - 1] if 1 <= line <= len(mapping) else None
+    add(direct)
+    add(mapped)
+    for base in (direct, mapped):
+        if base is None:
+            continue
+        add(base - 1)
+        add(base + 1)
+    return candidates
+
+
+def locate_in_line(name: str, full_text: str, start: int, end: int) -> tuple[int, int] | None:
+    """The name's span inside `[start, end)`, case-insensitively; `None` when it is not there.
+
+    A **word-edge** match wins: a one-letter name ("R") must not be found inside "Required", so the
+    first whole-term occurrence is preferred. A name the JD writes with a symbol ("C++") still
+    matches at any edge. Only when no word-edge match exists does a plain substring decide — the
+    model quoted what it read, and a name it read inside a longer word still locates rather than
+    being dropped for the locator's taste.
+    """
+    needle = name.strip()
+    if not needle:
+        return None
+    lowered_line = full_text[start:end].lower()
+    lowered_name = needle.lower()
+    fallback: tuple[int, int] | None = None
+    index = lowered_line.find(lowered_name)
+    while index != -1:
+        absolute = start + index
+        hit = (absolute, absolute + len(needle))
+        if _edges_are_words(full_text, absolute, absolute + len(needle), needle):
+            return hit
+        if fallback is None:
+            fallback = hit
+        index = lowered_line.find(lowered_name, index + 1)
+    return fallback
+
+
+def resolve_line_evidence(
+    name: str,
+    line: int,
+    mapping: Sequence[int | None],
+    full_text: str,
+    pages: list[Page],
+    *,
+    number: float | None = None,
+) -> Evidence:
+    """The name's span from a line reference: the named line first, then the document (T-068).
+
+    With `number`, the evidence is the **line** that states the number (the claim and its number
+    sit on one line: "3+ years of Python"), and a line that does not state it is not evidence.
+    Without a number, the evidence is the name's own span. A name the document never writes raises
+    `EvidenceError`, so the item is excluded and named exactly as a bad quote was.
+    """
+    for document_line in line_candidates(line, mapping):
+        bounds = document_line_bounds(full_text, document_line)
+        if bounds is None:
+            continue
+        hit = locate_in_line(name, full_text, *bounds)
+        if hit is None:
+            continue
+        if number is None:
+            return _evidence(*hit, pages)
+        try:
+            require_number(full_text[bounds[0] : bounds[1]], number)
+        except EvidenceError:
+            continue
+        return _evidence(*bounds, pages)
+
+    evidence = resolve_evidence(name, pages, full_text)
+    if number is None:
+        return evidence
+    bounds = _line_bounds(full_text, evidence.char_start)
+    require_number(full_text[bounds[0] : bounds[1]], number)
+    return _evidence(*bounds, pages)
+
+
+def resolve_line_number(
+    value: float, line: int, mapping: Sequence[int | None], full_text: str, pages: list[Page]
+) -> Evidence:
+    """The line that states an overall minimum: the named line first, then the document's own.
+
+    This is `resolve_min_years` for a line reference: the number must be on the line the model
+    named, or on a candidate next to it, or in the document's own number spans (`T-050`). No number
+    anywhere means no evidence, and the caller excludes the claim.
+    """
+    for document_line in line_candidates(line, mapping):
+        bounds = document_line_bounds(full_text, document_line)
+        if bounds is None:
+            continue
+        try:
+            require_number(full_text[bounds[0] : bounds[1]], value)
+        except EvidenceError:
+            continue
+        return _evidence(*bounds, pages)
+
+    located = find_number_span(full_text, pages, value)
+    if located is None:
+        raise EvidenceError("The model cited evidence that is not in the document.")
+    return located
 
 
 async def record_model_call(

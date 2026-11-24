@@ -1,8 +1,19 @@
-"""The JD requirements contract (LLM quotes + resolved spans), sibling of the profile schema."""
+"""The JD requirements contract (LLM line references + resolved spans).
+
+Sibling of the profile schema. T-068: the model names the **line** a claim sits on and the code
+finds the text. No verbatim copy appears in the model's output, so the copy-paste failure class is
+gone by construction; the span is still the document's own words, resolved in
+`app/chains/support.py`.
+"""
 
 from pydantic import BaseModel, Field
 
-from app.schemas.profile import Evidence, LLMEvidence
+from app.schemas.profile import Evidence
+
+LINE_DESCRIPTION = (
+    "The 1-based line number of the job-description line that states this item. Count the "
+    "document's own lines and do NOT count the [[section: ...]] annotation lines."
+)
 
 
 class SkillRequirement(BaseModel):
@@ -41,18 +52,20 @@ class LLMSkillRequirement(BaseModel):
         "False for nice-to-have, preferred, plus or bonus."
     )
     min_years: float | None = Field(default=None, ge=0)
-    evidence: LLMEvidence
+    line: int = Field(ge=1, description=LINE_DESCRIPTION)
 
 
 class LLMCertificationRequirement(BaseModel):
     name: str = Field(min_length=1)
-    required: bool
-    evidence: LLMEvidence
+    required: bool = Field(
+        description="True only when the JD demands the certification (required, must have)."
+    )
+    line: int = Field(ge=1, description=LINE_DESCRIPTION)
 
 
 class LLMMinimumYears(BaseModel):
     value: float = Field(ge=0)
-    evidence: LLMEvidence
+    line: int = Field(ge=1, description=LINE_DESCRIPTION)
 
 
 class LLMRequirements(BaseModel):

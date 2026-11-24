@@ -1,3 +1,11 @@
+"""T-025/T-068: the JD chain — one model call, a line reference per claim, code-resolved spans.
+
+T-068 changed what the model is asked for: the **complete requirement list with a flag and a line
+reference**, and **no quotes**. The code finds every span in the document's own text, so the
+copy-paste failure class is gone and the completeness cross-check can add a requirement the model
+missed. These tests stub the model; the live test at the bottom carries the "five in a row" burden.
+"""
+
 import uuid
 from collections.abc import AsyncIterator
 
@@ -7,15 +15,18 @@ from langchain_core.messages import AIMessage
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.catalog.seed import build_catalog
 from app.chains.requirements import RequirementsExtractionError, extract_requirements
-from app.chains.support import strip_section_labels
+from app.chains.support import pages_from_documents, strip_section_labels
 from app.core.config import get_settings
 from app.db.models import LLMCall
 from app.db.session import async_session_factory
+from app.matching import Canonicaliser
+from app.matching.canonicalise import scan_document
 from app.matching.models import split_flag_overrides
+from app.prompts.requirements import REQUIREMENTS_SYSTEM_PROMPT
 from app.schemas.requirements import (
     LLMCertificationRequirement,
-    LLMEvidence,
     LLMMinimumYears,
     LLMRequirements,
     LLMSkillRequirement,
@@ -33,6 +44,11 @@ JD = (
     "Minimum of 3 years of professional experience."
 )
 
+#: The completeness cross-check reads a catalogue. Most tests pass an **empty** one so their result
+#: does not depend on whether the local database happens to be seeded; the cross-check has its own
+#: tests below with a catalogue chosen for the case. Production loads the real table.
+NO_CATALOGUE = Canonicaliser([])
+
 
 def _document(text: str = JD) -> Document:
     return Document(
@@ -47,6 +63,15 @@ def _document(text: str = JD) -> Document:
     )
 
 
+def _line_bounds(text: str, line: int) -> tuple[int, int]:
+    """The offsets of the 1-based `line` in `text` (the test's own reading, not the chain's)."""
+    start = 0
+    for _ in range(line - 1):
+        start = text.index("\n", start) + 1
+    end = text.find("\n", start)
+    return start, len(text) if end == -1 else end
+
+
 def _valid_requirements() -> LLMRequirements:
     return LLMRequirements(
         skills=[
@@ -54,33 +79,33 @@ def _valid_requirements() -> LLMRequirements:
                 name="Python",
                 required=True,
                 min_years=3,
-                evidence=LLMEvidence(quote="3+ years of Python experience."),
+                line=4,
             ),
             LLMSkillRequirement(
                 name="PostgreSQL",
                 required=True,
-                evidence=LLMEvidence(quote="PostgreSQL and Redis are required."),
+                line=5,
             ),
             LLMSkillRequirement(
                 name="Kafka",
                 required=False,
-                evidence=LLMEvidence(quote="Kafka experience is a plus."),
+                line=9,
             ),
             LLMSkillRequirement(
                 name="Docker",
                 required=False,
-                evidence=LLMEvidence(quote="Docker knowledge is preferred."),
+                line=10,
             ),
         ],
         min_years=LLMMinimumYears(
             value=3,
-            evidence=LLMEvidence(quote="Minimum of 3 years of professional experience."),
+            line=12,
         ),
         certifications=[
             LLMCertificationRequirement(
                 name="AWS Certified Solutions Architect",
                 required=True,
-                evidence=LLMEvidence(quote="AWS Certified Solutions Architect is required."),
+                line=6,
             )
         ],
     )
@@ -144,106 +169,216 @@ async def test_a_valid_extraction_resolves_every_span(
     db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
 ) -> None:
     requirements = await extract_requirements(
-        db, job_id=job_id, documents=[_document()], model=FakeModel(_valid_requirements())
+        db,
+        job_id=job_id,
+        documents=[_document()],
+        model=FakeModel(_valid_requirements()),
+        canonicaliser=NO_CATALOGUE,
     )
 
-    assert requirements.prompt_versions == {"requirements": "p2"}
+    assert requirements.prompt_versions == {"requirements": "p3"}
     by_name = {skill.name: skill for skill in requirements.skills}
+    assert set(by_name) == {"Python", "PostgreSQL", "Kafka", "Docker"}
     assert by_name["Python"].required is True
     assert by_name["Python"].min_years == 3
     assert by_name["Kafka"].required is False
     assert by_name["Docker"].required is False
+    # Nothing was excluded, overridden or added: the model's list is complete and the code agrees.
+    assert requirements.warnings == []
 
-    for skill in requirements.skills:
-        span = JD[skill.evidence.char_start : skill.evidence.char_end]
-        assert skill.name.lower() in span.lower()
+    # Every span is the document's own text, taken from the line the model named (T-068).
+    for name, line in (("Python", 4), ("PostgreSQL", 5), ("Kafka", 9), ("Docker", 10)):
+        skill = by_name[name]
+        start, end = _line_bounds(JD, line)
+        assert start <= skill.evidence.char_start < skill.evidence.char_end <= end
+        assert name.lower() in JD[skill.evidence.char_start : skill.evidence.char_end].lower()
         assert skill.evidence.artifact == "jd.txt"
         assert skill.evidence.span.startswith("chars ")
+
+    # A numbered claim cites the **whole line** that states the number: the pairing is visible.
+    python = by_name["Python"]
+    assert JD[python.evidence.char_start : python.evidence.char_end] == (
+        "- 3+ years of Python experience."
+    )
 
     assert requirements.min_years is not None
     assert requirements.min_years.value == 3
     assert (
-        "3 years"
-        in JD[requirements.min_years.evidence.char_start : requirements.min_years.evidence.char_end]
+        JD[requirements.min_years.evidence.char_start : requirements.min_years.evidence.char_end]
+        == "Minimum of 3 years of professional experience."
     )
-    assert requirements.certifications[0].name == "AWS Certified Solutions Architect"
-    assert requirements.certifications[0].required is True
+
+    assert len(requirements.certifications) == 1
+    certification = requirements.certifications[0]
+    assert certification.name == "AWS Certified Solutions Architect"
+    assert certification.required is True
+    assert JD[certification.evidence.char_start : certification.evidence.char_end] == (
+        "AWS Certified Solutions Architect"
+    )
 
 
 async def test_a_nice_to_have_requirement_stays_not_required(
     db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
 ) -> None:
     requirements = await extract_requirements(
-        db, job_id=job_id, documents=[_document()], model=FakeModel(_valid_requirements())
+        db,
+        job_id=job_id,
+        documents=[_document()],
+        model=FakeModel(_valid_requirements()),
+        canonicaliser=NO_CATALOGUE,
     )
 
     kafka = next(skill for skill in requirements.skills if skill.name == "Kafka")
     assert kafka.required is False
 
 
-async def test_a_requirement_without_evidence_is_rejected(
+# --- the contract: a line, never a quote ---------------------------------------------------------
+
+
+def test_the_structured_output_has_no_quote_or_evidence_field() -> None:
+    """T-068: the model cannot copy text, because the schema has nowhere to put it."""
+    for schema in (LLMSkillRequirement, LLMCertificationRequirement, LLMMinimumYears):
+        assert "quote" not in schema.model_fields
+        assert "evidence" not in schema.model_fields
+        assert "line" in schema.model_fields
+
+    dumped = LLMSkillRequirement(name="Python", required=True, line=4).model_dump()
+    assert dumped == {"name": "Python", "required": True, "min_years": None, "line": 4}
+
+
+def test_the_prompt_asks_for_a_line_and_never_a_quote() -> None:
+    assert "line number" in REQUIREMENTS_SYSTEM_PROMPT
+    assert "[[section: ...]]" in REQUIREMENTS_SYSTEM_PROMPT
+    assert "verbatim quote" not in REQUIREMENTS_SYSTEM_PROMPT
+    assert "Never quote the JD" in REQUIREMENTS_SYSTEM_PROMPT
+    # The rules that survived: keep names as written, flag from the JD's wording, be complete.
+    assert "do not canonicalise" in REQUIREMENTS_SYSTEM_PROMPT
+    assert "must have" in REQUIREMENTS_SYSTEM_PROMPT
+    assert "nice to have" in REQUIREMENTS_SYSTEM_PROMPT
+    assert "completeness matters" in REQUIREMENTS_SYSTEM_PROMPT
+
+
+async def test_a_requirement_without_a_line_reference_is_rejected(
     db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
 ) -> None:
     invalid = {
-        "skills": [{"name": "Python", "required": True, "evidence": {"quote": ""}}],
+        "skills": [{"name": "Python", "required": True}],
         "min_years": None,
         "certifications": [],
     }
 
-    with pytest.raises(RequirementsExtractionError):
+    with pytest.raises(RequirementsExtractionError) as caught:
         await extract_requirements(
-            db, job_id=job_id, documents=[_document()], model=FakeModel(invalid)
+            db,
+            job_id=job_id,
+            documents=[_document()],
+            model=FakeModel(invalid),
+            canonicaliser=NO_CATALOGUE,
         )
 
+    assert str(caught.value) == "The model did not return valid requirements."
 
-async def test_a_quote_that_is_not_in_the_jd_drops_the_requirement_and_names_it(
+
+async def test_a_name_the_jd_never_writes_is_dropped_and_named(
     db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
 ) -> None:
     """T-050: the JD chain excludes the item, like the CV chain — a question, never a gap."""
     requirements = _valid_requirements()
-    requirements.skills[0] = LLMSkillRequirement(
-        name="Go", required=True, evidence=LLMEvidence(quote="Go is required.")
-    )
+    requirements.skills[0] = LLMSkillRequirement(name="Go", required=True, line=4)
 
     result = await extract_requirements(
-        db, job_id=job_id, documents=[_document()], model=FakeModel(requirements)
+        db,
+        job_id=job_id,
+        documents=[_document()],
+        model=FakeModel(requirements),
+        canonicaliser=NO_CATALOGUE,
     )
 
     assert "Go" not in {skill.name for skill in result.skills}
     assert any("'Go'" in warning and "requirements" in warning for warning in result.warnings)
-    # The quote itself is never echoed.
-    assert "Go is required" not in " ".join(result.warnings)
+    # The document's line is never echoed into the warning.
+    assert not any("3+ years of Python" in warning for warning in result.warnings)
 
 
-async def test_a_quote_that_does_not_contain_its_claim_drops_the_requirement(
+async def test_a_miscounted_line_still_finds_the_name_in_the_document(
+    db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
+) -> None:
+    """The reference is a hint: a wrong line must not lose a real requirement."""
+    requirements = _valid_requirements()
+    requirements.skills[0] = LLMSkillRequirement(name="Redis", required=True, line=1)
+
+    result = await extract_requirements(
+        db,
+        job_id=job_id,
+        documents=[_document()],
+        model=FakeModel(requirements),
+        canonicaliser=NO_CATALOGUE,
+    )
+
+    redis = next(skill for skill in result.skills if skill.name == "Redis")
+    assert JD[redis.evidence.char_start : redis.evidence.char_end] == "Redis"
+    start, end = _line_bounds(JD, 5)
+    assert start <= redis.evidence.char_start < redis.evidence.char_end <= end
+
+
+async def test_the_line_picks_the_right_occurrence_of_a_name(
+    db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
+) -> None:
+    """A name written twice: the line decides which occurrence is the evidence."""
+    text = "Required:\n- Python experience.\n\nNice to have:\n- Python scripting is a plus.\n"
+    result = LLMRequirements(
+        skills=[LLMSkillRequirement(name="Python", required=False, line=5)],
+        min_years=None,
+        certifications=[],
+    )
+
+    requirements = await extract_requirements(
+        db,
+        job_id=job_id,
+        documents=[_document(text)],
+        model=FakeModel(result),
+        canonicaliser=NO_CATALOGUE,
+    )
+
+    python = requirements.skills[0]
+    first = text.index("Python")
+    second = text.index("Python", first + 1)
+    assert python.evidence.char_start == second
+    assert text[python.evidence.char_start : python.evidence.char_end] == "Python"
+
+
+async def test_an_out_of_range_line_still_finds_the_name(
     db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
 ) -> None:
     requirements = _valid_requirements()
-    requirements.skills[0] = LLMSkillRequirement(
-        name="Kubernetes",
-        required=True,
-        evidence=LLMEvidence(quote="3+ years of Python experience."),
-    )
+    requirements.skills[0] = LLMSkillRequirement(name="Python", required=True, min_years=3, line=99)
 
     result = await extract_requirements(
-        db, job_id=job_id, documents=[_document()], model=FakeModel(requirements)
+        db,
+        job_id=job_id,
+        documents=[_document()],
+        model=FakeModel(requirements),
+        canonicaliser=NO_CATALOGUE,
     )
 
-    assert "Kubernetes" not in {skill.name for skill in result.skills}
-    assert any("'Kubernetes'" in warning for warning in result.warnings)
+    python = next(skill for skill in result.skills if skill.name == "Python")
+    span = JD[python.evidence.char_start : python.evidence.char_end]
+    assert span == "- 3+ years of Python experience."
 
 
-async def test_the_overall_years_claim_is_resolved_from_the_jd_when_the_quote_does_not_locate(
+async def test_an_overall_years_line_that_does_not_state_the_number_falls_back_to_the_jd(
     db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
 ) -> None:
-    """T-050: the code finds the JD's own span that states the number; the model explains."""
+    """T-050: the code finds the JD's own line that states the number; the model explains."""
     requirements = _valid_requirements()
-    requirements.min_years = LLMMinimumYears(
-        value=3, evidence=LLMEvidence(quote="Minimum of three years of experience.")
-    )
+    requirements.min_years = LLMMinimumYears(value=3, line=1)
 
     result = await extract_requirements(
-        db, job_id=job_id, documents=[_document()], model=FakeModel(requirements)
+        db,
+        job_id=job_id,
+        documents=[_document()],
+        model=FakeModel(requirements),
+        canonicaliser=NO_CATALOGUE,
     )
 
     assert result.min_years is not None
@@ -256,21 +391,25 @@ async def test_the_overall_years_claim_is_resolved_from_the_jd_when_the_quote_do
 async def test_a_years_requirement_that_states_another_number_drops_the_item(
     db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
 ) -> None:
-    """The quote has a number in it — but not the number the model claimed.
+    """The line states "3+ years of Python"; the claim is 10 years, so the item is dropped.
 
-    "3+ years of Python" is not evidence for "10 years of Python". The item is **dropped** rather
-    than accepted at the wrong number (T-050): the number is what the score uses.
+    The number is what the score uses, so an unsupported number is worse than a named question
+    (T-050).
     """
     requirements = _valid_requirements()
     requirements.skills[0] = LLMSkillRequirement(
         name="Python",
         required=True,
         min_years=10,
-        evidence=LLMEvidence(quote="3+ years of Python experience."),
+        line=4,
     )
 
     result = await extract_requirements(
-        db, job_id=job_id, documents=[_document()], model=FakeModel(requirements)
+        db,
+        job_id=job_id,
+        documents=[_document()],
+        model=FakeModel(requirements),
+        canonicaliser=NO_CATALOGUE,
     )
 
     assert "Python" not in {skill.name for skill in result.skills}
@@ -281,23 +420,147 @@ async def test_an_overall_years_requirement_that_states_another_number_is_droppe
     db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
 ) -> None:
     requirements = _valid_requirements()
-    requirements.min_years = LLMMinimumYears(
-        value=10, evidence=LLMEvidence(quote="Minimum of 3 years of professional experience.")
-    )
+    requirements.min_years = LLMMinimumYears(value=10, line=12)
 
     result = await extract_requirements(
-        db, job_id=job_id, documents=[_document()], model=FakeModel(requirements)
+        db,
+        job_id=job_id,
+        documents=[_document()],
+        model=FakeModel(requirements),
+        canonicaliser=NO_CATALOGUE,
     )
 
     assert result.min_years is None
     assert any("overall experience minimum" in warning for warning in result.warnings)
 
 
+# --- the completeness cross-check (T-068) --------------------------------------------------------
+
+
+def _catalogue(*terms: tuple[str, str]) -> Canonicaliser:
+    return Canonicaliser(
+        [
+            {"skill": skill, "display_name": display, "aliases": [display]}
+            for skill, display in terms
+        ]
+    )
+
+
+async def test_a_catalogue_skill_the_model_omits_is_added_and_named(
+    db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
+) -> None:
+    """A dropped requirement is a missed gap: the scan adds it from the document's own span."""
+    catalogue = _catalogue(("python", "Python"), ("postgresql", "PostgreSQL"), ("redis", "Redis"))
+
+    requirements = await extract_requirements(
+        db,
+        job_id=job_id,
+        documents=[_document()],
+        model=FakeModel(_valid_requirements()),
+        canonicaliser=catalogue,
+    )
+
+    by_name = {skill.name: skill for skill in requirements.skills}
+    # The model never listed Redis; the JD names it on the same line as PostgreSQL.
+    assert "Redis" in by_name
+    redis = by_name["Redis"]
+    assert redis.required is True
+    assert redis.min_years is None
+    assert JD[redis.evidence.char_start : redis.evidence.char_end] == "Redis"
+    assert any(
+        "'Redis'" in warning and "Added" in warning and "job requirements" in warning
+        for warning in requirements.warnings
+    )
+
+
+async def test_a_listed_skill_is_not_added_twice(
+    db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
+) -> None:
+    catalogue = _catalogue(("python", "Python"), ("postgresql", "PostgreSQL"), ("redis", "Redis"))
+
+    requirements = await extract_requirements(
+        db,
+        job_id=job_id,
+        documents=[_document()],
+        model=FakeModel(_valid_requirements()),
+        canonicaliser=catalogue,
+    )
+
+    names = [skill.name for skill in requirements.skills]
+    assert names.count("Python") == 1
+    assert names.count("PostgreSQL") == 1
+    assert not any(warning.startswith("Added 'Python'") for warning in requirements.warnings)
+
+
+async def test_every_catalogue_alias_in_the_jd_appears_in_the_requirements(
+    db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
+) -> None:
+    """The Done-when, literally: the list is complete against the real catalogue.
+
+    The model drops Redis (it only lists Python/PostgreSQL/Kafka/Docker); the deterministic scan
+    names every catalogue skill the JD writes, and the requirements must cover **all** of them.
+    """
+    catalogue = Canonicaliser(build_catalog())
+    pages, full_text = pages_from_documents([_document()])
+    scanned = scan_document(full_text, catalogue, pages=pages)
+    assert scanned.skills  # the fixture really names catalogue skills
+
+    requirements = await extract_requirements(
+        db,
+        job_id=job_id,
+        documents=[_document()],
+        model=FakeModel(_valid_requirements()),
+        canonicaliser=catalogue,
+    )
+
+    covered = {
+        hit.skill
+        for requirement in requirements.skills
+        if (hit := catalogue.canonicalise(requirement.name)) is not None
+    }
+    assert {skill.canonical for skill in scanned.skills} <= covered
+
+
+async def test_the_completeness_scan_reads_only_the_window_the_model_read(
+    db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
+) -> None:
+    """T-063 + T-068: a requirement cannot be added from text the report says was never read."""
+    text = "Required:\n- Python experience.\n\nPREFERRED\n\n- Redis experience.\n"
+    catalogue = _catalogue(("python", "Python"), ("redis", "Redis"))
+    model = LLMRequirements(
+        skills=[LLMSkillRequirement(name="Python", required=True, line=2)],
+        min_years=None,
+        certifications=[],
+    )
+
+    requirements = await extract_requirements(
+        db,
+        job_id=job_id,
+        documents=[_document(text)],
+        model=FakeModel(model),
+        max_chars=text.index("PREFERRED"),
+        canonicaliser=catalogue,
+    )
+
+    names = {skill.name for skill in requirements.skills}
+    assert "Python" in names
+    assert "Redis" not in names
+    assert any(warning.startswith("document_truncated:") for warning in requirements.warnings)
+    assert not any(warning.startswith("Added") for warning in requirements.warnings)
+
+
+# --- the ledger and the shape -------------------------------------------------------------------
+
+
 async def test_the_call_is_recorded(
     db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
 ) -> None:
     await extract_requirements(
-        db, job_id=job_id, documents=[_document()], model=FakeModel(_valid_requirements())
+        db,
+        job_id=job_id,
+        documents=[_document()],
+        model=FakeModel(_valid_requirements()),
+        canonicaliser=NO_CATALOGUE,
     )
 
     rows = await _calls(job_id)
@@ -315,10 +578,18 @@ async def test_the_shape_is_deterministic(
     db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
 ) -> None:
     first = await extract_requirements(
-        db, job_id=job_id, documents=[_document()], model=FakeModel(_valid_requirements())
+        db,
+        job_id=job_id,
+        documents=[_document()],
+        model=FakeModel(_valid_requirements()),
+        canonicaliser=NO_CATALOGUE,
     )
     second = await extract_requirements(
-        db, job_id=job_id, documents=[_document()], model=FakeModel(_valid_requirements())
+        db,
+        job_id=job_id,
+        documents=[_document()],
+        model=FakeModel(_valid_requirements()),
+        canonicaliser=NO_CATALOGUE,
     )
 
     assert first.model_dump() == second.model_dump()
@@ -338,6 +609,7 @@ async def test_a_long_jd_is_cut_between_sections_and_says_so(
         documents=[_document(text)],
         model=model,
         max_chars=limit,
+        canonicaliser=NO_CATALOGUE,
     )
 
     # The prompt ends where a section begins: the unread block is not half-quoted at the model.
@@ -355,7 +627,13 @@ async def test_the_model_receives_the_labelled_jd(
     """T-062's wiring on the JD side: the JD's own heading arrives as a section."""
     model = FakeModel(_valid_requirements())
 
-    await extract_requirements(db, job_id=job_id, documents=[_document()], model=model)
+    await extract_requirements(
+        db,
+        job_id=job_id,
+        documents=[_document()],
+        model=model,
+        canonicaliser=NO_CATALOGUE,
+    )
 
     sent = model.messages[-1].content
     assert "[[section: Required]]" in sent
@@ -366,6 +644,8 @@ async def test_the_model_receives_the_labelled_jd(
     assert strip_section_labels(sent) == JD
     assert "Nice to have:\n- Kafka experience is a plus." in sent
 
+
+# --- the flag reconciliation (T-067) -------------------------------------------------------------
 
 FLAG_JD = (
     "Backend Engineer role.\n\n"
@@ -382,31 +662,11 @@ FLAG_JD = (
 def _flag_requirements() -> LLMRequirements:
     return LLMRequirements(
         skills=[
-            LLMSkillRequirement(
-                name="Python",
-                required=True,
-                evidence=LLMEvidence(quote="Python and PostgreSQL experience."),
-            ),
-            LLMSkillRequirement(
-                name="Kubernetes",
-                required=True,
-                evidence=LLMEvidence(quote="Kubernetes is essential."),
-            ),
-            LLMSkillRequirement(
-                name="Kafka",
-                required=True,
-                evidence=LLMEvidence(quote="Kafka experience is a plus."),
-            ),
-            LLMSkillRequirement(
-                name="Docker",
-                required=True,
-                evidence=LLMEvidence(quote="Docker knowledge."),
-            ),
-            LLMSkillRequirement(
-                name="Redis",
-                required=False,
-                evidence=LLMEvidence(quote="Redis is required."),
-            ),
+            LLMSkillRequirement(name="Python", required=True, line=4),
+            LLMSkillRequirement(name="Kubernetes", required=True, line=5),
+            LLMSkillRequirement(name="Kafka", required=True, line=8),
+            LLMSkillRequirement(name="Docker", required=True, line=9),
+            LLMSkillRequirement(name="Redis", required=False, line=10),
         ],
         min_years=None,
         certifications=[],
@@ -422,6 +682,7 @@ async def test_the_jd_wording_overrides_the_models_flag_both_ways(
         job_id=job_id,
         documents=[_document(FLAG_JD)],
         model=FakeModel(_flag_requirements()),
+        canonicaliser=NO_CATALOGUE,
     )
 
     by_name = {skill.name: skill for skill in requirements.skills}
@@ -454,19 +715,19 @@ async def test_no_keyword_leaves_the_models_verdict_alone(
     text = "We build distributed systems.\n- Go experience.\n- Rust experience.\n"
     result = LLMRequirements(
         skills=[
-            LLMSkillRequirement(
-                name="Go", required=False, evidence=LLMEvidence(quote="Go experience.")
-            ),
-            LLMSkillRequirement(
-                name="Rust", required=True, evidence=LLMEvidence(quote="Rust experience.")
-            ),
+            LLMSkillRequirement(name="Go", required=False, line=2),
+            LLMSkillRequirement(name="Rust", required=True, line=3),
         ],
         min_years=None,
         certifications=[],
     )
 
     requirements = await extract_requirements(
-        db, job_id=job_id, documents=[_document(text)], model=FakeModel(result)
+        db,
+        job_id=job_id,
+        documents=[_document(text)],
+        model=FakeModel(result),
+        canonicaliser=NO_CATALOGUE,
     )
 
     by_name = {skill.name: skill for skill in requirements.skills}
@@ -486,6 +747,7 @@ async def test_a_provider_failure_is_safe(
             job_id=job_id,
             documents=[_document()],
             model=FakeModel(_valid_requirements(), error=RuntimeError("secret-jd-marker")),
+            canonicaliser=NO_CATALOGUE,
         )
 
     assert "secret-jd-marker" not in str(caught.value)
@@ -502,6 +764,7 @@ async def test_a_live_extraction_produces_evidence(
     db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
 ) -> None:
     # T-029c: the repair pass must make five consecutive live runs survive a bad model turn.
+    # T-068: the model names lines; the code finds every span — with the real catalogue in play.
     for _ in range(5):
         requirements = await extract_requirements(db, job_id=job_id, documents=[_document()])
 
