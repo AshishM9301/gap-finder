@@ -506,6 +506,12 @@ gap-finder/
   ledger's output tokens fell from **4693** (the counting version) to **3277** (−30 %), and every
   requirement's span carries its own name. A requirement the model omitted is **added and named**,
   and the reference stays a *hint* (the code searches the document when the name is not on the line).
+  **T-067** is **back with the worker** on one item: the **keyword must never be worse than the
+  model it overrides**. The manager found that a JD writing *"Nice to have:"* gets the requirement
+  read as **required** — the heading test accepts only all-caps or every-word-capitalised, so that
+  spelling is no heading, and the scan inherits the *previous* one. The fix is the heading fallback
+  (or the detector itself), and the principle goes into the code: a misread context may not turn a
+  correct model verdict into a wrong one.
 - **Q3 · Matching & score is complete** (`docs/quests/Q3-matching-and-score.md`): **T-030** (the
   skill catalogue) → **T-030b** (the course and certification coverage) → **T-030c** (the missing
   common skills) → **T-031** (canonicalisation + the matcher) → **T-032** (the score) → **T-033**

@@ -1,10 +1,10 @@
 # T-067 · The flag reconciliation: two signals, one verdict
 
-- status: review
+- status: ready
 - quest: Q6
 - depends: T-068
-- owner: s-20261122-1232
-- updated: 2026-11-22
+- owner: -
+- updated: 2026-11-24 18:30
 - files: apps/ai/app/chains/requirements.py, apps/ai/app/matching/models.py, apps/ai/app/analysis/report.py, apps/ai/app/core/config.py, apps/ai/tests/chains/test_requirements.py, apps/ai/tests/matching/test_matcher.py, apps/ai/tests/analysis/test_report.py
 
 ## Goal
@@ -146,3 +146,82 @@ keyword wins when the two differ.
     columns keep the skill names and the flags, never the document text (the existing column test
     still passes).
 - next: T-068 (the structured JD call), then the web page renders `flag_note` / `jd_line`.
+
+## Manager review
+
+### 2026-11-24 · manager s-20261124-1830 — T-067 verification — **rework**
+
+- verdict: **rework** — the reconciliation itself is right and well built, but the manager found a
+  case where the **safety net is worse than the model it overrides**: a JD that writes
+  *"Nice to have:"* gets the requirement read as **required**.
+- checked: the diff, the reconciliation exercised by the manager's own probe, the note's split, the
+  suites, the golden gate and the drift check.
+
+**What is right and must not be undone:**
+
+- **The keyword scan is narrow and whole-term**: *"must have"* before *"must"*, *"a plus"* before
+  *"plus"*, word boundaries on both sides ✓; the manager's probe: Kafka (*"a plus"*) → **False**,
+  Rust (*"must have"*) → **True** ✓.
+- **The closest context wins**: the requirement's **own line** first, then the heading above it ✓
+  (the manager's probe: a bare item under an all-caps heading inherits it ✓).
+- **No keyword means the model's verdict stands** — `None`, never a guess ✓.
+- **The keyword wins, and the disagreement is named**: `flag_overridden|<name>|<sentence>` is split
+  out of `warnings` and lands on the requirement's entry as `flag_note`; the prefix never reaches the
+  page's warning list ✓ (the manager's probe: the notes split correctly, including a sentence with a
+  `|` in it, and nothing leaks into the page's list ✓).
+- **Every matched/missing entry carries `required`, `jd_line` and `flag_note`**, so the page can
+  show the basis for a flag ✓.
+- **The denominator's membership does not move** — only a requirement's *weight* changes ✓.
+
+**The defect the manager found.** The heading fallback reads the detector's **sections** (T-062's),
+and the detector's heading test is `upper or _is_title_case(candidate)` — **all caps** or **every
+word capitalised**:
+
+```
+'Requirements:'   looks_like_heading -> True
+'Nice to Have:'   looks_like_heading -> True
+'NICE TO HAVE:'   looks_like_heading -> True
+'Nice to have:'   looks_like_heading -> False     <- the spelling a JD actually writes
+```
+
+So a JD that writes *"Nice to have:"* has **no section** there, and the requirement under it
+inherits the **previous** heading:
+
+```
+the sections found: 'Requirements' at 35, 'NICE TO HAVE' at 117   (the mixed-case one is missing)
+Terraform (under 'Nice to have:')  ->  required=True  keyword='Requirements'  heading='Requirements'
+Rust     (under 'NICE TO HAVE:')  ->  required=False keyword='NICE TO HAVE'  heading='NICE TO HAVE'
+```
+
+**"Terraform" is reported as REQUIRED when the job description says it is a nice-to-have.** And it is
+worse than a plain miss: the keyword **overrides the model**, and the model probably had it right —
+so the safety net turns a correct verdict into a wrong one. A required flag moves the requirement into
+the required denominator and puts a *"nice to have"* skill in the **Gaps** tab.
+
+**The fix (one item): the flag's heading fallback must not miss a heading the detector skipped.**
+Two acceptable shapes:
+- the **flag scan** looks for the nearest preceding **label-like** line (short, ending with a colon)
+  in addition to the detector's sections — local, and it leaves T-062's accepted detector alone; or
+- the **detector** accepts a colon-ended line as a heading whatever its case (which also gives the
+  *model* the section label, so its own flag gets better context) — but T-062's tests must then be
+  updated with a reviewer's note.
+
+Either way the test must pin the case: **a JD writing "Nice to have:" → the requirement under it is
+not required**, and if the model is overridden, the note names *"nice to have"*.
+
+**The principle to state in the code and the tests: the safety net must never be worse than the model
+it overrides.** A misread context may not turn a correct verdict into a wrong one — when the
+keyword scan and the model disagree and the scan's own basis is doubtful, the **model's** verdict
+stands and the disagreement is **named**.
+
+**The suites.** `tests/chains tests/matching tests/analysis` → **187 passed** · ai **417 passed,
+3 skipped** · api **86 passed** · ruff clean · the golden gate **PASS** (six metrics **1.000**) · the
+drift check **3x MATCH**.
+
+**And the dependency deviation is now stale:** the brief derived the JD line from the requirement's
+stored span *"because T-068's explicit line reference does not exist yet"* — **it exists now**
+(T-068's `p4`), and after it the span **is** the line ✓, so the derivation is exact.
+
+**Rework.** R1 (the heading fallback must not miss a heading) — everything else in the commit is
+accepted and must not be undone.
+

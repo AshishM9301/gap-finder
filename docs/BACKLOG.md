@@ -59,6 +59,12 @@ Raw ideas. **The manager** owns this file. A one-liner here is not a task — a 
 - [ ] Object storage when the server's disk becomes the bottleneck (AD-006c)
 - [ ] Rate limits per session and per IP
 - [ ] A nightly "the report is stale, re-run it" check for long-lived sessions
+- [ ] **The heading test misses the spellings a job description really uses** — `looks_like_heading`
+      accepts **all caps** or **every word capitalised**, so *"Nice to have:"* is **not** a heading
+      (but *"NICE TO HAVE:"* and *"Nice to Have:"* are). The cost is not only the missing section
+      label the model gets: T-067's flag scan reads the heading above a requirement, so a JD that
+      writes *"Nice to have:"* gets the requirement under it read as **required** (found during T-067,
+      2026-11-24). A colon-ended line is the usual way a JD writes a label.
 - [ ] **The generated api types are stale** — `apps/web/src/lib/api/types.ts` comes from
       `pnpm api:types` (the live OpenAPI spec) but was last generated before the jobs endpoints
       existed: it knows neither `/api/v1/jobs` nor the report endpoints, so the web hand-writes
