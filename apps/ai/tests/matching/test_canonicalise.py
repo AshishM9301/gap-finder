@@ -383,8 +383,54 @@ def test_the_scan_finds_a_certification_and_the_span_that_states_it() -> None:
         if item.name == "Certified Kubernetes Administrator (CKA)"
     )
     assert cert.issuer == "Linux Foundation / CNCF"
-    assert cert.term == "Certified Kubernetes Administrator (CKA)"
+    # The CV writes `..., 2023`: the span carries the date, not only the name (T-075).
+    assert cert.term == "Certified Kubernetes Administrator (CKA), 2023"
     assert CV[cert.evidence.char_start : cert.evidence.char_end] == cert.term
+
+
+@pytest.mark.parametrize(
+    ("text", "term", "year"),
+    [
+        ("CompTIA Security+ (2024).", "CompTIA Security+ (2024)", "2024"),
+        ("CompTIA Security+ (Issued 2024).", "CompTIA Security+ (Issued 2024)", "2024"),
+        ("CompTIA Security+ (Jan 2024).", "CompTIA Security+ (Jan 2024)", "2024"),
+        ("CompTIA Security+ in 2019.", "CompTIA Security+ in 2019", "2019"),
+        ("CompTIA Security+ since 2019.", "CompTIA Security+ since 2019", "2019"),
+        ("CompTIA Security+ issued 2019.", "CompTIA Security+ issued 2019", "2019"),
+        ("CompTIA Security+, 2023.", "CompTIA Security+, 2023", "2023"),
+    ],
+)
+def test_a_certifications_span_carries_the_date_the_document_states(
+    text: str, term: str, year: str
+) -> None:
+    """T-075: `freshness` reads the evidence for a year, so the year must be **in** the span."""
+    cert = _scan(text).certifications[0]
+
+    assert cert.term == term
+    assert cert.name in cert.term
+    assert year in cert.term
+    # The span is still the document's own slice, character for character.
+    assert text[cert.evidence.char_start : cert.evidence.char_end] == term
+
+
+def test_a_certification_without_a_date_keeps_the_name_only_span() -> None:
+    """An undated certification cannot be proven current; the check must keep meaning something."""
+    cert = _scan("CompTIA Security+.").certifications[0]
+
+    assert cert.term == "CompTIA Security+"
+
+
+def test_a_certifications_span_does_not_swallow_an_expiry() -> None:
+    """The check reads the **last** year: an expiry carried into the span would look like a date."""
+    assert _scan("CompTIA Security+ (2024 - 2027).").certifications[0].term == "CompTIA Security+"
+    assert _scan("CompTIA Security+ (expires 2027).").certifications[0].term == "CompTIA Security+"
+
+
+def test_a_date_in_the_next_sentence_is_not_part_of_the_span() -> None:
+    text = "CompTIA Security+.\n\nIn 2024 I moved to another team."
+    cert = _scan(text).certifications[0]
+
+    assert cert.term == "CompTIA Security+"
 
 
 def test_a_bare_technology_name_is_a_skill_not_a_certification() -> None:

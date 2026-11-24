@@ -371,13 +371,60 @@ def _certificate_phrases(
     return phrases
 
 
+#: The words a CV puts **before** the year in a certification's date: a month, or the verb that says
+#: the year is when it was issued. `(2024)` has no label at all. A phrase that says the opposite
+#: ("valid until 2024", "expires 2027") is deliberately **not** here: an expiry is not an
+#: acquisition, and carrying it would make a stale certification look current (T-075).
+_DATE_LABEL = (
+    r"(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*"
+    r"|issued|obtained|earned|acquired|certified|completed|since|in|on|as\s+of)\s*:?\s*"
+)
+
+#: The date a document states **next to** a certification name, in the three forms a CV writes it
+#: (T-075): `(2024)` / `(Issued 2024)` / `(Jan 2024)`, `in 2019` / `since 2019` / `issued 2019`,
+#: and `..., 2023`. Exactly one four-digit year each.
+_CERT_PARENTHETICAL_DATE = re.compile(
+    rf"\s*\(\s*(?:{_DATE_LABEL})?(?:19|20)\d{{2}}\s*\)", re.IGNORECASE
+)
+_CERT_PHRASE_DATE = re.compile(
+    r"\s*,?\s+(?:in|since|issued|obtained|earned|acquired|completed|as\s+of)\s*:?\s*"
+    r"(?:19|20)\d{2}\b",
+    re.IGNORECASE,
+)
+_CERT_COMMA_DATE = re.compile(r"\s*,\s*(?:19|20)\d{2}\b")
+
+
+def _certificate_date_end(text: str, end: int) -> int:
+    """Extend a certification's span over the date the document states next to it (T-075).
+
+    The evidence is what the `freshness` check reads and what the report's *"Why?"* shows, so a span
+    that stops at the name cannot be checked — by the code or by a reader — and **every** held
+    certification is reported as unprovable.
+
+    Narrow on purpose: a single four-digit year, immediately after the name, in one of the three
+    forms above. A parenthetical that carries a **range** (`(2024 - 2027)`) or an expiry
+    (`(expires 2027)`) is left alone, because the check reads the last year and would take the
+    expiry for the acquisition date; a bare year with no bracket or comma is not consumed, and a
+    full stop ends the search.
+    """
+    for pattern in (_CERT_PARENTHETICAL_DATE, _CERT_PHRASE_DATE, _CERT_COMMA_DATE):
+        match = pattern.match(text, end)
+        if match is not None:
+            return match.end()
+    return end
+
+
 def _scan_certifications(
     text: str,
     pages: Sequence[_PageLike],
     certificates: Sequence[Mapping[str, Any]],
     canonicaliser: Canonicaliser,
 ) -> list[ScannedCertification]:
-    """Every catalogue certification the document names, in document order, first span each."""
+    """Every catalogue certification the document names, in document order, first span each.
+
+    The span is the name **and the date the document states next to it** when there is one (T-075),
+    so `freshness` can see the year and the report can show it.
+    """
     phrases = _certificate_phrases(certificates, canonicaliser)
     longest = max((len(key) for key in phrases), default=0)
     tokens = _tokens(text)
@@ -394,6 +441,7 @@ def _scan_certifications(
                 if name and name not in found:
                     start = tokens[index].start
                     end = _close_brackets(text, start, tokens[index + size - 1].end)
+                    end = _certificate_date_end(text, end)
                     found[name] = ScannedCertification(
                         name=name,
                         issuer=cert.get("issuer"),

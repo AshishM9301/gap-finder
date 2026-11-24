@@ -364,6 +364,51 @@ async def test_a_held_certification_is_not_missing() -> None:
     assert len(certification.held) == 1
 
 
+async def test_a_scanned_certification_carries_its_date_into_the_held_evidence() -> None:
+    """T-075: the report's `held_evidence` is what `freshness` reads, so the year must reach it."""
+    from langchain_core.documents import Document
+
+    from app.analysis.certs import catalogue_cert_terms
+    from app.chains.support import pages_from_documents
+    from app.matching.canonicalise import profile_from_scan, scan_document
+
+    text = (
+        "Backend engineer with five years of experience.\n\n"
+        "Certifications\n\n"
+        "AWS Certified Solutions Architect - Associate, 2025\n"
+    )
+    jd = "AWS Certified Solutions Architect - Associate is required."
+    pages, full_text = pages_from_documents(
+        [Document(page_content=text, metadata={"source": "cv.txt", "page": 1})]
+    )
+    scan = scan_document(
+        full_text,
+        Canonicaliser(CATALOGUE),
+        pages=pages,
+        certificates=catalogue_cert_terms(CATALOGUE),
+    )
+    certification = certification_report(
+        requirements=Requirements(
+            min_years=None,
+            certifications=[
+                CertificationRequirement(
+                    name="AWS Certified Solutions Architect - Associate",
+                    required=True,
+                    evidence=_ev(jd, "AWS Certified Solutions Architect - Associate", "jd.txt"),
+                )
+            ],
+        ),
+        profile=profile_from_scan(scan),
+        catalogue=catalogue_certs(CATALOGUE),
+        jd_text=jd,
+        cv_text=full_text,
+    )
+
+    entry = certification.entries[0]
+    assert entry["held"] is True
+    assert "2025" in entry["held_evidence"]
+
+
 async def test_the_score_and_band_are_copied_not_recomputed() -> None:
     _, scored, _, payload = _payload()
 
