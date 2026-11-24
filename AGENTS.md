@@ -511,6 +511,21 @@ gap-finder/
   colon-ended one the detector skipped (a JD's mixed-case *"Nice to have:"*), and a heading with no
   flag wording stops the inheritance. The manager reproduced the defect first (a requirement under
   *"Nice to have:"* was read as required) and proved it fixed.
+  **T-069** is **blocked, reproduced and reissued**: the worker re-recorded the golden dataset over
+  the scan's output and the gate **fails** (`label_agreement` **0.682**, `checks_agreement`
+  **0.864**, **9 of the 22 pairs** disagree). The manager reproduced every number exactly. The cause
+  is **one thing**: the scan emits the matched **term** as the evidence, so the evidence carries no
+  **context** — the **year** of a certification (`freshness` can never see it → every held
+  certification fails), the **issuer** (a phantom skill → a false gap), a **name the canonicaliser
+  can resolve** ("REST APIs"), a **certification the catalogue cannot name** (it vanishes → the
+  gate reads "met" → the score goes **up**), and the **seniority input** (`roles` is empty by
+  T-064's rule → the penalty vanishes → the score goes **up**). Five fix briefs are on the board:
+  **T-075** (the date), **T-076** (the issuer), **T-077** (an unnamed certification is **never**
+  counted as held), **T-078** (a resolvable name), **T-079** (an input we do not have may never
+  **raise** the score). Two rulings: the **conservative direction wins** (the gate stays binary and
+  the formula does not change, `AD-006`), and a hand label that the **document's own text**
+  contradicts **may** be corrected — with every correction **named in the baseline's decision
+  block**.
 - **Q3 · Matching & score is complete** (`docs/quests/Q3-matching-and-score.md`): **T-030** (the
   skill catalogue) → **T-030b** (the course and certification coverage) → **T-030c** (the missing
   common skills) → **T-031** (canonicalisation + the matcher) → **T-032** (the score) → **T-033**

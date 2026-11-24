@@ -1,10 +1,10 @@
 # T-069 · The re-recorded golden dataset and the baseline
 
-- status: blocked
+- status: ready
 - quest: Q6
-- depends: T-064, T-065, T-066, T-067, T-068
-- owner: s-20261124-2204
-- updated: 2026-11-24
+- depends: T-075, T-076, T-077, T-078, T-079
+- owner: -
+- updated: 2026-11-24 23:00
 - files: apps/ai/tests/golden/dataset/, apps/ai/tests/golden/golden_gate.py, apps/ai/tests/golden/baseline.json, apps/ai/tests/golden/test_golden_gate.py, apps/ai/tests/golden/conftest.py, scripts/eval_runner.py, docs/EVAL.md
 
 ## Goal
@@ -34,17 +34,25 @@ the old fixtures remain as the contract test for the deterministic surface.
 - [ ] `docker compose exec ai pytest -q tests/golden` → passes, and **the six metrics are printed** in
       the terminal summary
 - [ ] Each of the 22 pairs has **two** fixture sets: the recorded chain output (kept, as the
-      deterministic-surface contract) **and** the scan's output (new) — and the metrics are measured
+      deterministic-surface contract) **and** the scan's output (new) - and the metrics are measured
       over the new one
-- [ ] The hand labels are **unchanged** — the labels are the truth; the fixture is the extraction. A
-      test asserts the labels did not move (diff them against the committed files)
+- [ ] The hand labels are **unchanged** — **except where the document's own text contradicts them**:
+      a label that the fixture's text refutes may be corrected, and **every correction must be named
+      in the baseline's decision block** (the manager's ruling, 2026-11-24: the labels for **04**
+      (*"wrote unit tests with pytest"* — the label omits pytest), **21** (*"ran end-to-end testing in
+      Playwright"* — the label calls it a gap) and **15** (*"Built forecasting models"* — the
+      catalogue's own alias says *"forecasting"* is that skill) are wrong). The test asserts the
+      labels did not move **except where the decision block names the correction**
 - [ ] Every fixture still **resolves**: the loader validates each quote through
       `resolve_evidence`, `require_in_quote` and `require_number`, and refuses a fixture that could
       not have come out of the pipeline
-- [ ] The baseline records the **new** numbers **and the reason** they moved — which metric, by how
-      much, which pairs, and why the new behaviour is correct — and `docs/EVAL.md` says so in prose
+- [ ] the baseline's **decision block** names: the pairs that are **known-wrong** in the scan and the
+      tasks that fix them (T-075 … T-079), the pairs that are the **known `unmapped` limit** (05, 22 —
+      the labels already expect the question), and the **label corrections** above — each with a reason
+- [ ] The baseline records the **new** numbers **and the reason** they moved - which metric, by how
+      much, which pairs, and why the new behaviour is correct - and `docs/EVAL.md` says so in prose
 - [ ] The gate still **fails** when a metric drops, when the dataset shrinks, and when the extraction
-      is deliberately broken — all three proven by a deliberate break and a restore
+      is deliberately broken - all three proven by a deliberate break and a restore
 - [ ] `python scripts/eval_runner.py --json` → the same numbers as the gate, exit 0
 - [ ] `docker compose exec ai ruff check .` → clean
 - [ ] `docker compose exec ai ruff format --check .` → clean
@@ -292,3 +300,64 @@ for label, profile_for in (("terms", profile_from_terms), ("glue", profile_from_
 
 `run_gate(pairs=...)` still compares against the committed `golden-v1` baseline, so the `verdict` line
 above is the real one a re-recorded gate would print.
+
+## Manager diagnosis
+
+### 2026-11-24 · manager s-20261124-2300 — the blocker, reproduced, and the ruling
+
+- **reproduced: yes** → the manager ran the worker's own script, unchanged, and every number
+  matches: the metrics are identical (terms: recall 1.000, precision 0.983, citations 1.000, labels
+  **0.682**, checks **0.864**, stability 1.000, `verdict: FAIL`; the glue: recall **0.983**, labels
+  **0.636**), and the disagreement is **9/22** (terms) and **10/22** (glue) on the same pairs the
+  worker named: 03, 04, 05, 13, 14, 15, 20, 21, 22 (+ 01 on the glue).
+- **one note on the record:** the script *quoted* in the worker's report reads
+  `if gg._labels_agree(pair, outcome) or ...` — it flags the pairs that **agree**. With the
+  predicate corrected (`not _labels_agree(...)`) the list is exactly the worker's nine. The blocker is
+  real; the paste has a typo.
+
+**The worker's diagnosis and the manager's agree on the facts.** The manager's own reading of the
+documents' text adds the two label decisions:
+
+| pair | the document says | the label says | the manager's ruling |
+|---|---|---|---|
+| **04** | *"wrote unit tests with pytest"* | `skills_held` omits **pytest** | the **label is wrong** — the CV says it |
+| **21** | *"ran end-to-end testing in Playwright"* | playwright is a **gap** | the **label is wrong** — the CV says it |
+| **15** | *"Built forecasting models with Python, pandas and scikit-learn"* | `skills_held` omits **time-series-forecasting** | the **scan is right**: the catalogue's own alias says *"forecasting"* is a spelling of that skill, and "forecasting models with pandas" **is** time-series work. The **label** is the cautious outlier → correct it, with a note |
+| **05** | the JD says *"Experience with Quantum Basket Weaving is required"* | `requirement_unmapped: ["Quantum Basket Weaving"]` | the **known `unmapped` limit** ✓ — the label already expects the question; the re-record must record it as the limit, not as a defect |
+| **22** | the CV says *"practised Underwater Origami at weekends"* | `profile_unmapped` expects it | the **known limit** ✓ |
+
+**The root cause of the four real defects is one thing.** The scan emits the matched **term** as the
+evidence, but everything downstream needs the evidence to **carry its context**: the **year** next to
+a certification (`freshness` can never see it → every held certification fails → `low_confidence` on
+every report that holds one), the **issuer's** own words (an issuer becomes a phantom skill → a
+false gap), a **name the canonicaliser can resolve** ("REST APIs" → a false gap), and a
+**certification the catalogue cannot name** (it vanishes → the gate claims "met" → the score goes
+**up** → the report says the user is ready about something nobody looked at).
+
+**The manager's rulings:**
+
+1. **The four scan defects get four fix tasks** (T-075 … T-078) — all small, all local, all in
+   `apps/ai/app/**`, which this task must not touch.
+2. **The "the labels are the truth" rule must be amended.** A hand label that the **document's own
+   text contradicts** may be corrected — with the correction **named in the baseline's decision
+   block** (04, 21, 15). The test that asserts "the labels did not move" becomes "the labels did not
+   move **except where the decision block names the correction**". A rule that forbids fixing a
+   label which contradicts its own document cannot be kept.
+3. **The two `unmapped` pairs stay questions** — the known limit the quest already names; the
+   baseline's decision block records them.
+4. **An unknown certification may never be counted as "held"** (pair-20). The gate stays binary and
+   the formula does not change (`AD-006`), but the conservative direction wins: an unverified
+   certification is **not** counted as met and it is **named** as a question — the report must never
+   overstate readiness about something the analysis never saw.
+5. **The seniority input must not be lost** (pair-10: 61.7 → 71.7 because the scan leaves `roles`
+   empty). An input the analysis does not have may not silently *raise* the score — that is the same
+   false "you're ready" as pair-20.
+6. **The scan → chain shape is not total** (a certification written only as its acronym is scanned
+   as `name = "Certified Kubernetes Administrator (CKA)", term = "CKA"`, and the chain's
+   `require_in_quote` refuses it). The re-record must decide what a **scan fixture's** contract is —
+   the chain's name-in-quote rule, or the evidence span — before any fixture is recorded.
+
+**T-069 is reissued** once the fixes land, with the amended label rule and the decision block's
+shape named. The layout work (two fixture sets, the labels-did-not-move test, `golden-v2`,
+`docs/EVAL.md` §2/§5) is then mechanical.
+

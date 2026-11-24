@@ -1,7 +1,7 @@
 # Q6 · Exact & fast
 
-- **status:** open (2026-11-18 — opened from the manager's planning pass; **no task has been worked
-  yet**)
+- **status:** open (2026-11-18 — opened from the manager's planning pass; **9 tasks done**
+  (T-060 … T-068), **T-069 reissued** after its blocker, five fix briefs in flight)
 - **goal:** the report must be **provably correct** and arrive in **under a minute**. Every claim
   carries a span the code found; anything the analysis cannot see must be **said**, never silently
   turned into a gap.
@@ -58,7 +58,12 @@ scorer, the bands or the gate's six checks.
 | T-067 | The flag reconciliation: two signals, one verdict | done | T-068 |
 | T-068 | One structured JD call: the complete requirement list | done | T-064 |
 | T-074 | A requirement listed twice must not be counted twice | ready | T-065 |
-| T-069 | The re-recorded golden dataset and the baseline | ready | T-064, T-065, T-066, T-067, T-068 |
+| T-075 | A certification's evidence must carry its date | ready | T-064 |
+| T-076 | A certification's issuer must not become a skill | ready | T-064 |
+| T-077 | A certification we cannot name must be named, never counted as held | ready | T-064, T-065 |
+| T-078 | The scan's glue must produce a name the catalogue can resolve | ready | T-064 |
+| T-079 | An input we do not have may not raise the score | ready | T-064 |
+| T-069 | The re-recorded golden dataset and the baseline | ready | T-075…T-079 |
 | T-070 | The honest ops page and the loader | ready | T-064 |
 | T-071 | The fast path: the narrative, `manager_fast`, the critique | ready | T-068 |
 | T-072 | The page must say what was not read | ready | T-063 |
@@ -125,3 +130,29 @@ Two real analyses of a ~2 300-character synthetic CV on the dev stack, read out 
   A drop below 97 %, or a single undocumented miss, stops the quest until the catalogue is fixed —
   because with the model's understanding removed from the scan, every unnameable term becomes a
   **false gap**.
+
+### The scan's evidence must carry its context (T-069's blocker, 2026-11-24)
+
+The re-record of the golden dataset is where the scan's **real** shape showed up. Replaying the
+gate over the scan's output **fails** — `label_agreement` 0.682, `checks_agreement` 0.864, **9 of
+the 22 pairs** disagree — and the cause is a single thing: **the scan emits the matched term as
+the evidence**. The term is the right thing to show a reader; it is the **wrong** thing to feed a
+checker. Everything downstream needs the evidence to carry its **context**, and it does not:
+
+| what is lost | what it costs | brief |
+|---|---|---|
+| the **year** next to a certification | `freshness` can never see it → **every** held certification fails → `low_confidence` on every report that holds one | **T-075** |
+| the **issuer's** own words | an issuer becomes a **phantom skill** → a false gap | **T-076** |
+| a **certification the catalogue cannot name** | it vanishes → the gate reads "met" → the score goes **up** → the report says the user is ready about something nobody looked at | **T-077** |
+| a **name the canonicaliser can resolve** | "REST APIs" → a false gap *and* an unmapped question | **T-078** |
+| the **seniority input** (`roles` is empty by T-064's deliberate rule) | the penalty vanishes → the score goes **up** | **T-079** |
+
+**Two rulings that shape the rest of the quest.**
+
+- **The conservative direction wins.** The gate stays **binary** and the formula does not change
+  (`AD-006`), but **an input the analysis does not have may never raise the score** and **an
+  unverified certification is never counted as held**. A gap report may understate readiness; it
+  may not overstate it.
+- **A hand label that the document's own text contradicts may be corrected** — with every
+  correction **named in the baseline's decision block**. "The labels are the truth" cannot be kept
+  literally, and pretending otherwise only protects a label from the evidence.

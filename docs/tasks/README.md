@@ -102,12 +102,17 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 | T-066 | The ambiguity triage and the judgement call | [x] | - | T-064 | [T-066](T-066-the-ambiguity-triage-and-the-judgement-call.md) |
 | T-067 | The flag reconciliation: two signals, one verdict | [x] | - | T-068 | [T-067](T-067-the-flag-reconciliation.md) |
 | T-068 | One structured JD call: the complete requirement list | [x] | - | T-064 | [T-068](T-068-one-structured-jd-call.md) |
-| T-069 | The re-recorded golden dataset and the baseline | [!] | s-20261124-2204 | T-064…T-068 | [T-069](T-069-the-re-recorded-golden-dataset.md) |
+| T-069 | The re-recorded golden dataset and the baseline | [ ] | - | T-075, T-076, T-077, T-078, T-079 | [T-069](T-069-the-re-recorded-golden-dataset.md) |
 | T-070 | The honest ops page and the loader | [ ] | - | T-064 | [T-070](T-070-the-honest-ops-page-and-the-loader.md) |
 | T-071 | The fast path: the narrative, `manager_fast`, the critique | [ ] | - | T-068 | [T-071](T-071-the-fast-path.md) |
 | T-072 | The page must say what was not read | [ ] | - | T-063 | [T-072](T-072-the-page-must-say-what-was-not-read.md) |
 | T-073 | The report says how strongly a match is supported | [ ] | - | T-066 | [T-073](T-073-the-report-says-how-strongly-a-match-is-supported.md) |
 | T-074 | A requirement listed twice must not be counted twice | [ ] | - | T-065 | [T-074](T-074-a-requirement-listed-twice-must-not-be-counted-twice.md) |
+| T-075 | A certification's evidence must carry its date | [ ] | - | T-064 | [T-075](T-075-a-certification-evidence-must-carry-its-date.md) |
+| T-076 | A certification's issuer must not become a skill | [ ] | - | T-064 | [T-076](T-076-a-certifications-issuer-must-not-become-a-skill.md) |
+| T-077 | A certification we cannot name must be named, never counted as held | [ ] | - | T-064, T-065 | [T-077](T-077-a-certification-we-cannot-name-must-be-named.md) |
+| T-078 | The scan's glue must produce a name the catalogue can resolve | [ ] | - | T-064 | [T-078](T-078-the-scans-glue-must-produce-a-resolvable-name.md) |
+| T-079 | An input we do not have may not raise the score | [ ] | - | T-064 | [T-079](T-079-an-input-we-do-not-have-may-not-raise-the-score.md) |
 
 **The order that matters:**
 
@@ -2224,6 +2229,51 @@ the CV-side `unmapped` needs NER, which is parked.
 **The branch.** The work is on `feature/q6-exact-and-fast`, off `main` at `14cc0d3`. **Nothing is
 committed** — the briefs and this entry are for review first.
 
+### 2026-11-24 · manager s-20261124-2300 — T-069's blocker, reproduced, and five fix briefs
+
+The worker took **T-069** (the re-recorded golden dataset) and reported a **blocker**: the gate,
+replayed over the scan's output, does not pass — and the reason is not the dataset but the scan.
+
+**The manager reproduced it exactly.** The worker's own script, unchanged, in the `ai` container:
+the metrics are identical (the terms variant: recall 1.000, precision 0.983, citations 1.000,
+**labels 0.682**, checks **0.864**, stability 1.000, `verdict: FAIL`; the glue variant: recall
+**0.983**, labels **0.636**) and the disagreement is on the **same nine pairs** the worker named —
+03, 04, 05, 13, 14, 15, 20, 21, 22 (+ 01 on the glue). The only discrepancy was a **typo in the
+pasted script's predicate** (`_labels_agree(...)` instead of `not _labels_agree(...)`), which
+inverted the list; the blocker itself is real.
+
+**One root cause, five faces.** The scan emits the matched **term** as the evidence, and
+everything downstream needs the evidence to carry its **context**:
+
+| # | what the scan loses | what it costs | brief |
+|---|---|---|---|
+| 1 | the **year** next to a certification | `freshness` fails for **every** held certification → `low_confidence` on every report that holds one (pairs 03, 14) | **T-075** |
+| 2 | the **issuer's** own words | an issuer becomes a **phantom skill** → a false gap (pair 13: 100.0 → 92.5) | **T-076** |
+| 3 | a **certification the catalogue cannot name** | it vanishes → the gate reads "met" → the score goes **up** to 100.0 → the report says the user is ready about something nobody looked at (pair 20) | **T-077** |
+| 4 | a **name the canonicaliser can resolve** | "REST APIs" → a false gap *and* an unmapped question (pair 01) | **T-078** |
+| 5 | the **seniority input** (`roles` is empty by T-064's rule) | the penalty vanishes → the score **rises** 61.7 → 71.7 (pair 10) | **T-079** |
+
+**Three of the nine pairs are not defects at all**, and the manager ruled on each one by reading
+the fixture's own text: **04** (*"wrote unit tests with pytest"*) and **21** (*"ran end-to-end
+testing in Playwright"*) have **wrong hand labels** — the documents say otherwise; **15** (*"Built
+forecasting models"*) is **right** in the scan and wrong in the label — the catalogue's own alias
+says *"forecasting"* is that skill. **05** and **22** are the **known `unmapped` limit** the quest
+already names; the labels expect the question, and the re-record must record it as a limit rather
+than as a defect.
+
+**A rule was amended, and it is a real amendment.** "The labels are the truth" cannot be kept
+literally: a label that the **document's own text contradicts** must be correctable — with every
+correction **named in the baseline's decision block**. The test becomes "the labels did not move
+**except where the decision block names the correction**". T-069's Done-when is amended to say so.
+
+**Two rulings that protect the user.** The gate stays **binary** and the formula does not change
+(`AD-006`), but the **conservative** direction wins: an **unverified certification is never
+counted as held** (T-077), and **an input the analysis does not have may never raise the score**
+(T-079). A gap report may understate readiness; it may not overstate it.
+
+**T-069 is reissued** (`status: ready`, `depends: T-075…T-079`) — the layout work is mechanical
+once the scan is right. The five fix briefs are on the board, all `ready`.
+
 ## Error log
 
 One row per failure that went through the escalation loop (`AGENTS.md` §12). The manager owns this
@@ -2232,4 +2282,5 @@ table.
 | # | found in | symptom | manager's own diagnosis | fix | status |
 |---|---|---|---|---|---|
 | 1 | a user's PDF resume (2026-11-16) — the first task it ever reached | the analysis died with *"The cited evidence does not support the claim."*; four attempts, ~14 500 tokens each, no report | **ours, not the model's**: the quote locator matched exactly (a wrapped PDF line and an em dash), the profile prompt contradicted the validator (*"normalise skill names"*), and one unsupported item out of ~15 killed the whole run. Two unrelated models produced the **same** rejected claim ⇒ the prompt | **T-047** — **done**; **T-050** — **done** (the years claim is resolved in code, the locator tolerates a bare line break, the JD chain excludes too); **T-048** — **done** (the `unmapped` bucket and the chain's warnings reach the page and the Markdown); **T-051** — **done** (the **worker** was running a pre-fix image — compose keys a `build:` service on the image *name*, so `up -d` never replaced it; now the drift check proves every container carries the repository's code, the dev **and** prod scripts recreate what they build, and a failed job says which job died where with which error class) | **closed** (T-052 tracks the last one: a lost queue message) |
-| 2 | the **worker container** (2026-11-17) — the same PDF, a day after T-050 was accepted | the analysis died again with *"The model cited evidence that is not in the document."*; two attempts (853 in / 896 in), no report | **ours, not the model's**: the **chain was right and the container was wrong**. The worker ran an image built **before** the T-047/T-050 fixes (`p1` prompt, no `resolve_years`, exact-only locator, one bad item killed the run) while the `ai` container had them. `docker compose up -d` does not replace a container whose image content changed — a `build:` service has no `image:` key, so compose keys it on the image **name**. The verification had run `pytest` in the `ai` container; the runtime path is the **worker** | **T-051** — **at review**: the worker rebuilt and recreated (the user's PDF now analyses end to end: `done`, score 63.0, band moderate), `scripts/dev.ps1` recreates the application services, **`scripts/check-drift.ps1` fails the start-up when a container is not the repository's code** (and when the `ai` and the `worker` differ), a failed job logs its error **class** and its step, and the api answers **503** when the database is not ready | **open** (T-048: the `unmapped` bucket; T-052: a lost queue message) |
+| 2 | the **worker container** (2026-11-17) — the same PDF, a day after T-050 was accepted | the analysis died again with *"The model cited evidence that is not in the document."*; two attempts (853 in / 896 in), no report | **ours, not the model's**: the **chain was right and the container was wrong**. The worker ran an image built **before** the T-047/T-050 fixes (`p1` prompt, no `resolve_years`, exact-only locator, one bad item killed the run) while the `ai` container had them. `docker compose up -d` does not replace a container whose image content changed — a `build:` service has no `image:` key, so compose keys it on the image **name**. The verification had run `pytest` in the `ai` container; the runtime path is the **worker** | **T-051** — **at review**: the worker rebuilt and recreated (the user's PDF now analyses end to end: `done`, score 63.0, band moderate), `scripts/dev.ps1` recreates the application services, **`scripts/check-drift.ps1` fails the start-up when a container is not the repository's code** (and when the `ai` and the `worker` differ), a failed job logs its error **class** and its step, and the api answers **503** when the database is not ready | **closed** (T-048 and T-052 are **done**; the stale image and the lost queue message are both fixed) |
+| 3 | the **golden gate** (2026-11-24) — **T-069**, the re-recorded dataset | the gate, replayed over the scan's output, **fails**: `label_agreement` 0.682, `checks_agreement` 0.864, `verdict: FAIL`; **9 of the 22 pairs** disagree | **ours, not the dataset's**: the scan emits the matched **term** as the evidence, so the evidence carries no **context** — the year of a certification (the `freshness` check can never see it), the issuer (a phantom skill → a false gap), a name the canonicaliser can resolve ("REST APIs"), a certification the catalogue cannot name (it vanishes → the gate reads "met" → the score goes **up**), and the seniority input (`roles` is empty by design → the penalty vanishes → the score goes **up**) | **T-075** … **T-079** (five briefs, all `ready`); **T-069** reissued with the label rule amended (a label the document's own text contradicts may be corrected, and every correction must be named in the baseline's decision block) | **open** |
