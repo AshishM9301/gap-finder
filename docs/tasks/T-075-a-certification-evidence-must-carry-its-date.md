@@ -1,10 +1,10 @@
 # T-075 · A certification's evidence must carry its date
 
-- status: review
+- status: done
 - quest: Q6
 - depends: T-064
-- owner: s-20261124-2334
-- updated: 2026-11-24 23:34
+- owner: s-20261124-2340
+- updated: 2026-11-24 23:40
 - files: apps/ai/app/matching/canonicalise.py, apps/ai/app/analysis/certs.py, apps/ai/tests/matching/test_canonicalise.py, apps/ai/tests/analysis/test_report.py
 
 ## Goal
@@ -316,3 +316,85 @@ building and calls no model at all. The balance is the owner's to restore; it is
 `docs/BACKLOG.md` together with the finding that the provider layer **never caps `max_tokens`**, so
 OpenRouter defaults to the model's full context window and refuses a call a thin balance could have
 paid for.
+
+### 2026-11-24 · manager s-20261124-2340 — rework R1 verified; **accepted**
+
+The manager read the rework diff (`3566c22`) and the code as it stands, then re-ran every box and
+probed with **its own forms**, not the worker's tests.
+
+**The four rework items, checked one by one.**
+
+1. **The dash form is taken.** `_CERT_DASH_DATE` sits in `_certificate_date_end`'s ordered list and
+   reads `\s*[-–—]\s*(?:19|20)\d{2}\b`. The manager's own probe: `… Associate - 2023`,
+   `… Associate – 2024` and `… Associate—2024` (no spaces) all extend the span; `… Associate - Q3
+   2023` does **not** (a dash followed by words is not a date) ✓
+2. **One acquisition list, both forms.** `_ACQUISITION` is shared by `_DATE_LABEL` and
+   `_CERT_PHRASE_DATE`; the phrase allows the natural `certified in 2024`. Probe:
+   `CompTIA Security+ certified in 2024` → the span carries it ✓. No expiry word entered the list:
+   `(valid until 2027)`, `valid 2027`, `- expires 2027` all keep the name-only span ✓
+3. **The span never ends inside its own bracket.** `_close_brackets` runs again *after* the date is
+   appended. The manager's exact example now reads
+   `Microsoft Certified: Azure Administrator Associate (AZ-104, 2023)` — a document slice, brackets
+   balanced (`count("(") == count(")")`), and the report's `held_evidence` carries the year ✓
+4. **The three guards hold.** Ranges, expiries, a bare year (`CompTIA Security+ 2023`), a date in
+   the next sentence and prose (`… in production since 2020`) all keep the name-only span ✓
+
+**The manager's own probe (20 forms + end-to-end freshness, `now_year = 2026`).** Written fresh, so
+it is not a re-run of the worker's test cases:
+
+- 10 accepted forms: hyphen, en dash, em dash (spaced and unspaced), `(Mar 2024)`, `issued 2021`,
+  `certified in 2024`, the comma form, the bracket-code form, and a dated cert followed by an expiry
+  (`- 2023 (expires 2026)` → the span stops at the year) — **10/10**, each a document slice with a
+  balanced bracket and the name's words inside it.
+- 10 refused forms: range, `(expires 2027)`, `(valid until 2027)`, `valid 2027`, `- expires 2027`,
+  `- Q3 2023`, prose, bare year, undated, next sentence — **10/10 name-only**.
+- end-to-end (scan → `profile_from_scan` → `certification_report` → `_freshness`): `- 2025` and
+  `(2024)` **pass**; `- 2019` (36-month validity) **fails**; `(AZ-104, 2023)` (12-month validity)
+  **fails**; `(AZ-104, 2025)` **passes**; undated **fails** — **6/6**.
+
+**The tests bite.** With `_certificate_date_end` replaced by an identity function
+(monkeypatched, nothing on disk changed), `pytest -q tests/matching` gives **13 failed, 55 passed** —
+every date form, the bracketed-date test and the CKA fixture test fail. The new tests are not
+decoration.
+
+**The dataset, re-measured by the manager.** With the glue path over all 22 pairs: `checks_agreement`
+**0.955** (21/22), `label_agreement` 0.636, `match_recall` 0.983, `citation_correctness` 1.000,
+`score_stability` 1.000; `03 failed: [] expected: []`, `14 failed: [] expected: []`,
+`19 failed: ['freshness'] expected: ['freshness']`; disagree list `01,04,05,13,15,20,21,22`. **Every
+certification span in all 22 pairs (both sides) is the document's own slice** — asserted directly,
+`none` mismatched.
+
+**The boxes, re-run by the manager.**
+
+- `docker compose exec -T ai pytest -q tests/matching tests/analysis` → **`108 passed in 10.70s`** ✓
+- `docker compose exec -T ai pytest -q tests/golden` → **`18 passed in 1.43s`** ✓ (recorded fixtures;
+  it cannot see the scan — the probe above is the proof, as before)
+- `docker compose exec -T ai pytest -q` → **`5 failed, 435 passed, 2 skipped in 53.82s`**: the five
+  are the live provider tests, and the manager reproduced the cause on one of them —
+  `openai.APIStatusError: Error code: 402 … can only afford 65515`. The balance is still zero; it is
+  the owner's, and it is not T-075.
+- the same suite with the three provider keys blanked → **`432 passed, 9 skipped`**, plus
+  `tests/queue/test_worker.py::test_a_long_handler_keeps_its_lease` failing once and then passing in
+  isolation and as `tests/queue` (**35 passed, 1 skipped**) — the known flake, not this task's file.
+- `docker compose exec -T ai ruff check .` → `All checks passed!`; `ruff format --check .` →
+  `131 files already formatted` ✓
+- `scripts/check-drift.ps1` → **no drift**: `ai` and `worker` share one image hash and both match the
+  repository, so the image that was tested is the code that was committed ✓
+
+**Scope and privacy.** `git show --stat` for `defa091` and `3566c22`: only
+`apps/ai/app/matching/canonicalise.py`, the two test files, the task file and the board. Nothing in
+`evaluation/`, `scoring/`, `chains/`, `tests/golden/`, no pinned version. The probe strings are
+synthetic certification names and the docs quote none of the dataset's text.
+
+**One nuance, recorded — not a defect.** When a certification's own name ends in a bracketed code
+(`… Associate (AZ-104)`) *and* the date is written inside that bracket (`(AZ-104, 2023)`), the span
+is `… (AZ-104, 2023)`: the name's `)` becomes the `,` of the date, so `name in term` is not literally
+true (it is for every other form). This is unavoidable for that form, it is what the rework asked
+for (a balanced span), the span is still the document's slice, and no code relies on `name in term` —
+`ScannedCertification` only checks the span length. The worker's bracket test asserts the balanced
+span and the name separately, which is the honest assertion.
+
+**Verdict: accepted.** The mechanism, the guards, the dash form, the shared label list, the balanced
+bracket and the documented limitation are all in place, and the tests prove them. T-075 is **done**;
+T-076 … T-079 remain, and T-069's re-record now measures `checks_agreement` 0.955 instead of 0.864.
+

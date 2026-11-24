@@ -108,7 +108,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 | T-072 | The page must say what was not read | [ ] | - | T-063 | [T-072](T-072-the-page-must-say-what-was-not-read.md) |
 | T-073 | The report says how strongly a match is supported | [ ] | - | T-066 | [T-073](T-073-the-report-says-how-strongly-a-match-is-supported.md) |
 | T-074 | A requirement listed twice must not be counted twice | [ ] | - | T-065 | [T-074](T-074-a-requirement-listed-twice-must-not-be-counted-twice.md) |
-| T-075 | A certification's evidence must carry its date | [>] | - | T-064 | [T-075](T-075-a-certification-evidence-must-carry-its-date.md) |
+| T-075 | A certification's evidence must carry its date | [x] | - | T-064 | [T-075](T-075-a-certification-evidence-must-carry-its-date.md) |
 | T-076 | A certification's issuer must not become a skill | [ ] | - | T-064 | [T-076](T-076-a-certifications-issuer-must-not-become-a-skill.md) |
 | T-077 | A certification we cannot name must be named, never counted as held | [ ] | - | T-064, T-065 | [T-077](T-077-a-certification-we-cannot-name-must-be-named.md) |
 | T-078 | The scan's glue must produce a name the catalogue can resolve | [ ] | - | T-064 | [T-078](T-078-the-scans-glue-must-produce-a-resolvable-name.md) |
