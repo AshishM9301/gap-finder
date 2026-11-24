@@ -234,3 +234,15 @@ certified in 2024."`).
 
 **Nothing else in the task changes**: the mechanism, the guards, the tests, the refusal to touch
 `evaluation/`, `scoring/`, `chains/` and `tests/golden/` are accepted as they stand.
+
+**The live suite is red, and it is not this task.** The manager ran the whole ai suite with the
+provider keys: **5 failed, 429 passed, 2 skipped**. Every failure is the same thing — OpenRouter
+answers **HTTP 402** *"This request requires more credits, or fewer max_tokens. You requested up to
+131072 tokens, but can only afford 65516"* — and the manager asked the provider directly:
+`total_credits: 20`, `total_usage: 20.0034`, i.e. **the balance is zero**. The failing tests are the
+live provider ones (`test_live_minimax_call_is_recorded`,
+`test_a_live_extraction_produces_evidence`, `test_live_two_turn_reasoning_round_trip`, and two
+more); the offline suite — which is where all of T-075's code lives — is green (**427 passed, 9
+skipped**). T-075 changes the deterministic scan's span building and calls no model at all. The
+balance is the owner's to restore; it is filed in `docs/BACKLOG.md` with the finding that the
+provider layer never caps `max_tokens`, so a thin balance fails every call.

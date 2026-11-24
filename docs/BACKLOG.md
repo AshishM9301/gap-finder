@@ -70,6 +70,18 @@ Raw ideas. **The manager** owns this file. A one-liner here is not a task — a 
       label the model gets: T-067's flag scan reads the heading above a requirement, so a JD that
       writes *"Nice to have:"* gets the requirement under it read as **required** (found during T-067,
       2026-11-24). A colon-ended line is the usual way a JD writes a label.
+- [ ] **The provider's account has no credit left** - OpenRouter reports `total_credits: 20` and
+      `total_usage: 20.0034` (the balance is **zero**), so **every** live provider call now returns
+      **HTTP 402** *"This request requires more credits, or fewer max_tokens"*. The ai suite's live
+      tests fail on that (5 failed, 429 passed, 2 skipped) and a real analysis cannot run end to end
+      until the account is topped up. Nothing in the code is broken - the offline suite is green
+      (427 passed, 9 skipped). The owner has to add credit (found during T-075's verification,
+      2026-11-24).
+- [ ] **The provider layer never caps `max_tokens`** - OpenRouter then defaults it to the model's
+      full context window (131072 for the manager role) and **refuses** the call when the balance
+      covers less ("you can only afford 65516"). An explicit, modest cap would let a small balance
+      still run an analysis; today a thin balance fails every call (found during T-075's verification,
+      2026-11-24).
 - [ ] **The generated api types are stale** — `apps/web/src/lib/api/types.ts` comes from
       `pnpm api:types` (the live OpenAPI spec) but was last generated before the jobs endpoints
       existed: it knows neither `/api/v1/jobs` nor the report endpoints, so the web hand-writes
