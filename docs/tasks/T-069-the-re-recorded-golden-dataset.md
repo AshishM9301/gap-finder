@@ -1,10 +1,10 @@
 # T-069 · The re-recorded golden dataset and the baseline
 
-- status: ready
+- status: blocked
 - quest: Q6
 - depends: T-064, T-065, T-066, T-067, T-068
-- owner: -
-- updated: 2026-11-18
+- owner: s-20261124-2204
+- updated: 2026-11-24
 - files: apps/ai/tests/golden/dataset/, apps/ai/tests/golden/golden_gate.py, apps/ai/tests/golden/baseline.json, apps/ai/tests/golden/test_golden_gate.py, apps/ai/tests/golden/conftest.py, scripts/eval_runner.py, docs/EVAL.md
 
 ## Goal
@@ -89,11 +89,206 @@ the old fixtures remain as the contract test for the deterministic surface.
 
 ## Work log
 
+- 2026-11-24 s-20261124-2204: claimed T-069. Built the scan's extraction for all 22 pairs under two
+  mappings of the scan → the chain's shape, measured both through `run_gate`, and stopped at the
+  blocker: four pairs' numbers can only be called *correct* by fixing `apps/ai/app/**`, which this
+  task forbids. No product code, no label and no fixture was edited.
+
 ## Report
 
-### 2026-11-18 · worker s-0000
+### 2026-11-24 · worker s-20261124-2204
 
-- changed:
-- verified:
-- issues:
-- next:
+- **changed**: nothing — the re-record is blocked before it can be built honestly (see `## Blocker`).
+  The committed gate is untouched and still green: `pytest -q tests/golden` → `18 passed`, the six
+  metrics at `1.000` over `golden-v1`.
+- **measured**: the scan's output through the deterministic surface, twice (the generous mapping and
+  the faithful glue), for all 22 pairs. Both are red; the table is in the blocker.
+- **verified**: the reproduction script at the end of the blocker prints the six metrics and the
+  disagreeing pair ids in the ai container.
+- **issues**: 9 of 22 pairs disagree with the hand labels on the generous mapping (10 with the glue).
+  Four are the scan being wrong and live in `apps/ai/app/**`; two are hand-label errors the recorded
+  fixture shares; two are the `unmapped` limit the quest already names; one is the score losing its
+  seniority input; one is a judgement call on an alias.
+- **next**: the manager's decision (see **needs**, below).
+- **`## Done when`**: none ticked — no file in this task's list changed. That is the blocker, not an
+  oversight.
+
+## Blocker
+
+### 2026-11-24 · worker s-20261124-2204
+
+- **failed**: the re-record cannot be built inside this task's constraints. Measured over the scan's
+  output, the gate reports:
+
+  ```
+  dataset: 22 pair(s), reference year 2026, baseline golden-v1
+  match_recall          = 1.000  (baseline 1.000)
+  match_precision       = 0.983  (baseline 1.000)
+  citation_correctness  = 1.000  (baseline 1.000)
+  label_agreement       = 0.682  (baseline 1.000)
+  checks_agreement      = 0.864  (baseline 1.000)
+  score_stability       = 1.000  (baseline 1.000)
+  verdict: FAIL
+  disagree: 03,04,05,13,14,15,20,21,22 (9/22)
+  ```
+
+  (The **generous** mapping: the profile's `name` is the document's own `term`, which already assumes
+  the glue bug below is fixed. The **faithful** mapping — `profile_from_scan`, the only code that
+  turns a scan into a `CandidateProfile` — is worse: `match_recall 0.983`, `label_agreement 0.636`,
+  10/22.)
+
+- **worker diagnosis**: the deterministic scan is not yet a drop-in replacement for the recorded
+  extraction on the edges this dataset exists to cover. **Four** of the nine are the scan being wrong
+  — a false gap, a false freshness failure, and a required certification that disappears — and every
+  fix for them is in `apps/ai/app/**`, which this task's `## Do not touch` forbids ("If the gate
+  cannot pass without one, that is a blocker, not a licence to change the pipeline"). **Two** are
+  hand-label errors the recorded fixture happens to share, so `golden-v1`'s `1.000` never covered
+  them. **Two** are the `unmapped` limit the quest already names. **One** is the score losing its
+  seniority input when the scan leaves `roles` empty. The baseline sentence this task requires —
+  *which metric moved, by how much, which pairs, and why the new behaviour is correct* — cannot be
+  written honestly for four pairs, so the re-record cannot land at the measured numbers.
+
+- **tried**:
+  - the faithful mapping — `profile_from_scan(cv_scan)` + requirements from `scan_document(jd_text)`
+    (`name` = the document's `term`, `flag_signal` for required, `min_years` from the JD's own years);
+    this is what the switchover would produce today;
+  - the generous mapping — the profile keeps the document's own words too (EVAL §7.3's rule);
+  - both are in the reproduction script; both are red;
+  - refused: hand-editing a fixture to add a span the scan did not produce; editing a hand label
+    (`## Done when` forbids it, and one test is meant to prove they did not move); touching
+    `apps/ai/app/**`.
+
+- **needs**: a decision on the three label questions, a decision on the two `unmapped` pairs, four
+  fix tasks (the manager numbers them), then T-069 reissued.
+
+### The nine, pair by pair
+
+| pair | metric it trips | scan vs label | whose fault | where the fix is |
+|---|---|---|---|---|
+| 03, 14 | `checks_agreement` | `freshness` fails; the label expects it to pass | **scan** | the held cert's span stops at the name, so `(2025)` / `(2024)` is outside it (`_scan_certifications`) |
+| 13 | `match_precision` (`missing`) | the JD's "AWS Certified Machine Learning - Specialty" also yields a **nice-to-have skill** `amazon-web-services`, unmatched → `nice_to_have` 1.0 → 0.5, score 100.0 → 92.5 | **scan** | `_scan_skills` reads a certificate's issuer as a skill |
+| 20 | `checks_agreement`, `label_agreement` | the required "AWS Certified DevOps Engineer - Professional" is outside the catalogue, so the scan cannot see it: `certs_named` empty, `catalogue` never fires, `cert_gate` 0.0 → 1.0, score **90.0 → 100.0** | **scan** (a silent loss) | nothing names a certification outside the catalogue |
+| 05 | `label_agreement` | "Quantum Basket Weaving" is unseeable; the label wants it as a question | **scan / known limit** | no JD-side extractor for a phrase outside the catalogue (T-065 is the CV side) |
+| 22 | `label_agreement` | "Underwater Origami" is unseeable | **known limit** | needs a model/NER; the quest names it (`Q6` §Notes) |
+| 04 | `label_agreement` (`excess`) | the scan holds `pytest`; the label's `skills_held` omits it although the CV says "wrote unit tests with pytest" | **label** | the hand label |
+| 21 | `label_agreement` (`matched`, `missing`) | the scan matches `playwright`; the label calls it a gap although the CV says "ran end-to-end testing in Playwright"; `nice_to_have` 0.0 → 1.0, score 85.0 → 100.0 | **label** | the hand label |
+| 15 | `label_agreement` (`excess`) | the scan holds `time-series-forecasting` from "Built forecasting models"; the label omits it | **judgement** | the label, or the `forecasting` alias |
+| 01 | (glue only) `match_recall`, `match_precision` | `profile_from_scan` names the skill "REST APIs"; `canonicalise("REST APIs")` → `None` → a false gap **and** an unmapped question | **scan glue** | `profile_from_scan`'s `display_name` |
+
+### The four that cannot be called correct
+
+1. **pair-13** — a certification's issuer becomes a phantom requirement: the exact false-gap class Q6
+   exists to remove.
+2. **pair-03 / pair-14** — a certification the candidate holds, dated 2025 and 2024, is reported as
+   unprovable. The scan's span is the name only, so `_freshness` never sees a year: it now fails on
+   **every** held certification in the dataset (pair-19 agrees only because its label already expects
+   the failure — for the same missing year). `freshness` becomes "false for any report that holds a
+   certification", which puts `low_confidence` on every one of them.
+3. **pair-20** — a required certification disappears and the score goes **up** to 100.0. Q6's
+   acceptance is "anything the analysis cannot see must be said"; this is the opposite, and it is the
+   one I would not sign.
+4. **pair-01** (only if the gate measures the glue) — a skill the CV states becomes a gap. Under the
+   generous mapping it disappears, but then the gate is not measuring the path that will ship.
+
+Two more things the manager should see, because they are not label disagreements:
+
+- **the score moves where the extraction moves it**: pair-10 61.7 → 71.7 (`seniority_delta` 1 → 0 and
+  `experience_fit` 0.0 → 0.5) because the scan leaves `roles` empty — by T-064's deliberate rule — so
+  a two-year candidate stops being penalised against a six-year JD. The formula and the bands are
+  unchanged (`AD-006`); the input is not.
+- **the scan → chain shape is not total**: a certification written only as its acronym is scanned as
+  `name = "Certified Kubernetes Administrator (CKA)", term = "CKA"`, and the loader's
+  `require_in_quote(name, quote)` refuses it (verified: "The cited evidence does not support the
+  claim."). The 22 pairs spell every cert out, so this does not bite today, but the re-record must
+  decide what a **scan fixture's** contract is — the chain's name-in-quote rule, or the evidence span.
+
+### What the baseline would have to say
+
+- The honest `golden-v2` would be `label_agreement 0.682`, `checks_agreement 0.864`,
+  `match_precision 0.983`, with a `decision` block naming 03, 13, 14, 20 as **known-wrong**, 04 and
+  21 as **label errors**, 05 and 22 as the **known `unmapped` limit**, and 15 as a judgement call.
+  That is a written claim about the product, but not the one this task asks for ("why the new
+  behaviour is correct"), and §5's rule is explicit that a lower number must be a claim one can
+  defend. For four pairs I cannot.
+- So I stopped rather than commit a green gate over a wrong floor. **Recommendation**: fix the four
+  first (they are small and local), settle the label questions, then reissue T-069 — the layout work
+  (two fixture sets, the labels-did-not-move test, the recorded-set contract test, the `golden-v2`
+  baseline, `docs/EVAL.md` §2/§5) is then mechanical, about an hour.
+
+### Reproduce with
+
+Save this as `scan_probe.py` (it is not committed) and run it from the repo root:
+
+```bash
+docker compose exec -T ai python - < scan_probe.py
+```
+
+```python
+import dataclasses, sys
+sys.path.insert(0, "/app/tests/golden")
+import golden_gate as gg
+from app.analysis.certs import catalogue_cert_terms
+from app.catalog.seed import build_catalog
+from app.chains.requirements import flag_signal
+from app.chains.support import Page
+from app.matching.canonicalise import Canonicaliser, profile_from_scan, scan_document
+from app.parsers.base import detect_sections
+from app.schemas.profile import CandidateProfile, Certification, Skill, YearsOfExperience
+from app.schemas.requirements import CertificationRequirement, MinimumYears, Requirements, SkillRequirement
+
+rows = build_catalog()
+canon = Canonicaliser(rows)
+terms = catalogue_cert_terms(rows)
+
+
+def page(text, artifact):
+    return Page(text=text, start=0, end=len(text), source=artifact, number=1)
+
+
+def requirements(jd_scan, jd_text):
+    sections = detect_sections(jd_text)
+    skills = []
+    for item in jd_scan.skills:
+        signal = flag_signal(jd_text, item.evidence, sections)
+        skills.append(SkillRequirement(name=item.term, required=(signal.required if signal else True), min_years=None, evidence=item.evidence))
+    certs = []
+    for item in jd_scan.certifications:
+        signal = flag_signal(jd_text, item.evidence, sections)
+        certs.append(CertificationRequirement(name=item.name, required=(signal.required if signal else True), evidence=item.evidence))
+    years = MinimumYears(value=jd_scan.years.value, evidence=jd_scan.years.evidence) if jd_scan.years else None
+    return Requirements(skills=skills, min_years=years, certifications=certs)
+
+
+def profile_from_terms(cv_scan):
+    return CandidateProfile(
+        skills=[Skill(name=item.term, evidence=item.evidence) for item in cv_scan.skills],
+        years=YearsOfExperience(value=cv_scan.years.value, evidence=cv_scan.years.evidence),
+        certifications=[Certification(name=item.name, issuer=item.issuer, evidence=item.evidence) for item in cv_scan.certifications],
+    )
+
+
+def build(profile_for):
+    pairs = []
+    for pair in gg.load_pairs():
+        cv = scan_document(pair.cv_text, canon, pages=[page(pair.cv_text, pair.cv_artifact)], certificates=terms)
+        jd = scan_document(pair.jd_text, canon, pages=[page(pair.jd_text, pair.jd_artifact)], certificates=terms)
+        pairs.append(dataclasses.replace(pair, profile=profile_for(cv), requirements=requirements(jd, pair.jd_text)))
+    return pairs
+
+
+for label, profile_for in (("terms", profile_from_terms), ("glue", profile_from_scan)):
+    pairs = build(profile_for)
+    run = gg.run_gate(pairs=pairs)
+    print(label)
+    print("\n".join(run.lines()[:8]))
+    bad = [
+        pair.id.split("-")[1]
+        for pair, outcome in zip(pairs, run.outcomes, strict=True)
+        if not gg._labels_agree(pair, outcome)
+        or outcome.failed_checks != list(pair.labels["expected_failed_checks"])
+    ]
+    print("disagree:", ",".join(bad), "(%d/%d)" % (len(bad), len(pairs)), "\n")
+```
+
+`run_gate(pairs=...)` still compares against the committed `golden-v1` baseline, so the `verdict` line
+above is the real one a re-recorded gate would print.
