@@ -156,3 +156,9 @@ checker. Everything downstream needs the evidence to carry its **context**, and 
 - **A hand label that the document's own text contradicts may be corrected** — with every
   correction **named in the baseline's decision block**. "The labels are the truth" cannot be kept
   literally, and pretending otherwise only protects a label from the evidence.
+- **The scan does not know which side it is reading.** A **job description** and a **resume** are
+  read by the same function, and the same words mean different things in them: the vendor inside a
+  certification's name is part of the **credential's name** on the requirement side (not a skill the
+  JD asks for) and **evidence the candidate uses the technology** on the profile side (holding the
+  AWS certification *is* AWS experience). Any rule the scan applies to both sides is wrong on one of
+  them — and the false gap it creates is the class this quest exists to remove.

@@ -1,10 +1,10 @@
 # T-076 · A certification's issuer must not become a skill
 
-- status: review
+- status: ready
 - quest: Q6
 - depends: T-064
-- owner: s-20261124-2349
-- updated: 2026-11-24 23:49
+- owner: -
+- updated: 2026-11-25 00:40
 - files: apps/ai/app/matching/canonicalise.py, apps/ai/app/analysis/certs.py, apps/ai/tests/matching/test_canonicalise.py
 
 ## Goal
@@ -46,17 +46,21 @@ they never had to have.
       → `test_the_issuer_is_still_a_skill_when_the_document_asks_for_it_separately` passes and asserts
       the surviving span is the one **after** `Specialty`; pair-19's JD (`Required: AWS, Terraform and
       Kubernetes`) still yields `amazon-web-services`
-- [!] the **pair-13** fixture no longer trips `match_precision` →
-      `docker compose exec -T ai pytest -Q tests/golden` → the gate's `match_precision` improves
-      → **the box's premise is wrong and I did not fake it.** The phantom was an *unmatched*
-      requirement, so it landed in `missing`, never in `matched` — `match_precision` is
-      `true_positive / found_matched` and **cannot** move. What it did move: pair-13's `missing` is
-      now `[]` (was `['amazon-web-services']`), its score is **100.0** (was 92.5), and
-      `label_agreement` in the scan probe rises **0.636 → 0.682** with pair **13** out of the
-      disagree list (`01,04,05,15,20,21,22`). `match_precision` stays **0.983**, and its one false
-      positive is **pair-21**'s `playwright` — a different subject, untouched here. Proof: the scan
-      probe (the recorded-fixture gate replays fixtures and cannot see the scan — same as T-069/T-075)
-- [x] `docker compose exec -T ai pytest -q` → all pass, no new skips
+- [x] the **pair-13** fixture no longer carries the phantom → **the manager's amendment (2026-11-25):
+      the original box's premise was wrong** — `match_precision` is `true_positive / found_matched`
+      and a phantom **requirement** with no profile match lands in `missing`, never in `matched`, so
+      the metric **cannot** move. The proof is: pair-13's `missing` is now `[]` (was
+      `['amazon-web-services']`), its score is **100.0** (was 92.5), and the scan probe's
+      `label_agreement` rises **0.636 → 0.682** with pair **13** out of the disagree list
+      (`01,04,05,15,20,21,22`). `match_precision` stays **0.983**, and its one false positive is
+      **pair-21**'s `playwright` — a different subject, untouched here. The proof is the scan probe
+      (the recorded-fixture gate replays fixtures and cannot see the scan — same as T-069/T-075)
+- [ ] **the profile side keeps the evidence** — a CV that names only the certification must still
+      show the issuer's skill (holding the AWS certification **is** AWS experience) → the new test
+      passes
+- [ ] a JD that asks for the certification **and** the technology is a requirement on the JD side,
+      and the technology is **evidence** on the CV side → the new test passes
+- [ ] `docker compose exec -T ai pytest -q` → all pass, no new skips
       → canonical: **`5 failed, 439 passed, 2 skipped in 53.66s`**, the five are the **live provider**
       tests and the cause is the exhausted balance (`402 … can only afford 65515`), filed in
       `docs/BACKLOG.md`, not this task; offline (keys blanked): **`437 passed, 9 skipped in 62.86s`**
@@ -104,6 +108,16 @@ they never had to have.
   dataset: only pair-13's `AWS`-in-cert-name hit is the issuer's own term.
 - The catalogue's issuers that *are* skills: `Amazon Web Services` → `amazon-web-services`. `Microsoft`,
   `CompTIA` and `Linux Foundation / CNCF` canonicalise to `None`, so nothing else can be suppressed.
+- **The manager's measurement (2026-11-25)** — the issuer list is **13**, not one. The catalogue's
+  certifications whose issuer canonicalises to a catalogue skill: AWS Solutions Architect Associate,
+  AWS Cloud Practitioner, AWS Machine Learning Specialty (**amazon-web-services**), GitHub Actions
+  and GitHub Foundations (**github**), Databricks Certified Data Engineer Associate (**databricks**),
+  dbt Analytics Engineering Certification (**dbt**), Google Cloud Associate Cloud Engineer
+  (**google-cloud-platform**), Oracle Certified Professional: Java SE 17 Developer
+  (**oracle-database**), MongoDB Associate Developer (**mongodb**), Redis Certified Developer
+  (**redis**), SnowPro Core Certification (**snowflake**). The rule must hold for all of them, not
+  only for AWS.
+
 - **`match_precision` cannot improve from this fix** (the brief's fourth box): it is
   `true_positive / found_matched`, and a phantom **requirement** with no profile match is a `missing`
   entry, not a `matched` one. The visible moves are `missing` (pair 13: `[]`), the score
@@ -172,3 +186,92 @@ they never had to have.
 ## Manager diagnosis
 
 ## Manager review
+
+### 2026-11-25 · manager s-20261125-0040 — the requirement side is right; the **profile** side must not be
+
+**Every Done-when box was re-run by the manager.** The numbers below are the manager's own:
+
+- [x] `docker compose exec -T ai pytest -q tests/matching` → **`72 passed in 8.72s`**
+- [x] `docker compose exec -T ai pytest -q tests/matching tests/analysis` → **`112 passed in 19.99s`**
+- [x] `docker compose exec -T ai pytest -q tests/golden` → **`18 passed in 1.67s`**
+- [x] `docker compose exec -T -e AI_MANAGER_API_KEY= -e AI_WORKER_API_KEY= -e AI_JUDGE_API_KEY= ai
+      pytest -q` → **`437 passed, 9 skipped in 67.30s`** (the canonical run's 5 live failures are the
+      exhausted balance — **402** — as before)
+- [x] `ruff check .` → `All checks passed!`; `ruff format --check .` → `131 files already formatted`
+- [x] `scripts/check-drift.ps1` → `no drift: every service runs the repository's code`
+- [x] **the scan probe** (T-069's own script, unchanged): the glue's `label_agreement`
+      **0.636 → 0.682** and the terms' **0.682 → 0.727**; `checks_agreement` stays **0.955**;
+      `match_precision` stays **0.983**; **pair 13 is out of the disagree list**
+      (`01,04,05,15,20,21,22`) ✓ — every number the worker reported, reproduced.
+
+**The design is accepted on the requirement side.** The manager's own probe (forms the worker did
+not use):
+
+| the document says | the scan's skills |
+|---|---|
+| `AWS Certified Machine Learning - Specialty` | `machine-learning` ✓ (the vendor is gone) |
+| `Microsoft Certified: Azure Fundamentals (AZ-900)` | `azure` ✓ |
+| `Certified Kubernetes Administrator (CKA)` | `kubernetes` ✓ (**kept** — the issuer is not a skill) |
+| `AWS Certified Machine Learning - Specialty` **and** `Amazon Web Services experience` | both ✓ |
+| `Deployed services on AWS for three years.` | `amazon-web-services` ✓ (the everyday CV) |
+| `AWS Certified Machine Learning - Specialty. Also used AWS daily.` | both ✓ (the second mention survives) |
+
+And the credential itself survives to the profile ✓ (`certs_named` for pair 13 is unchanged).
+
+**The brief's fourth box was wrong, and the worker said so instead of faking it** ✓ — a phantom
+**requirement** with no profile match lands in `missing`, never in `matched`, so `match_precision`
+(`true_positive / found_matched`) cannot move. The manager amends the box: the proof is pair-13's
+`missing` is now `[]` and its score **100.0** (was 92.5), plus `label_agreement` **0.682**.
+
+**But the implementation applies the rule to the **profile** side too, and that creates a false
+gap.** The scan cannot know whether it is reading a **job description** or a **resume** — and the
+two sides are not the same:
+
+- on the **requirement** side, the vendor inside a certification's name is part of the
+  **credential's name**, not a skill the JD asks for → suppress it ✓ (the rule is right);
+- on the **profile** side, the vendor inside a certification's name is **evidence the candidate
+  uses the technology** — holding the AWS Solutions Architect certification *is* AWS experience →
+  **keep it**.
+
+The manager's own probe, for **every** certification whose issuer canonicalises to a skill (the
+catalogue has 13: AWS SAA, AWS Cloud Practitioner, AWS ML Specialty, GitHub Actions, GitHub
+Foundations, Databricks, dbt, Google Cloud Associate, Oracle Java SE, MongoDB, Redis, Snowflake, …):
+
+```
+the CV   : "Holds the AWS Certified Solutions Architect - Associate."     -> skills: []
+the JD   : "AWS Certified Solutions Architect - Associate is required.
+            Amazon Web Services experience required."                    -> skills: ['amazon-web-services']
+=> the candidate is told to learn Amazon Web Services they already have: YES - A FALSE GAP
+```
+
+That is the **same class the task exists to remove** — and it is worse than the defect it fixed:
+the phantom requirement was a *noise* on the JD side, while this is a **missing evidence** on the
+candidate's side. It is **invisible in the 22 golden pairs** (no pair's CV names a credential whose
+issuer is a skill), which is exactly why the manager's own probe had to find it.
+
+**The live product is not affected today** — the only in-app caller of the scan is
+`apps/ai/app/chains/requirements.py` (the **JD** side); the CV side still comes from the model
+chain. But **T-069's re-record measures the scan-as-profile path**, so this must be right before
+that baseline is written.
+
+### Rework (R1) — the fix list, and nothing else changes
+
+1. **The suppression must be the caller's decision, not the scan's.** The scan needs to know which
+   side it is reading. Give it an explicit switch (`scan_document(..., suppress_issuer_skills=…)`),
+   with the **safe default** (no suppression), and turn it **on** only where a **requirement list**
+   is being read (`apps/ai/app/chains/requirements.py`).
+2. **The profile side keeps the evidence.** A CV that names only the AWS certification must still
+   show `amazon-web-services` — the certification's name is the evidence, and the report's *"Why?"*
+   shows it.
+3. **The two sides must be tested apart**, and the test must use a certification whose issuer *is* a
+   skill (AWS is enough, but the rule must hold for all 13): the **requirement** side has no
+   phantom; the **profile** side keeps the vendor; a technology named **separately** is a
+   requirement on the JD side **and** evidence on the CV side; `Kubernetes` inside the CKA name
+   stays on **both** sides.
+4. **The proof stays the scan probe** (pair 13 out of the disagree list, `missing: []`, score
+   100.0, `label_agreement` 0.682 on the glue path) **and** the new profile-side test (no false gap).
+   The golden gate still replays recorded fixtures and cannot see the scan — that is not a failure.
+
+**Nothing else in the task changes**: the span test, the issuer-only rule, the certification
+surviving, the tests, and the refusal to touch `evaluation/`, `scoring/`, `chains/` (beyond the
+one call site) and `tests/golden/` are accepted as they stand.

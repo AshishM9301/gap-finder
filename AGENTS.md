@@ -538,6 +538,19 @@ gap-finder/
   conservatively). The manager's own probe measured `checks_agreement` **0.864 → 0.955** (21/22),
   with pairs **03** and **14** out of the disagree list and pair **19** still failing `freshness`;
   the tests bite (disabling the extension fails 13 of them).
+  **T-076** is **verified and sent back for one fix**: the **requirement** side is right — the
+  vendor inside a certification's name is no longer a skill requirement (pair 13's `missing` is now
+  `[]`, its score **100.0**, `label_agreement` **0.636 → 0.682**, pair 13 out of the disagree
+  list), the credential still reaches the gate, a technology named **separately** is still a
+  requirement, and `Kubernetes` inside the CKA name still counts. But the scan cannot tell a **job
+  description** from a **resume**, and the rule was applied to **both**: on the **profile** side the
+  vendor inside the certification's name is **evidence the candidate uses the technology**, and
+  deleting it creates a **false gap** — the CV *"Holds the AWS Certified Solutions Architect -
+  Associate"* shows no AWS at all, so a JD that asks for *"Amazon Web Services experience"* tells the
+  candidate to learn what they already have. It is invisible in the 22 golden pairs (no pair's CV
+  names a credential whose issuer is a skill), and the live product is safe today (the scan's only
+  in-app caller is the **JD** side), but **T-069's re-record measures the scan-as-profile path** —
+  so the suppression has to become the caller's decision before that baseline is written.
 - **Q3 · Matching & score is complete** (`docs/quests/Q3-matching-and-score.md`): **T-030** (the
   skill catalogue) → **T-030b** (the course and certification coverage) → **T-030c** (the missing
   common skills) → **T-031** (canonicalisation + the matcher) → **T-032** (the score) → **T-033**
