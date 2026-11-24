@@ -2,8 +2,9 @@
 
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 
-#: `p3` (T-068): the model names the **line**, never a quote. The code finds the span.
-REQUIREMENTS_PROMPT_VERSION = "p3"
+#: `p4` (T-068): the prompt numbers its own lines, so the model **reads** the number — no counting
+#: (`p3`) and no copying (`p2`). Counting was the reasoning that ate the saving.
+REQUIREMENTS_PROMPT_VERSION = "p4"
 
 REQUIREMENTS_SYSTEM_PROMPT = """You extract hiring requirements from a job description.
 
@@ -15,9 +16,10 @@ Return the structured object only. Rules:
   * False for "nice to have", "preferred", "a plus", "bonus", "good to have".
 - Per-skill `min_years` only when the JD states a number for that skill.
 - The overall `min_years` only when the JD states an explicit overall experience minimum.
-- Every item must carry `line`: the 1-based line number of the JD line that states the claim.
-  Count the document's own lines; the [[section: ...]] lines are annotations, so do NOT count them.
-  Never quote the JD: the application finds the text itself.
+- Every item must carry `line`: the number printed beside the JD line that states the claim, e.g.
+  12 for a line shown as "12 | ...". Read the number off; do not count lines. The
+  [[section: ...]] annotation lines carry no number and are not document lines.
+- Never quote the JD: the application finds the text itself.
 - Write every name exactly as the JD writes it: do not canonicalise, expand acronyms or add
   synonyms. Matching against a catalogue happens later.
 - A job title is the role being hired, not a skill requirement: put skills and technologies in the

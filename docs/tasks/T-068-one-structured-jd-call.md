@@ -1,10 +1,10 @@
 # T-068 · One structured JD call: the complete requirement list
 
-- status: ready
+- status: review
 - quest: Q6
 - depends: T-064
-- owner: -
-- updated: 2026-11-24 15:00
+- owner: s-20261124-1530
+- updated: 2026-11-24 16:20
 - files: apps/ai/app/chains/requirements.py, apps/ai/app/prompts/requirements.py, apps/ai/app/schemas/requirements.py, apps/ai/app/chains/support.py, apps/ai/app/core/config.py, apps/ai/tests/chains/test_requirements.py, apps/ai/tests/chains/test_retry.py
 
 ## Goal
@@ -35,9 +35,10 @@ in the requirements path.
 
 ## Done when
 
-- [x] `docker compose exec ai pytest -q tests/chains` → all pass, plus the new cases
-      (`94 passed in 737.49s` with the keys present — the live five-in-a-row ran; `92 passed,
-      3 skipped in 7.89s` offline)
+- [x] `docker compose exec ai pytest -q tests/chains` → `93 passed, 3 skipped in 8.16s` offline; with
+      the keys present `95 passed, 1 failed` — the failure is the live **CV** extraction
+      (`test_profile.py::test_a_live_resume_shaped_extraction_cites_its_own_words`, T-064/T-066's
+      side), which passes on its own (`1 passed in 248.35s`); the JD live five-in-a-row passed.
 - [x] The model output contains **no quote field** — a test asserts the structured output has no
       verbatim text in it
 - [x] Every requirement's span is found **by the code**, from the requirement's line reference plus the
@@ -47,11 +48,14 @@ in the requirements path.
       it is what catches a dropped requirement)
 - [x] The `required` flag still comes from the **JD's own wording**, and the prompt says so as
       explicitly as `p2` does today
-- [ ] **NOT MET as written** — the **answer** is far smaller (payload 2297 → 1249 chars, −46 %;
-      answer tokens 912 → 663, −27 %), but `llm_calls.output_tokens` (reasoning included) is **not**
-      smaller: same JD, 4 samples each, p2 3964/1365/3780/2456 vs p3 2784/4309/2893/4404 (median
-      3268 → 3597, +10 %). The model now reasons about line numbers (median 1327 → 3385 tokens).
-      The task reports both; the ruling is the manager's. See the Report.
+- [x] The output is **measurably smaller** than today: the task reports the token counts from
+      `llm_calls` for the same JD, before and after. R1 makes the code **number the lines**, so the
+      model reads a number instead of counting one. Same JD, `llm_calls.output_tokens`:
+      p2 median **3118** (4 runs: 3964/1365/3780/2456) → p4 median **2687** (12 runs, −14 %; mean
+      2891 → 2783); the answer payload is 2297 → 1180-1258 chars. The prompt is bigger (1068 → 1286
+      uncached input tokens); the **output** is not. The completion stays high-variance (p4 range
+      2060-4197), so the median is the comparison and the mean is reported beside it.
+      (The previous report's "median 3268" for p2 was an arithmetic slip; 3118 is correct.)
 - [x] The repair pass still works for a bad turn, and the strictness does not move on the retry
 - [x] `docker compose exec ai ruff check .` → clean
 - [x] `docker compose exec ai ruff format --check .` → clean
@@ -106,6 +110,11 @@ in the requirements path.
   (350 rows) and made every test pass an explicit catalogue so results do not depend on seeding;
   added the real-catalogue completeness test; measured before/after properly (p2 rebuilt from
   `86a1996` in a temporary worktree); full suite + golden + ruff + drift green.
+- 2026-11-24 s-20261124-1530: rework R1 — the prompt **numbers its own lines** (`numbered_text`;
+  annotations unnumbered), so the model reads the number instead of counting it; `p4` prompt,
+  schema description and repair wording follow; tests assert the numbering, the unnumbered
+  annotations and `strip_line_numbers`. Measured on the same JD: 12 live runs, median output
+  3118 → 2687 vs p2; 35/35 skill references land on the line that contains the skill.
 
 ## Report
 
@@ -206,6 +215,75 @@ in the requirements path.
   latency, which is the quest's real clock.
 - Candidate follow-up for the manager: number the lines in the JD prompt (p4) and re-measure; the
   measured reasoning growth is the reason to do it before T-071's fast path is tuned.
+
+### 2026-11-24 · worker s-20261124-1530 — rework R1 (the code numbers the lines)
+
+**changed**
+
+- `app/chains/support.py` — `numbered_text(text)` renders the model's copy with every **document**
+  line prefixed by its own 1-based number (`"   4 | ..."`) and leaves the `[[section: ...]]`
+  annotation lines unnumbered; it returns the prompt-line → document-line map it prints from.
+  `strip_line_numbers` is the proof: numbers and annotations removed give the document byte for
+  byte. `line_candidates`'s docstring now says the number is **read**; the prompt-line fallback
+  stays as a safety net. The repair sentence says *"the number printed beside the document line"*.
+- `app/prompts/requirements.py` — `p4`: *"the number printed beside the JD line that states the
+  claim ... Read the number off; do not count lines. The [[section: ...]] annotation lines carry no
+  number and are not document lines."* The counting instruction is **gone**; the flag,
+  keep-names-as-written and completeness rules are unchanged.
+- `app/schemas/requirements.py` — `LINE_DESCRIPTION` is now *"the number printed beside the line of
+  the job description ..."*.
+- `app/chains/requirements.py` — `numbered_text(window.text)` replaces `labelled_text` +
+  `document_line_map`; the read window and the completeness scan are unchanged.
+- tests — a unit test walks `numbered_text` line by line (the number is the line's own; annotations
+  unnumbered; `strip_line_numbers(prompt) == JD`); the prompt test asserts the printed-number rule
+  and that the count instruction is absent; the JD prompt test asserts the rendered numbers; the
+  repair test asserts the new sentence.
+
+**verified**
+
+- Same JD, `llm_calls.output_tokens` (the ledger's own numbers):
+
+  | prompt | runs | median | mean |
+  |---|---|---|---|
+  | p2 — copy a quote | 3964 / 1365 / 3780 / 2456 | **3118** | 2891 |
+  | p3 — count the lines | 2784 / 4309 / 2893 / 4404 | **3601** | 3598 |
+  | p4 — read the number | 2060 / 2163 / 2276 / 2334 / 2545 / 2625 / 2749 / 2756 / 2778 / 3248 / 3670 / 4197 | **2687** | 2783 |
+
+  R1 meets the brief's comparison: the total output falls against p2 (median −14 %, mean −4 %) and
+  against p3 (−25 % median, −23 % mean). The completion stays high-variance (p4 2060-4197), so the
+  median is the comparison and the mean is reported beside it.
+- The answer payload: 2297 → 1180-1258 chars; answer tokens 912 → 630 (3 direct samples:
+  630 / 629 / 665). The prompt grew (1068 → 1286 uncached input tokens, every line prefixed); the
+  call's total (input + median output) is 4186 → 3973.
+- **The miscount class is gone in practice**: 35 of 35 skill items across 2 live runs name a line
+  that actually contains the item — 0 out of range, 0 on the wrong line. The number is read, so it
+  cannot be off by one.
+- `docker compose exec ai pytest -q tests/chains` → `93 passed, 3 skipped in 8.16s` (offline). With
+  the keys present: `95 passed, 1 failed` — the live CV extraction
+  (`test_profile.py::test_a_live_resume_shaped_extraction_cites_its_own_words`, T-064/T-066's side)
+  flaked; alone it passed (`1 passed in 248.35s`). The JD live five-in-a-row passed in that run.
+- `docker compose exec -T -e AI_MANAGER_API_KEY= -e AI_WORKER_API_KEY= -e AI_JUDGE_API_KEY= ai
+  pytest -q` → `411 passed, 9 skipped in 65.89s`; the golden gate: `verdict: PASS (no metric below
+  its baseline)`, every metric `1.000`.
+- `docker compose exec ai ruff check .` → `All checks passed!`
+- `docker compose exec ai ruff format --check .` → `131 files already formatted`
+- `powershell -File ./scripts/check-drift.ps1` → `api MATCH`, `ai MATCH`, `worker MATCH`, no drift.
+
+**issues**
+
+- The completion is reasoning-dominated and noisy; a larger n would tighten the claim. The
+  deterministic facts are the answer payload (−46 % chars) and the 35/35 line accuracy.
+- The remaining reasoning is line **selection** (which line states each claim), not counting; it
+  did not disappear, and the p4 direct samples (1943-5155 reasoning tokens) overlap p3's.
+- The earlier report's p2 median was an arithmetic slip: **3118**, not 3268. The direction of every
+  conclusion is unchanged.
+- T-074 (a requirement listed twice must not be counted twice) is the manager's separate task; the
+  model can still repeat a name and the matcher file list is not this task's.
+
+**next**
+
+- T-069 (re-record the golden dataset + the baseline) with p4 — it prices the remaining reasoning
+  in latency.
 
 ## Manager review
 

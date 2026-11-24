@@ -275,7 +275,7 @@ async def test_the_requirements_repair_asks_for_a_line_not_a_quote(
     repair = str(second[-1].content)
     assert "could not be used" in repair
     assert "The model did not return valid requirements." in repair
-    assert "line number" in repair
+    assert "number printed beside" in repair
     assert "[[section: ...]]" in repair
     # The quote-based instruction belongs to the CV chain only.
     assert "character for character" not in repair

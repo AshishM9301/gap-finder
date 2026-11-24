@@ -47,8 +47,8 @@ REPAIR_PROMPT = (
 REPAIR_PROMPT_LINES = (
     "Your previous answer could not be used: {reason} "
     "The claim that failed: {claim}. "
-    "Answer again with the same schema. Give the 1-based line number of the document line that "
-    "states the claim - the [[section: ...]] annotation lines are not counted - and write every "
+    "Answer again with the same schema. Give the number printed beside the document line that "
+    "states the claim - the [[section: ...]] annotation lines carry no number - and write every "
     "name exactly as the document spells it. If the document does not state the claim, leave that "
     "item out: never invent one."
 )
@@ -771,20 +771,24 @@ def resolve_years(quote: str, pages: list[Page], full_text: str, *, value: float
 
 # --- the line reference (T-068) ------------------------------------------------------------------
 #
-# The JD model names a line and never copies text. The code maps the reference to the document's
-# own line and finds the name there; a span is always a slice of `full_text`. The reference is a
-# hint, not a citation: if the name is not on the line the model named (a miscount, a label line
-# counted by mistake), the document is searched and the span still locates.
+# The JD model names a line and never copies text. The prompt **prints the number** beside every
+# document line (T-068 R1), so the model reads a number off instead of counting one; the
+# `[[section: ...]]` annotations carry no number and are never document lines. The code maps the
+# reference to the document's own line and finds the name there; a span is always a slice of
+# `full_text`. The reference is a hint, not a citation: if the name is not on the line the model
+# named (a stale number, a prompt-line count), the document is searched and the span still locates.
 
 SECTION_LABEL_CONTENT = re.compile(r"^\[\[section: .*\]\]$")
+LINE_NUMBER_PREFIX = re.compile(r"^\s*\d+ \| ?")
 
 
 def document_line_map(labelled: str) -> list[int | None]:
     """Per line of the model's copy, the 0-based line in the document — `None` for a label line.
 
     `labelled_text` inserts one annotation line before each heading and redaction keeps every
-    newline, so the model's copy has the document's lines plus the labels. A model that counts the
-    labels anyway still gets its reference mapped back (T-068).
+    newline, so the model's copy has the document's lines plus the labels. The numbering is printed
+    from this map, and a model that counts prompt lines instead of reading the printed number is
+    mapped back through it (T-068).
     """
     mapping: list[int | None] = []
     document_line = 0
@@ -795,6 +799,39 @@ def document_line_map(labelled: str) -> list[int | None]:
         mapping.append(document_line)
         document_line += 1
     return mapping
+
+
+def numbered_text(text: str) -> tuple[str, list[int | None]]:
+    """The document as the model reads it: every document line numbered, annotations not (T-068).
+
+    The number is the line's own 1-based number in the document — the very value the model returns
+    in `line` — so nothing has to be counted, and a number that was **read** cannot be off by one.
+    The `[[section: ...]]` annotations keep their own line and carry no number, so they can never
+    be returned as a document line. Returns the copy and the prompt-line → document-line map.
+    """
+    labelled = labelled_text(text)
+    mapping = document_line_map(labelled)
+    rendered: list[str] = []
+    for content, document_line in zip(labelled.split("\n"), mapping, strict=True):
+        if document_line is None:
+            rendered.append(content)
+            continue
+        prefix = f"{document_line + 1:>4} |"
+        rendered.append(f"{prefix} {content}" if content else prefix)
+    return "\n".join(rendered), mapping
+
+
+def strip_line_numbers(prompt: str) -> str:
+    """The numbered prompt minus its numbers and annotation lines — byte-for-byte the document.
+
+    The proof `strip_section_labels` gives for the labelled copy, for the numbered one (T-068 R1).
+    """
+    kept = [
+        LINE_NUMBER_PREFIX.sub("", content)
+        for content in prompt.split("\n")
+        if not SECTION_LABEL_CONTENT.match(content)
+    ]
+    return "\n".join(kept)
 
 
 def document_line_bounds(full_text: str, line: int) -> tuple[int, int] | None:
@@ -818,10 +855,11 @@ def document_line_bounds(full_text: str, line: int) -> tuple[int, int] | None:
 def line_candidates(line: int, mapping: Sequence[int | None] = ()) -> list[int]:
     """The document lines a 1-based reference may mean, most likely first — labels never included.
 
-    The prompt asks the model not to count the annotation lines, so the reference is read as a
-    document line first. A model that counts them anyway is mapped through `mapping`, and each
-    reading also tolerates being off by one. An out-of-range reference yields no candidate, so the
-    caller falls back to the document itself rather than guessing a line.
+    The prompt prints each document line's own number, so the reference is read as a document line
+    first. A model that counts prompt lines instead (the printed number is right there, but the
+    fallback costs nothing) is mapped through `mapping`, and each reading also tolerates being off
+    by one. An out-of-range reference yields no candidate, so the caller falls back to the document
+    itself rather than guessing a line.
     """
     if line < 1:
         return []

@@ -11,8 +11,9 @@ from pydantic import BaseModel, Field
 from app.schemas.profile import Evidence
 
 LINE_DESCRIPTION = (
-    "The 1-based line number of the job-description line that states this item. Count the "
-    "document's own lines and do NOT count the [[section: ...]] annotation lines."
+    "The number printed beside the line of the job description that states this item, e.g. 12 for "
+    "a line shown as '12 | ...'. Read the number off; the [[section: ...]] annotation lines carry "
+    "no number."
 )
 
 

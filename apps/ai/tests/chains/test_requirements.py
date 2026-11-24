@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.catalog.seed import build_catalog
 from app.chains.requirements import RequirementsExtractionError, extract_requirements
-from app.chains.support import pages_from_documents, strip_section_labels
+from app.chains.support import numbered_text, pages_from_documents, strip_line_numbers
 from app.core.config import get_settings
 from app.db.models import LLMCall
 from app.db.session import async_session_factory
@@ -176,7 +176,7 @@ async def test_a_valid_extraction_resolves_every_span(
         canonicaliser=NO_CATALOGUE,
     )
 
-    assert requirements.prompt_versions == {"requirements": "p3"}
+    assert requirements.prompt_versions == {"requirements": "p4"}
     by_name = {skill.name: skill for skill in requirements.skills}
     assert set(by_name) == {"Python", "PostgreSQL", "Kafka", "Docker"}
     assert by_name["Python"].required is True
@@ -246,8 +246,11 @@ def test_the_structured_output_has_no_quote_or_evidence_field() -> None:
     assert dumped == {"name": "Python", "required": True, "min_years": None, "line": 4}
 
 
-def test_the_prompt_asks_for_a_line_and_never_a_quote() -> None:
-    assert "line number" in REQUIREMENTS_SYSTEM_PROMPT
+def test_the_prompt_prints_the_number_beside_the_line() -> None:
+    """T-068 R1: the model reads a number off; it must not be told to count one."""
+    assert "number printed beside" in REQUIREMENTS_SYSTEM_PROMPT
+    assert "Read the number off; do not count lines." in REQUIREMENTS_SYSTEM_PROMPT
+    assert "Count the document's own lines" not in REQUIREMENTS_SYSTEM_PROMPT
     assert "[[section: ...]]" in REQUIREMENTS_SYSTEM_PROMPT
     assert "verbatim quote" not in REQUIREMENTS_SYSTEM_PROMPT
     assert "Never quote the JD" in REQUIREMENTS_SYSTEM_PROMPT
@@ -256,6 +259,31 @@ def test_the_prompt_asks_for_a_line_and_never_a_quote() -> None:
     assert "must have" in REQUIREMENTS_SYSTEM_PROMPT
     assert "nice to have" in REQUIREMENTS_SYSTEM_PROMPT
     assert "completeness matters" in REQUIREMENTS_SYSTEM_PROMPT
+
+
+def test_the_number_beside_a_line_is_that_lines_own_number() -> None:
+    """The number the model sees is the line's own 1-based document number (T-068 R1)."""
+    prompt, mapping = numbered_text(JD)
+    lines = prompt.split("\n")
+    document = JD.split("\n")
+    assert len(lines) == len(mapping)
+
+    numbered = [(line, m) for line, m in zip(lines, mapping, strict=True) if m is not None]
+    for expected, (line, document_line) in enumerate(numbered, start=1):
+        assert document_line == expected - 1
+        content = document[expected - 1]
+        rendered = f"{expected:>4} | {content}" if content else f"{expected:>4} |"
+        assert line == rendered
+
+    # An annotation line keeps its own line and carries no number.
+    annotations = [line for line, m in zip(lines, mapping, strict=True) if m is None]
+    assert annotations
+    for line in annotations:
+        assert line.startswith("[[section: ")
+        assert not line.lstrip()[:1].isdigit()
+
+    # Stripping the numbers and the annotations returns the document, byte for byte.
+    assert strip_line_numbers(prompt) == JD
 
 
 async def test_a_requirement_without_a_line_reference_is_rejected(
@@ -300,10 +328,10 @@ async def test_a_name_the_jd_never_writes_is_dropped_and_named(
     assert not any("3+ years of Python" in warning for warning in result.warnings)
 
 
-async def test_a_miscounted_line_still_finds_the_name_in_the_document(
+async def test_a_wrong_line_number_still_finds_the_name_in_the_document(
     db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
 ) -> None:
-    """The reference is a hint: a wrong line must not lose a real requirement."""
+    """The reference is a hint: a wrong number must not lose a real requirement."""
     requirements = _valid_requirements()
     requirements.skills[0] = LLMSkillRequirement(name="Redis", required=True, line=1)
 
@@ -621,10 +649,10 @@ async def test_a_long_jd_is_cut_between_sections_and_says_so(
     )
 
 
-async def test_the_model_receives_the_labelled_jd(
+async def test_the_model_receives_the_numbered_jd(
     db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
 ) -> None:
-    """T-062's wiring on the JD side: the JD's own heading arrives as a section."""
+    """T-062 + T-068 R1: the JD's own heading arrives as a section, and every line is numbered."""
     model = FakeModel(_valid_requirements())
 
     await extract_requirements(
@@ -636,13 +664,18 @@ async def test_the_model_receives_the_labelled_jd(
     )
 
     sent = model.messages[-1].content
-    assert "[[section: Required]]" in sent
+    lines = sent.split("\n")
+    # The annotation is its own line and carries no number.
+    assert "[[section: Required]]" in lines
     # "Nice to have:" stays unlabelled: T-062's rule wants heading case (all caps or title case),
     # and "have" is a mixed-case content word — the detector invents no labels (manager-reviewed).
     assert "[[section: Nice to have]]" not in sent
-    # The body is the JD's own words, required/nice-to-have wording included.
-    assert strip_section_labels(sent) == JD
-    assert "Nice to have:\n- Kafka experience is a plus." in sent
+    # The body is the JD's own words, each beside its own line number.
+    assert "   1 | We are hiring a Backend Engineer." in lines
+    assert "   4 | - 3+ years of Python experience." in lines
+    assert "  10 | - Docker knowledge is preferred." in lines
+    assert "  12 | Minimum of 3 years of professional experience." in lines
+    assert strip_line_numbers(sent) == JD
 
 
 # --- the flag reconciliation (T-067) -------------------------------------------------------------

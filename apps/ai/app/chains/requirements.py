@@ -3,8 +3,10 @@
 Sibling of `extract_profile`: same section-aligned window (T-063), same section labels for the model
 (T-062), same schema discipline, same ledger. T-068 removed the model's copy step: the call returns
 the **complete requirement list with a flag and a line reference, no quotes**, and the code finds
-every span from the document's own text. The prompt still says `required` comes from the JD's own
-wording, and T-067 reconciles that verdict with a deterministic keyword scan of the same line.
+every span from the document's own text. The reference is a number the prompt **prints** beside each
+document line (T-068 R1), so the model reads it instead of counting it. The prompt still says
+`required` comes from the JD's own wording, and T-067 reconciles that verdict with a deterministic
+keyword scan of the same line.
 
 A missed requirement is a missed gap, so the deterministic catalogue scan reads the same window the
 model read: any catalogue skill in the JD that the model did not list is **added** from the
@@ -31,10 +33,9 @@ from app.chains.support import (
     RetryableFailure,
     chain_attempts,
     coverage_warning,
-    document_line_map,
     ensure_model_budget,
     exclusion_warning,
-    labelled_text,
+    numbered_text,
     pages_from_documents,
     read_window,
     record_model_call,
@@ -218,9 +219,8 @@ async def extract_requirements(
     catalogue = canonicaliser or await load_canonicaliser(db)
     scan = scan_document(window.text, catalogue, pages=pages)
 
-    labelled = labelled_text(window.text)
-    prompt_text = redact_text(labelled)
-    line_map = document_line_map(labelled)
+    prompt_body, line_map = numbered_text(window.text)
+    prompt_text = redact_text(prompt_body)
     chat_model = model or model_for(role)
     messages = requirements_messages(prompt_text)
     attempts = chain_attempts()
