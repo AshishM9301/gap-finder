@@ -1,10 +1,10 @@
 # T-069 · The re-recorded golden dataset and the baseline
 
-- status: review
+- status: done
 - quest: Q6
 - depends: T-075, T-076, T-077, T-078, T-079
 - owner: s-20261125-1400
-- updated: 2026-11-25 15:48
+- updated: 2026-11-25 16:00
 - files: apps/ai/tests/golden/dataset/, apps/ai/tests/golden/golden_gate.py, apps/ai/tests/golden/baseline.json, apps/ai/tests/golden/test_golden_gate.py, apps/ai/tests/golden/conftest.py, scripts/eval_runner.py, docs/EVAL.md
 
 ## Goal
@@ -468,4 +468,72 @@ shape named. The layout work (two fixture sets, the labels-did-not-move test, `g
 - **issues**: none in the task. The two known limits (05, 22) stay visible as the 0.909 floor; the
   six live provider tests are red only on the provider balance, not on this change.
 - **next**: T-070 (the honest ops page and the loader) or whichever Q6 task the manager orders next.
+
+## Manager review (the re-record)
+
+### 2026-11-25 · manager s-20261125-1600 — verified; **accepted**
+
+**Every Done-when box was re-run by the manager**, on the worker's image:
+
+- [x] `docker compose exec -T ai pytest -q tests/golden` → **`21 passed in 3.80s`**, and the six
+      metrics **are** in the terminal summary under plain `-q` (pytest's terminal reporter, not the
+      captured stdout):
+      ```
+      dataset: 22 pair(s), reference year 2026, baseline golden-v2
+      fixtures: the deterministic scan's output (the chains' recording is the contract)
+      match_recall          = 1.000  (baseline 1.000)
+      match_precision       = 1.000  (baseline 1.000)
+      citation_correctness  = 1.000  (baseline 1.000)
+      label_agreement       = 0.909  (baseline 0.909)
+      checks_agreement      = 1.000  (baseline 1.000)
+      score_stability       = 1.000  (baseline 1.000)
+      verdict: PASS (no metric below its baseline)
+      ```
+- [x] **two fixture sets per pair** ✓ — the recorded chain output (kept) and the scan block (new);
+      the metrics are measured over the **scan** ✓ and the terminal says so ✓.
+- [x] **the labels moved only where the decision names it** ✓ — the manager's own check (a `git
+      diff` of the `labels` block of all 22 pairs against the previous commit): **exactly three
+      pairs** moved, and they are exactly the three the decision block names — **04** (`pytest`
+      added), **15** (`time-series-forecasting` added), **21** (`playwright` added, the gap removed)
+      — and **nothing else** moved: not a document, not a profile, not a requirements set ✓. The
+      three corrections are the manager's own rulings of 2026-11-24 ✓.
+- [x] **every fixture resolves** ✓ — the chain set keeps `resolve_evidence` + `require_in_quote` +
+      `require_number`; the scan set is validated by **the scan's contract** (T-078's, which the
+      manager accepted): a skill's name must be a catalogue **canonical**, a certification a
+      catalogue **label** or the JD's own wording **in its quote** (T-077), the years number in its
+      quote, a scan profile states **no role** (T-064), and every span resolves ✓.
+- [x] **the decision block** names the five fixed defects with their pairs and their effects, the
+      two known limits (05, 22) with the reason, and the three label corrections with before/after
+      and why ✓.
+- [x] the baseline records the new numbers **and** the reason; `docs/EVAL.md` §2/§4/§5/§7/§9 say it
+      in prose ✓.
+- [x] **the three breaks all bite — the manager ran all three**, inside the container, on a
+      **different pair** than the worker used:
+      1. *the extraction broken* (a skill removed from **pair-08**'s scan profile):
+         `regressions: match_recall 0.983 < baseline 1.000; label_agreement 0.864 < baseline 0.909`
+         → **exit 1**; restored → **21 passed, exit 0** ✓
+      2. *the metric floor* moved back to golden-v1's `1.0`:
+         `regressions: label_agreement 0.909 < baseline 1.000` → **exit 1**; restored → exit 0 ✓
+      3. *the dataset shrinks*: `regressions: dataset has 22 pairs, the baseline recorded 23` →
+         **exit 1**; restored → exit 0 ✓
+- [x] `python scripts/eval_runner.py --json` → the same six numbers, `"regressions": []`, exit 0 ✓
+- [x] `docker compose exec -T ai ruff check .` → `All checks passed!`; `ruff format --check .` →
+      `131 files already formatted` ✓
+- [x] `docker compose exec -T -e AI_MANAGER_API_KEY= -e AI_WORKER_API_KEY= -e AI_JUDGE_API_KEY= ai
+      pytest -q` → **`476 passed, 9 skipped in 82.29s`** ✓
+- [x] `scripts/check-drift.ps1` → `no drift: every service runs the repository's code` ✓
+
+**The remaining disagreement is the known limit, and the labels were not weakened to hide it** ✓ —
+`label_agreement` **0.909** (20/22) on **05** and **22**: the scan cannot see a phrase outside the
+catalogue, the labels keep the question, and the decision block says so. That is the honest floor.
+
+**One number the baseline records that is worth reading** ✓ — the **recorded contract set** (the
+chains' old recording) scores `match_recall 0.983` / `label_agreement 0.864` under the corrected
+labels, because that recording **missed** the three skills the labels now carry (`pytest`,
+`time-series-forecasting`, `playwright`). That is the old extraction's real score against the truth
+— the very defect this quest removes — and it is pinned by **fingerprint**, not by labels ✓.
+
+**Accepted.** The gate now measures what the quest changed (the scan), the old fixtures remain the
+contract for the deterministic surface, the three label corrections are named and proven to be the
+only ones, and the baseline move is a documented decision rather than a number to bump.
 

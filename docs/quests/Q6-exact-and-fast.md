@@ -64,7 +64,7 @@ scorer, the bands or the gate's six checks.
 | T-078 | The scan's glue must produce a name the catalogue can resolve | done | T-064 |
 | T-079 | An input we do not have may not raise the score | done | T-064 |
 | T-080 | The report must not claim a seniority it did not read | ready | T-079 |
-| T-069 | The re-recorded golden dataset and the baseline | ready | T-075…T-079 |
+| T-069 | The re-recorded golden dataset and the baseline | done | T-075…T-079 |
 | T-070 | The honest ops page and the loader | ready | T-064 |
 | T-071 | The fast path: the narrative, `manager_fast`, the critique | ready | T-068 |
 | T-072 | The page must say what was not read | ready | T-063 |
@@ -163,3 +163,24 @@ checker. Everything downstream needs the evidence to carry its **context**, and 
   JD asks for) and **evidence the candidate uses the technology** on the profile side (holding the
   AWS certification *is* AWS experience). Any rule the scan applies to both sides is wrong on one of
   them — and the false gap it creates is the class this quest exists to remove.
+
+### The re-record (T-069, 2026-11-25) — the gate measures the scan now
+
+The gate replays **fixtures**, so it was blind to everything this quest changed. It now measures the
+**scan's own output** (`golden-v2`), and the chains' old recording stays as the **contract** for the
+deterministic surface, pinned by fingerprint:
+
+| metric | golden-v1 (the chains) | golden-v2 (the scan) |
+|---|---|---|
+| match_recall | 1.000 | **1.000** |
+| match_precision | 1.000 | **1.000** |
+| citation_correctness | 1.000 | **1.000** |
+| label_agreement | 1.000 | **0.909** (20/22) |
+| checks_agreement | 1.000 | **1.000** |
+| score_stability | 1.000 | **1.000** |
+
+The **0.909** is the honest floor: pairs **05** and **22** are the known `unmapped` limit — the scan
+cannot see a phrase outside the catalogue, the labels keep the question, and the labels were **not**
+weakened to hide it. The three **label corrections** (04, 15, 21) are named in the baseline's
+decision block, and a test proves they are the only ones that moved. The baseline's move is a
+**documented decision** (`docs/EVAL.md` §5), not a number to bump ✓.

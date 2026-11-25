@@ -608,6 +608,16 @@ gap-finder/
   are a record, not a gate). **T-080** carries the finding: the page still states *"Seniority delta
   **+1** — under the job's level"*, a claim the analysis cannot back, and the web does not render
   the warnings at all.
+  **T-069** is **done** (accepted 2026-11-25): the golden gate now measures the **scan's own
+  output** (`golden-v2`) and the chains' old recording stays as the **contract** for the
+  deterministic surface, pinned by SHA-256. Five metrics hold at **1.000** and `label_agreement` is
+  **0.909** (20/22) — the honest floor, on pairs **05** and **22**, the known `unmapped` limit; the
+  labels were **not** weakened to hide it. The three **label corrections** (04, 15, 21) are named in
+  the baseline's decision block, and the manager's own `git diff` proved they are the **only** labels
+  that moved (no document, profile or requirements set moved). All three deliberate breaks bite —
+  the manager ran them all, on a different pair than the worker used: the extraction broken
+  (`match_recall 0.983 < 1.000`), the metric floor moved (`label_agreement 0.909 < 1.000`), the
+  dataset shrunk (`22 pairs, the baseline recorded 23`) — each exits 1, and the restore exits 0.
 - **Q3 · Matching & score is complete** (`docs/quests/Q3-matching-and-score.md`): **T-030** (the
   skill catalogue) → **T-030b** (the course and certification coverage) → **T-030c** (the missing
   common skills) → **T-031** (canonicalisation + the matcher) → **T-032** (the score) → **T-033**
