@@ -1,10 +1,10 @@
 # T-076 · A certification's issuer must not become a skill
 
-- status: review
+- status: done
 - quest: Q6
 - depends: T-064
 - owner: s-20261125-0532
-- updated: 2026-11-25 05:32
+- updated: 2026-11-25 06:40
 - files: apps/ai/app/matching/canonicalise.py, apps/ai/app/analysis/certs.py, apps/ai/tests/matching/test_canonicalise.py
 
 ## Goal
@@ -108,7 +108,7 @@ they never had to have.
   dataset: only pair-13's `AWS`-in-cert-name hit is the issuer's own term.
 - The catalogue's issuers that *are* skills: `Amazon Web Services` → `amazon-web-services`. `Microsoft`,
   `CompTIA` and `Linux Foundation / CNCF` canonicalise to `None`, so nothing else can be suppressed.
-- **The manager's measurement (2026-11-25)** — the issuer list is **13**, not one. The catalogue's
+- **The manager's measurement (2026-11-25)** — the issuer list is **12**, not one. The catalogue's
   certifications whose issuer canonicalises to a catalogue skill: AWS Solutions Architect Associate,
   AWS Cloud Practitioner, AWS Machine Learning Specialty (**amazon-web-services**), GitHub Actions
   and GitHub Foundations (**github**), Databricks Certified Data Engineer Associate (**databricks**),
@@ -116,7 +116,8 @@ they never had to have.
   (**google-cloud-platform**), Oracle Certified Professional: Java SE 17 Developer
   (**oracle-database**), MongoDB Associate Developer (**mongodb**), Redis Certified Developer
   (**redis**), SnowPro Core Certification (**snowflake**). The rule must hold for all of them, not
-  only for AWS.
+  only for AWS. (The manager's first note said 13 and listed twelve — the count is **12**; the
+  list was always right.)
 
 - **`match_precision` cannot improve from this fix** (the brief's fourth box): it is
   `true_positive / found_matched`, and a phantom **requirement** with no profile match is a `missing`
@@ -243,6 +244,74 @@ neither creates a phantom skill.
 
 ## Manager review
 
+### 2026-11-25 · manager s-20261125-0640 — rework R1 verified; **accepted**
+
+**Every Done-when box was re-run by the manager**, on the image the worker rebuilt:
+
+- [x] `docker compose exec -T ai pytest -q tests/matching` → **`86 passed in 3.12s`**
+- [x] `docker compose exec -T ai pytest -q tests/matching tests/analysis` → **`126 passed in 19.98s`**
+- [x] `docker compose exec -T ai pytest -q tests/golden` → **`18 passed in 1.65s`**
+- [x] `docker compose exec -T -e AI_MANAGER_API_KEY= -e AI_WORKER_API_KEY= -e AI_JUDGE_API_KEY= ai
+      pytest -q` → **`451 passed, 9 skipped in 62.60s`** ✓ (the canonical run's 5 live failures are
+      the exhausted balance — **402** — as before)
+- [x] `ruff check .` → `All checks passed!`; `ruff format --check .` → `131 files already formatted`
+- [x] `scripts/check-drift.ps1` → `no drift: every service runs the repository's code`
+
+**One flake, investigated and dismissed.** One run showed
+`tests/queue/test_worker.py::test_a_long_handler_keeps_its_lease` failing. It is a **clock test**
+(a 3-second lease, a 1-second heartbeat, a 2.2-second handler, asserting the lease was renewed past
+`started + 3.5s`); it **passes alone** (`1 passed in 3.82s`) and **passes in the re-run** of the
+whole suite (`451 passed`). It lives in `tests/queue/`, and this task touched
+`matching/canonicalise.py` and one call site in `chains/requirements.py`. Not a regression.
+
+**The four rework items, checked one by one, with the manager's own probe** (written for the rework,
+not a re-run of the worker's cases):
+
+1. **The switch is the caller's decision** ✓ — `scan_document(..., suppress_issuer_skills: bool =
+   False)`, the **safe default**, and the flag is switched on at exactly **one** call site:
+   `apps/ai/app/chains/requirements.py` (the requirement list). The docstring says why.
+2. **The profile side keeps the evidence** ✓ — the manager's false-gap case, re-run:
+
+   ```
+   the CV : "Holds the AWS Certified Solutions Architect - Associate."   -> ['amazon-web-services']
+   the JD : "... is required. Amazon Web Services experience required."  -> ['amazon-web-services']
+   -> a false gap: NO
+   ```
+
+   and the requirement side for the same text is `[]` — the vendor is gone there and kept here ✓.
+3. **The two sides are tested apart** ✓ — the worker's parametrised test covers the **ten**
+   certifications whose name spells their issuer; the manager checked **all twelve** issuer-skill
+   certifications on both sides: ten are clean, and the two the worker named are **pre-existing
+   catalogue limits, not regressions** — `GitHub Actions` (the longest phrase wins, so the shorter
+   `github` alias is hidden on *both* sides) and `SnowPro Core Certification` (the name does not
+   spell its issuer, so the document says "Snowflake" nowhere). Neither changed with this task.
+   `Kubernetes` inside the CKA name stays on **both** sides ✓; the credential survives on both
+   sides ✓.
+4. **The proof is the scan probe, wired the way the live code wires it** ✓ — the manager's own probe
+   (the requirement side passes the flag, the profile side keeps the default):
+
+   | metric | terms | glue |
+   |---|---|---|
+   | match_recall | 1.000 | 0.983 |
+   | match_precision | 0.983 | 0.983 |
+   | citation_correctness | 1.000 | 1.000 |
+   | label_agreement | 0.727 | 0.682 |
+   | checks_agreement | 0.955 | 0.955 |
+   | score_stability | 1.000 | 1.000 |
+   | the pairs that disagree | `04,05,15,20,21,22` | `01,04,05,15,20,21,22` |
+
+   **13 is out** ✓, 03 and 14 agree ✓, 19 still fails `freshness` as it should ✓, and **all 93
+   spans** in the 22 pairs are still the document's own slice ✓.
+
+**One number in this file was the manager's and was wrong.** The first review said the catalogue has
+**13** certifications whose issuer is a skill and listed **twelve**; the count is **12** (measured
+again today). The list was right; the number was not. It is corrected in the research notes and in
+the review above — the rule's reach is unchanged.
+
+**The task is accepted.** The requirement side has no phantom, the profile side keeps the evidence,
+the credential reaches the gate on both sides, and the two are now **separately** testable. T-069's
+re-record can measure the scan-as-profile path without inheriting a false gap.
+
 ### 2026-11-25 · manager s-20261125-0040 — the requirement side is right; the **profile** side must not be
 
 **Every Done-when box was re-run by the manager.** The numbers below are the manager's own:
@@ -290,8 +359,8 @@ two sides are not the same:
   **keep it**.
 
 The manager's own probe, for **every** certification whose issuer canonicalises to a skill (the
-catalogue has 13: AWS SAA, AWS Cloud Practitioner, AWS ML Specialty, GitHub Actions, GitHub
-Foundations, Databricks, dbt, Google Cloud Associate, Oracle Java SE, MongoDB, Redis, Snowflake, …):
+catalogue has **12**: AWS SAA, AWS Cloud Practitioner, AWS ML Specialty, GitHub Actions, GitHub
+Foundations, Databricks, dbt, Google Cloud Associate, Oracle Java SE, MongoDB, Redis, Snowflake):
 
 ```
 the CV   : "Holds the AWS Certified Solutions Architect - Associate."     -> skills: []
@@ -320,7 +389,7 @@ that baseline is written.
    show `amazon-web-services` — the certification's name is the evidence, and the report's *"Why?"*
    shows it.
 3. **The two sides must be tested apart**, and the test must use a certification whose issuer *is* a
-   skill (AWS is enough, but the rule must hold for all 13): the **requirement** side has no
+   skill (AWS is enough, but the rule must hold for all **12**): the **requirement** side has no
    phantom; the **profile** side keeps the vendor; a technology named **separately** is a
    requirement on the JD side **and** evidence on the CV side; `Kubernetes` inside the CKA name
    stays on **both** sides.

@@ -59,7 +59,7 @@ scorer, the bands or the gate's six checks.
 | T-068 | One structured JD call: the complete requirement list | done | T-064 |
 | T-074 | A requirement listed twice must not be counted twice | ready | T-065 |
 | T-075 | A certification's evidence must carry its date | done | T-064 |
-| T-076 | A certification's issuer must not become a skill | ready | T-064 |
+| T-076 | A certification's issuer must not become a skill | done | T-064 |
 | T-077 | A certification we cannot name must be named, never counted as held | ready | T-064, T-065 |
 | T-078 | The scan's glue must produce a name the catalogue can resolve | ready | T-064 |
 | T-079 | An input we do not have may not raise the score | ready | T-064 |

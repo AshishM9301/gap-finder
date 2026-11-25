@@ -551,6 +551,15 @@ gap-finder/
   names a credential whose issuer is a skill), and the live product is safe today (the scan's only
   in-app caller is the **JD** side), but **T-069's re-record measures the scan-as-profile path** —
   so the suppression has to become the caller's decision before that baseline is written.
+  **T-076** is **done** (accepted 2026-11-25 after one rework): the vendor inside a certification's
+  name is **not a requirement** on the requirement side (pair 13's `missing` is now `[]`, its score
+  **100.0**, `label_agreement` **0.636 → 0.682**, pair 13 out of the disagree list) and **is
+  evidence** on the profile side (holding the AWS certification *is* AWS experience) — the
+  suppression is now the **caller's** decision (`scan_document(..., suppress_issuer_skills=False)`
+  by default, `True` at the one in-app call site, the JD side). The manager's own probe, on both
+  sides: the false gap is **gone**, `Kubernetes` inside the CKA name stays on both sides, the
+  credential reaches the gate on both sides, and all **93** spans in the 22 pairs are still the
+  document's own slice.
 - **Q3 · Matching & score is complete** (`docs/quests/Q3-matching-and-score.md`): **T-030** (the
   skill catalogue) → **T-030b** (the course and certification coverage) → **T-030c** (the missing
   common skills) → **T-031** (canonicalisation + the matcher) → **T-032** (the score) → **T-033**
