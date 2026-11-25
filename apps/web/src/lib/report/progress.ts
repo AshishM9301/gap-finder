@@ -13,7 +13,12 @@ import type { JobPhase, ProgressState, ProgressStep } from "./view.ts";
  * waiting and the model never reads `Date.now()` itself.
  */
 
-/** The product's own stages, in the order the pipeline emits them (T-023's pipeline). */
+/**
+ * The product's own stages, in the order the pipeline emits them — the six `context.emit` stage
+ * names in `apps/ai/app/services/pipeline.py` (`parsed-text`, `extract_profile`,
+ * `extract_requirements`, `match`, `score`, `report`). `starting` and `done` are not stages: the
+ * queue's preamble and the terminal tick, which `stageRows` filters out.
+ */
 export const ANALYSIS_STAGES = [
   { step: "parsed-text", label: "Reading the document" },
   { step: "extract_profile", label: "Extracting your experience" },
@@ -23,8 +28,19 @@ export const ANALYSIS_STAGES = [
   { step: "report", label: "Writing the report" },
 ] as const;
 
-/** Nothing has arrived for this long → the page says so instead of looking frozen. */
-export const STALLED_AFTER_MS = 20_000;
+/**
+ * One analysis on a resume-shaped document now takes about this long (T-070's measurement; Q6's
+ * acceptance target is **under a minute**, not the five-minute extraction T-049 was built around).
+ * The loader's timings are sized against it.
+ */
+export const MEASURED_JOB_MS = 26_000;
+
+/**
+ * Nothing has arrived for this long **within the current stage** → the page says so instead of
+ * looking frozen. It must stay **below** `MEASURED_JOB_MS`: a threshold longer than the job it
+ * describes could only speak after the job had already finished. `progress.test.ts` asserts it.
+ */
+export const STALLED_AFTER_MS = 8_000;
 
 /** The events that are not stages: the queue's preamble, and the terminal ticks. */
 const EXTRA_LABELS: Record<string, string> = {
@@ -125,6 +141,14 @@ export function stageLabel(step: string): string {
   return ANALYSIS_STAGES.find((stage) => stage.step === step)?.label ?? EXTRA_LABELS[step] ?? step;
 }
 
+/** 1-based position of a pipeline step in the product's list; an unknown step reads as the first. */
+function stagePosition(step: string): number {
+  return Math.max(
+    1,
+    ANALYSIS_STAGES.findIndex((stage) => stage.step === step) + 1,
+  );
+}
+
 export function formatAgo(ms: number): string {
   if (!Number.isFinite(ms) || ms < 0) {
     return "just now";
@@ -197,11 +221,17 @@ export function progressView(state: ProgressState, options: ProgressOptions): Pr
   const current = rows.find((row) => row.state === "current") ?? null;
   const percent = Math.max(0, Math.min(100, Math.round(options.percent)));
 
-  const stageIndex = current
-    ? ANALYSIS_STAGES.findIndex((stage) => stage.step === current.step) + 1
-    : ANALYSIS_STAGES.length;
+  // The count is the stage the user is **in**: the current one, or — between stages — the last one
+  // that emitted. Before the first event it is the first stage, never the last: a queued job that
+  // says "step 6 of 6" is the same lie as a progress bar that starts full.
   const total = ANALYSIS_STAGES.length;
-  const stepLabel = `step ${Math.max(1, Math.min(stageIndex, total))} of ${total}`;
+  let position = 1;
+  if (current !== null) {
+    position = stagePosition(current.step);
+  } else if (rows.length > 0) {
+    position = stagePosition(rows[rows.length - 1].step);
+  }
+  const stepLabel = `step ${Math.min(position, total)} of ${total}`;
 
   const stalled = current !== null && options.now - current.at >= STALLED_AFTER_MS;
 

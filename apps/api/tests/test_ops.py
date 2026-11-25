@@ -1,4 +1,5 @@
-"""The `/ops` relay: the ai aggregate and the job drill-down, pass-through only."""
+"""The `/ops` relay: the ai aggregate (spend + the scan's diagnostics) and the job drill-down,
+pass-through only."""
 
 import uuid
 from typing import Any
@@ -47,6 +48,19 @@ USAGE = {
             "cost_usd": 0,
         }
     ],
+    # T-070: the scan's own counters and rates — no text, and not per model.
+    "scan": {
+        "scans": 2,
+        "requirements": 10,
+        "catalogue_hits": 9,
+        "matched": 6,
+        "ambiguous": 1,
+        "tokens": 8,
+        "unmatched_tokens": 2,
+        "catalogue_hit_rate": 0.9,
+        "ambiguity_rate": 0.1667,
+        "unmatched_token_rate": 0.25,
+    },
 }
 
 JOB = {
@@ -106,6 +120,27 @@ async def test_usage_is_relayed_with_its_window(
     assert response.status_code == 200
     assert response.json() == USAGE
     assert dispatch.calls == [("2026-01-01T00:00:00Z", "m")]
+
+
+async def test_the_scan_diagnostics_are_relayed_untouched(
+    client: httpx.AsyncClient, dispatch: FakeOpsDispatch
+) -> None:
+    body = (await client.get("/api/v1/ops/usage")).json()
+
+    # The api does not reshape the ai's numbers: same counts, same rates, no text.
+    assert body["scan"] == USAGE["scan"]
+    assert set(body["scan"]) == {
+        "scans",
+        "requirements",
+        "catalogue_hits",
+        "matched",
+        "ambiguous",
+        "tokens",
+        "unmatched_tokens",
+        "catalogue_hit_rate",
+        "ambiguity_rate",
+        "unmatched_token_rate",
+    }
 
 
 async def test_the_job_drilldown_is_relayed(

@@ -93,6 +93,24 @@ export interface OpsStepRow {
   cost_usd: number;
 }
 
+/**
+ * The deterministic scan's own counters (T-070). Counts and ratios only — the ai service never
+ * sends a term, a span or a sentence. The rates are `null` when the denominator is zero, so the
+ * page can say "not measured yet" instead of inventing 0 %.
+ */
+export interface OpsScan {
+  scans: number;
+  requirements: number;
+  catalogue_hits: number;
+  matched: number;
+  ambiguous: number;
+  tokens: number;
+  unmatched_tokens: number;
+  catalogue_hit_rate: number | null;
+  ambiguity_rate: number | null;
+  unmatched_token_rate: number | null;
+}
+
 export interface OpsUsage {
   since: string;
   until: string;
@@ -107,6 +125,8 @@ export interface OpsUsage {
   };
   by_model: OpsModelRow[];
   by_step: OpsStepRow[];
+  /** The scan block arrived with T-070; an ai service from before it does not send one. */
+  scan?: OpsScan;
 }
 
 /** The ai service's per-job run view, relayed by the api (numbers and pointers only). */

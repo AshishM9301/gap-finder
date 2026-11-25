@@ -1,8 +1,11 @@
-import type { OpsJobView, OpsUsage } from "@/lib/api/client";
+import type { OpsJobView, OpsScan, OpsUsage } from "@/lib/api/client";
 
 /**
  * The /ops view model. Tokens and calls are the primary figures — the price table is `0`
  * ("unknown") until the operator sets it, so the page never prints a fake "$0.00 spent".
+ *
+ * The scan block is the second figure set (T-070): its three rates have a denominator that may be
+ * zero, and `null` means "nothing to divide by", which the page prints as "—", never as 0 %.
  */
 
 export type OpsWindow = "24h" | "7d" | "today";
@@ -45,6 +48,68 @@ export function costLabel(usage: OpsUsage): string {
 
 export function isEmpty(usage: OpsUsage): boolean {
   return usage.totals.calls === 0 || usage.by_model.length === 0;
+}
+
+/** A rate the ai service computed, as a percentage — or "—" when the denominator was zero. */
+export function rateLabel(rate: number | null | undefined): string {
+  if (rate === null || rate === undefined) return "—";
+  return `${(rate * 100).toFixed(1)}%`;
+}
+
+export interface ScanRate {
+  /** The percentage, or "—" when nothing was measured. */
+  value: string;
+  /** The counts behind it, so the ratio can be checked at a glance. */
+  hint: string;
+}
+
+export interface ScanView {
+  /** False when the window holds no scan rows — the page says so instead of printing 0 of 0. */
+  available: boolean;
+  scans: string;
+  requirements: string;
+  catalogueHit: ScanRate;
+  ambiguity: ScanRate;
+  unmatched: ScanRate;
+}
+
+/**
+ * The scan's four diagnostics, formatted. Every number is the ai service's; nothing is derived
+ * here except the percentage string. An ai service older than T-070 sends no block at all, and
+ * that reads exactly like an empty window.
+ */
+export function scanView(scan: OpsScan | undefined): ScanView {
+  const scans = scan?.scans ?? 0;
+  const requirements = scan?.requirements ?? 0;
+  const catalogueHits = scan?.catalogue_hits ?? 0;
+  const matched = scan?.matched ?? 0;
+  const ambiguous = scan?.ambiguous ?? 0;
+  const tokens = scan?.tokens ?? 0;
+  const unmatched = scan?.unmatched_tokens ?? 0;
+
+  return {
+    available: scans > 0,
+    scans: formatCount(scans),
+    requirements: formatCount(requirements),
+    catalogueHit: {
+      value: rateLabel(scan?.catalogue_hit_rate),
+      hint: `${formatCount(catalogueHits)} of ${formatCount(
+        requirements,
+      )} requirements the catalogue named`,
+    },
+    ambiguity: {
+      value: rateLabel(scan?.ambiguity_rate),
+      hint: `${formatCount(ambiguous)} of ${formatCount(
+        matched,
+      )} matched skills needed a judgement`,
+    },
+    unmatched: {
+      value: rateLabel(scan?.unmatched_token_rate),
+      hint: `${formatCount(unmatched)} of ${formatCount(
+        tokens,
+      )} resume terms outside the catalogue`,
+    },
+  };
 }
 
 export interface ModelRow {

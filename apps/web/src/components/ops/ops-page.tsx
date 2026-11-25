@@ -8,11 +8,13 @@ import {
   drilldownView,
   isEmpty,
   modelRows,
+  scanView,
   stepRows,
   totalsView,
   windowLabel,
   windowSince,
   type OpsWindow,
+  type ScanView,
 } from "@/lib/ops/view";
 
 const WINDOWS: OpsWindow[] = ["24h", "7d", "today"];
@@ -95,6 +97,47 @@ function Drilldown({
           ))}
         </ul>
       ) : null}
+    </section>
+  );
+}
+
+/**
+ * The scan's own quality (T-070): four counts and three rates, never a term. It is a separate
+ * section from the ledger because it is a different question — *how well did the scan place what
+ * the JD asked for?* — and because it survives the extraction calls leaving the ledger.
+ */
+function ScanSection({ view }: Readonly<{ view: ScanView }>) {
+  return (
+    <section className="rounded-2xl border border-(--line) bg-white/60 p-5">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="text-sm font-semibold uppercase tracking-[0.15em] text-(--muted)">
+          Scan diagnostics
+        </h2>
+        <p className="text-xs text-(--muted)">Counts and ratios only — no document text.</p>
+      </div>
+      {view.available ? (
+        <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <Card label="Scans" value={view.scans} hint="one row per analysis" />
+          <Card label="Requirements" value={view.requirements} />
+          <Card
+            label="Catalogue hit rate"
+            value={view.catalogueHit.value}
+            hint={view.catalogueHit.hint}
+          />
+          <Card
+            label="Ambiguity rate"
+            value={view.ambiguity.value}
+            hint={view.ambiguity.hint}
+          />
+          <Card
+            label="Unmatched terms"
+            value={view.unmatched.value}
+            hint={view.unmatched.hint}
+          />
+        </div>
+      ) : (
+        <p className="mt-2 text-sm text-(--muted)">No scan diagnostics in this window.</p>
+      )}
     </section>
   );
 }
@@ -234,7 +277,7 @@ export function OpsPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <p className="text-sm text-(--muted)">
-          Local operator view — tokens, failures and latency over the ledger. No user content.
+          Local operator view — spend, latency and the scan&apos;s own quality. No user content.
         </p>
         <div className="flex gap-2" role="group" aria-label="Window">
           {WINDOWS.map((kind) => (
@@ -267,6 +310,8 @@ export function OpsPage() {
       ) : null}
 
       {usageQuery.isPending ? <p className="text-sm text-(--muted)">Loading…</p> : null}
+
+      {usage ? <ScanSection view={scanView(usage.scan)} /> : null}
 
       {usage && isEmpty(usage) ? (
         <section className="rounded-2xl border border-(--line) bg-white/60 p-6">

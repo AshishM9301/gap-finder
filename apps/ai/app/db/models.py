@@ -1,7 +1,8 @@
 """SQLAlchemy models for the ai-owned tables.
 
-This task creates only `llm_calls` (docs/DATA_MODEL.md §2). The other ai tables arrive with their
-own tasks.
+The ledger (`llm_calls`), the runtime protocol (`tasks`, `task_reports`, `task_verifications`,
+`decisions`), the deterministic scan's PII-free counters (`scan_diagnostics`) and the report row
+(`analyses`). Each table arrives with its own task.
 """
 
 import uuid
@@ -158,6 +159,53 @@ class Decision(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+
+
+class ScanDiagnostics(Base):
+    """The scan's own quality, as **counts** — never a term, a span or a sentence (T-070).
+
+    One row per analysis, written by the scan's caller
+    (`observability.usage.record_scan_diagnostics`). The columns are the numerators and
+    denominators of the three rates `/admin/usage` reports; the rates themselves are computed on
+    read, so the formula can never drift from the counters. The CHECK constraints are the privacy
+    promise in the schema: a count cannot become a text.
+    """
+
+    __tablename__ = "scan_diagnostics"
+    __table_args__ = (
+        CheckConstraint(
+            "catalogue_hits >= 0 and catalogue_hits <= requirements",
+            name="ck_scan_diagnostics_catalogue_hits",
+        ),
+        CheckConstraint(
+            "matched >= 0 and matched <= requirements", name="ck_scan_diagnostics_matched"
+        ),
+        CheckConstraint(
+            "ambiguous >= 0 and ambiguous <= matched", name="ck_scan_diagnostics_ambiguous"
+        ),
+        CheckConstraint(
+            "unmatched_tokens >= 0 and unmatched_tokens <= tokens",
+            name="ck_scan_diagnostics_unmatched_tokens",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    job_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), index=True
+    )
+    #: Requirement rows the match table carried (matched + missing + requirement-side unmapped).
+    requirements: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    #: Of those, the rows the catalogue itself could name — a `wording` row is not one.
+    catalogue_hits: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    #: Of those, the rows the profile satisfied.
+    matched: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    #: Of the matched rows, the spans the ambiguity triage had to judge (T-066).
+    ambiguous: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    #: The profile-side terms the matcher examined (a skill listed twice is one term).
+    tokens: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    #: Of those, the terms the catalogue could not name — the 350-skill limit, counted.
+    unmatched_tokens: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
 
 
 class Analysis(Base):

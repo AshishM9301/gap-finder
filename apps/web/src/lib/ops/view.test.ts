@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import type { OpsJobView, OpsUsage } from "@/lib/api/client";
+import type { OpsJobView, OpsScan, OpsUsage } from "@/lib/api/client";
 
 import {
   costLabel,
@@ -11,6 +11,7 @@ import {
   isEmpty,
   latencyLabel,
   modelRows,
+  scanView,
   stepRows,
   totalsView,
   windowLabel,
@@ -167,6 +168,54 @@ test("the step rows keep the ledger's order and show the p95", () => {
   assert.equal(rows[1].failureRate, "100.0%");
 });
 
+const SCAN: OpsScan = {
+  scans: 2,
+  requirements: 10,
+  catalogue_hits: 9,
+  matched: 6,
+  ambiguous: 1,
+  tokens: 8,
+  unmatched_tokens: 2,
+  catalogue_hit_rate: 0.9,
+  ambiguity_rate: 0.1667,
+  unmatched_token_rate: 0.25,
+};
+
+test("the scan's rates are percentages with their counts behind them", () => {
+  const view = scanView(SCAN);
+
+  assert.equal(view.available, true);
+  assert.equal(view.scans, "2");
+  assert.equal(view.requirements, "10");
+  assert.equal(view.catalogueHit.value, "90.0%");
+  assert.equal(view.catalogueHit.hint, "9 of 10 requirements the catalogue named");
+  assert.equal(view.ambiguity.value, "16.7%");
+  assert.equal(view.ambiguity.hint, "1 of 6 matched skills needed a judgement");
+  assert.equal(view.unmatched.value, "25.0%");
+  assert.equal(view.unmatched.hint, "2 of 8 resume terms outside the catalogue");
+});
+
+test("no scan rows reads as no measurement, never as zero per cent", () => {
+  const view = scanView(undefined);
+
+  assert.equal(view.available, false);
+  assert.equal(view.catalogueHit.value, "—");
+  assert.equal(view.ambiguity.value, "—");
+  assert.equal(view.unmatched.value, "—");
+});
+
+test("a zero denominator is a dash, not 0 %", () => {
+  const view = scanView({
+    ...SCAN,
+    requirements: 0,
+    catalogue_hits: 0,
+    catalogue_hit_rate: null,
+  });
+
+  assert.equal(view.catalogueHit.value, "—");
+  assert.equal(view.catalogueHit.hint, "0 of 0 requirements the catalogue named");
+});
+
 test("an empty window is said, not crashed", () => {
   const empty: OpsUsage = {
     ...USAGE,
@@ -200,6 +249,7 @@ test("the ops view carries only numbers: a document marker never appears", () =>
     totals: totalsView(USAGE),
     models: modelRows(USAGE),
     steps: stepRows(USAGE),
+    scan: scanView(SCAN),
     job: drilldownView(JOB_VIEW),
   });
 

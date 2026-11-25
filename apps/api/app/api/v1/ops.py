@@ -1,8 +1,9 @@
-"""The `/ops` relay: the ai service's spend/latency aggregate and the per-job drill-down.
+"""The `/ops` relay: the ai service's usage aggregate and the per-job drill-down.
 
 The browser never talks to the ai service (`AD-006d`); this route is the same-origin path the
-operator's page uses. It exposes numbers only — the ledger has no document text and the admin run
-view is pointers and counts.
+operator's page uses. It exposes numbers only — the ledger has no document text, the scan's
+diagnostics are counts and ratios (T-070), and the admin run view is pointers and counts. The
+relay is a pass-through: the payload's shape belongs to the ai service and is not re-typed here.
 """
 
 from typing import Any

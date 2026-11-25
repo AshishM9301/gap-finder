@@ -15,6 +15,7 @@ from app.db.models import (
     Analysis,
     Decision,
     LLMCall,
+    ScanDiagnostics,
     Task,
     TaskReport,
     TaskVerification,
@@ -166,13 +167,26 @@ def _failures():
     return func.count().filter(~LLMCall.ok)
 
 
+def _ratio(numerator: int, denominator: int) -> float | None:
+    """A share, or `None` when nothing happened — never a fake 0 % or 100 %."""
+    if denominator == 0:
+        return None
+    return round(numerator / denominator, 4)
+
+
 @router.get("/usage")
 async def usage(
     since: datetime | None = None,
     model: str | None = None,
     db: AsyncSession = Depends(get_session),
 ) -> dict:
-    """Spend, tokens, failures and latency over a window — per model and per step.
+    """Spend, tokens, failures and latency over a window — plus the scan's own quality.
+
+    Two blocks, two sources. The ledger gives spend per model and per step. The `scan` block gives
+    the deterministic scan's outcome as **counts and ratios only** (T-070): the catalogue hit rate
+    on the requirement side, the ambiguity rate on the matched side, the unmatched-token rate on
+    the profile side, and the requirement count. It has no text column, and it is not per model —
+    the `model` filter applies to the ledger only.
 
     Numbers only: the ledger has no document text, and this view must not become a user-data view.
     """
@@ -261,6 +275,34 @@ async def usage(
         for row in by_step_rows
     ]
 
+    scan_row = (
+        await db.execute(
+            select(
+                func.count().label("scans"),
+                func.coalesce(func.sum(ScanDiagnostics.requirements), 0).label("requirements"),
+                func.coalesce(func.sum(ScanDiagnostics.catalogue_hits), 0).label("catalogue_hits"),
+                func.coalesce(func.sum(ScanDiagnostics.matched), 0).label("matched"),
+                func.coalesce(func.sum(ScanDiagnostics.ambiguous), 0).label("ambiguous"),
+                func.coalesce(func.sum(ScanDiagnostics.tokens), 0).label("tokens"),
+                func.coalesce(func.sum(ScanDiagnostics.unmatched_tokens), 0).label(
+                    "unmatched_tokens"
+                ),
+            ).where(
+                ScanDiagnostics.created_at >= window_start,
+                ScanDiagnostics.created_at <= until,
+            )
+        )
+    ).one()
+    scan_counts = {
+        "scans": int(scan_row.scans),
+        "requirements": int(scan_row.requirements),
+        "catalogue_hits": int(scan_row.catalogue_hits),
+        "matched": int(scan_row.matched),
+        "ambiguous": int(scan_row.ambiguous),
+        "tokens": int(scan_row.tokens),
+        "unmatched_tokens": int(scan_row.unmatched_tokens),
+    }
+
     total_cost = round(sum(entry["cost_usd"] for entry in by_model), 6)
     return {
         "since": window_start.isoformat(),
@@ -276,4 +318,12 @@ async def usage(
         },
         "by_model": by_model,
         "by_step": by_step,
+        "scan": {
+            **scan_counts,
+            "catalogue_hit_rate": _ratio(
+                scan_counts["catalogue_hits"], scan_counts["requirements"]
+            ),
+            "ambiguity_rate": _ratio(scan_counts["ambiguous"], scan_counts["matched"]),
+            "unmatched_token_rate": _ratio(scan_counts["unmatched_tokens"], scan_counts["tokens"]),
+        },
     }

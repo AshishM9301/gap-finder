@@ -6,6 +6,7 @@ import {
   ANALYSIS_STAGES,
   BAR_SHIMMER,
   BAR_TRANSITION,
+  MEASURED_JOB_MS,
   ROW_CLASS,
   STALLED_AFTER_MS,
   formatAgo,
@@ -88,6 +89,38 @@ test("the step count is the stage, not the percent", () => {
 
   assert.equal(view.stepLabel, "step 2 of 6");
   assert.equal(ANALYSIS_STAGES.length, 6);
+});
+
+test("the stages are the pipeline's own six, in the order it emits them", () => {
+  assert.deepEqual(
+    ANALYSIS_STAGES.map((stage) => stage.step),
+    ["parsed-text", "extract_profile", "extract_requirements", "match", "score", "report"],
+  );
+});
+
+test("the stall threshold is shorter than the job it describes", () => {
+  // The page must not wait longer than a whole analysis to say a stage is slow: the sentence would
+  // only be true after the job had already finished (T-070).
+  assert.ok(
+    STALLED_AFTER_MS < MEASURED_JOB_MS,
+    `a ${STALLED_AFTER_MS} ms stall against a ${MEASURED_JOB_MS} ms job speaks too late`,
+  );
+});
+
+test("a queued job counts from the first stage, not the last", () => {
+  const waiting = progressView(state([]), { now: 0, percent: 0, phase: "queued" });
+
+  assert.equal(waiting.stepLabel, "step 1 of 6");
+});
+
+test("between stages the count is the stage just finished", () => {
+  const between = progressView(
+    state([step(1, "parsed-text", "ok"), step(2, "extract_profile", "ok")]),
+    { now: 0, percent: 65, phase: "running" },
+  );
+
+  assert.equal(between.current, null);
+  assert.equal(between.stepLabel, "step 2 of 6");
 });
 
 test("the current step is named, and a stall gets a fixed sentence", () => {
