@@ -77,6 +77,65 @@
     "min_years": null,
     "certifications": []
   },
+  "scan": {
+    "level": null,
+    "profile": {
+      "skills": [
+        {
+          "name": "go",
+          "quote": "Go"
+        },
+        {
+          "name": "docker",
+          "quote": "Docker"
+        },
+        {
+          "name": "kubernetes",
+          "quote": "Kubernetes"
+        },
+        {
+          "name": "helm",
+          "quote": "Helm"
+        }
+      ],
+      "roles": [],
+      "years": {
+        "value": 6,
+        "quote": "six years"
+      },
+      "certifications": []
+    },
+    "requirements": {
+      "skills": [
+        {
+          "name": "Go",
+          "required": true,
+          "min_years": null,
+          "quote": "Go"
+        },
+        {
+          "name": "Kubernetes",
+          "required": true,
+          "min_years": null,
+          "quote": "Kubernetes"
+        },
+        {
+          "name": "Helm",
+          "required": true,
+          "min_years": null,
+          "quote": "Helm"
+        },
+        {
+          "name": "Rust",
+          "required": false,
+          "min_years": null,
+          "quote": "Rust"
+        }
+      ],
+      "min_years": null,
+      "certifications": []
+    }
+  },
   "labels": {
     "skills_held": [
       "go",

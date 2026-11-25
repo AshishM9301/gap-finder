@@ -1,4 +1,4 @@
-"""T-043: the golden gate — replay hand-labelled pairs through the deterministic surface.
+"""T-043/T-069: the golden gate — replay hand-labelled pairs through the deterministic surface.
 
 The chains are the only non-deterministic part of the product, so the dataset stores their
 **recorded output**: a candidate profile and a requirements set, in the chains' own shape (a
@@ -6,18 +6,32 @@ quote that resolves into the document). The gate replays those fixtures through 
 must not drift: the canonicaliser, the matcher, the scorer, the certification report, the
 learning plan, the report builder and the six checks (T-031 … T-035).
 
+**T-069 added a second fixture set to every pair** — the deterministic scan's own output
+(`scan_document` → `profile_from_scan`, T-064 … T-079, re-recorded from the same documents). The
+gate **measures the scan set**; the chains' recorded output stays as the **contract** for the
+deterministic surface, its fingerprints committed in the baseline, so a change to the matcher,
+scorer, plan or report still shows up on the input the original gate was built on. A scan fixture
+is recorded by the scan and never by hand: its skill `name` is a catalogue **canonical** and its
+citation is the evidence span (T-078), so the chain's name-in-quote rule applies to the chain
+fixtures only. A test re-runs the scan over every pair and refuses a fixture that is not its
+output, so a catalogue or scan change cannot leave a stale recording behind.
+
 Nothing here calls a model, opens a socket or reads the database. The catalogue is the committed
 one (`build_catalog()`), so the gate is free and offline — which is the whole point: a check that
 needs a provider key is a nightly job, not a build gate.
 
 The **labels are the truth and the fixtures are the extraction**. A fixture that misses a skill
 the labels say the CV has costs recall; a fixture that invents one costs precision; a fixture
-whose JD quote does not contain the requirement costs citation correctness. That is why the
-labels are written by hand, independently of what the fixtures contain.
+whose JD quote does not contain the requirement costs citation correctness. A hand label the
+document's own text contradicts may be corrected — named in the baseline's decision block — but
+the labels never move to fit a fixture.
 """
 
 from __future__ import annotations
 
+import dataclasses
+import functools
+import hashlib
 import json
 import re
 import uuid
@@ -27,12 +41,17 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from app.analysis.certs import catalogue_certs, certification_report
+from app.analysis.certs import (
+    catalogue_cert_terms,
+    catalogue_certs,
+    certification_report,
+)
 from app.analysis.narrative import Narrative
 from app.analysis.plan import build_learning_plan
 from app.analysis.report import build_report
 from app.analysis.seniority import seniority_delta
 from app.catalog.seed import build_catalog
+from app.chains.requirements import flag_signal
 from app.chains.support import (
     EvidenceError,
     Page,
@@ -41,8 +60,14 @@ from app.chains.support import (
     resolve_evidence,
 )
 from app.evaluation.checks import CHECK_NAMES, GateContext, evaluate
-from app.matching.canonicalise import Canonicaliser
+from app.matching.canonicalise import (
+    Canonicaliser,
+    ScanError,
+    profile_from_scan,
+    scan_document,
+)
 from app.matching.matcher import MatchError, build_match_table
+from app.parsers.base import detect_sections
 from app.schemas.profile import (
     CandidateProfile,
     Certification,
@@ -217,6 +242,263 @@ def _requirements(payload: Mapping[str, Any], jd_text: str, artifact: str) -> Re
     )
 
 
+# --- the scan's output: the measured fixture set (T-069) ---------------------------------------
+
+
+@dataclass(frozen=True)
+class ScanFixture:
+    """What the deterministic scan read out of one pair — the extraction the gate measures."""
+
+    profile: CandidateProfile
+    requirements: Requirements
+    level: int | None
+
+
+def _page(text: str, artifact: str) -> Page:
+    return Page(text=text, start=0, end=len(text), source=artifact, number=1)
+
+
+def _quote(text: str, evidence: Evidence) -> str:
+    return text[evidence.char_start : evidence.char_end]
+
+
+def _number(value: float) -> int | float:
+    return int(value) if float(value).is_integer() else value
+
+
+def scan_fixture(
+    cv_text: str,
+    jd_text: str,
+    *,
+    cv_artifact: str,
+    jd_artifact: str,
+    canonicaliser: Canonicaliser,
+    catalogue_rows: Sequence[Mapping[str, Any]],
+) -> ScanFixture:
+    """The pair's documents through the product's scan glue — the re-record's one source of truth.
+
+    The profile side is `profile_from_scan`: skills by canonical, certifications by the catalogue's
+    label, years and the span that states them (T-064/T-077/T-078). The requirement side is the
+    same scan read with `suppress_issuer_skills=True` (T-076), the document's own terms as the names
+    (what `_add_unlisted_skills` writes, T-068), and the flag reconciliation's verdict on each span
+    (T-067). The CV's level rides separately: the profile has no level field, and `seniority_delta`
+    takes the scan's reading as an explicit hint (T-079).
+    """
+    certificates = catalogue_cert_terms(catalogue_rows)
+    cv_scan = scan_document(
+        cv_text, canonicaliser, pages=[_page(cv_text, cv_artifact)], certificates=certificates
+    )
+    jd_scan = scan_document(
+        jd_text,
+        canonicaliser,
+        pages=[_page(jd_text, jd_artifact)],
+        certificates=certificates,
+        suppress_issuer_skills=True,
+    )
+    try:
+        profile = profile_from_scan(cv_scan)
+    except ScanError as error:
+        raise DatasetError("the scan found no stated years in a CV") from error
+    profile = profile.model_copy(update={"prompt_versions": {"profile": "scan-fixture"}})
+
+    sections = detect_sections(jd_text)
+    skills: list[SkillRequirement] = []
+    for item in jd_scan.skills:
+        signal = flag_signal(jd_text, item.evidence, sections)
+        skills.append(
+            SkillRequirement(
+                name=item.term,
+                required=signal.required if signal is not None else True,
+                evidence=item.evidence,
+            )
+        )
+    certifications: list[CertificationRequirement] = []
+    for item in jd_scan.certifications:
+        signal = flag_signal(jd_text, item.evidence, sections)
+        certifications.append(
+            CertificationRequirement(
+                name=item.name,
+                required=signal.required if signal is not None else True,
+                evidence=item.evidence,
+            )
+        )
+    requirements = Requirements(
+        skills=skills,
+        min_years=(
+            MinimumYears(value=jd_scan.years.value, evidence=jd_scan.years.evidence)
+            if jd_scan.years is not None
+            else None
+        ),
+        certifications=certifications,
+        prompt_versions={"requirements": "scan-fixture"},
+    )
+    return ScanFixture(profile=profile, requirements=requirements, level=cv_scan.level)
+
+
+def scan_payload(fixture: ScanFixture, cv_text: str, jd_text: str) -> dict[str, Any]:
+    """The JSON block a pair commits for its scan fixture — every quote is an evidence span."""
+    profile = fixture.profile
+    years = profile.years
+    min_years = fixture.requirements.min_years
+    return {
+        "level": fixture.level,
+        "profile": {
+            "skills": [
+                {"name": item.name, "quote": _quote(cv_text, item.evidence)}
+                for item in profile.skills
+            ],
+            "roles": [],
+            "years": {"value": _number(years.value), "quote": _quote(cv_text, years.evidence)},
+            "certifications": [
+                {
+                    "name": item.name,
+                    "issuer": item.issuer,
+                    "quote": _quote(cv_text, item.evidence),
+                }
+                for item in profile.certifications
+            ],
+        },
+        "requirements": {
+            "skills": [
+                {
+                    "name": item.name,
+                    "required": item.required,
+                    "min_years": item.min_years,
+                    "quote": _quote(jd_text, item.evidence),
+                }
+                for item in fixture.requirements.skills
+            ],
+            "min_years": (
+                {"value": _number(min_years.value), "quote": _quote(jd_text, min_years.evidence)}
+                if min_years is not None
+                else None
+            ),
+            "certifications": [
+                {
+                    "name": item.name,
+                    "required": item.required,
+                    "quote": _quote(jd_text, item.evidence),
+                }
+                for item in fixture.requirements.certifications
+            ],
+        },
+    }
+
+
+@functools.lru_cache(maxsize=1)
+def _scan_index() -> tuple[frozenset[str], frozenset[str], Canonicaliser]:
+    """The committed catalogue's scan contract: canonicals, certificate labels, a resolver."""
+    rows = build_catalog()
+    canonicals = frozenset(str(row["skill"]) for row in rows)
+    labels = frozenset(str(cert["name"]) for row in rows for cert in row.get("certs") or [])
+    return canonicals, labels, Canonicaliser(rows)
+
+
+def _scan_profile(
+    payload: Mapping[str, Any], text: str, artifact: str, pair_id: str
+) -> CandidateProfile:
+    """A committed scan profile, validated by the scan's contract (T-078), not the chain's.
+
+    A scan skill's `name` is a catalogue canonical, so it is **not** in its quote; the evidence span
+    is the citation. A scan certification's `name` is the catalogue's label (a credential the
+    catalogue cannot name is never on the profile side, T-077). Roles stay empty (T-064): the level
+    is the separate hint, and inventing a title is what this task exists to avoid.
+    """
+    canonicals, labels, _ = _scan_index()
+    if payload.get("roles"):
+        raise DatasetError(f"{pair_id}: a scan profile states a role (T-064 forbids it)")
+    years_payload = payload.get("years") or {}
+    require_number(years_payload["quote"], float(years_payload["value"]))
+
+    skills: list[Skill] = []
+    for item in payload.get("skills", []):
+        if str(item["name"]) not in canonicals:
+            raise DatasetError(f"{pair_id}: a scan skill is not a catalogue canonical")
+        skills.append(Skill(name=item["name"], evidence=_evidence(text, artifact, item["quote"])))
+
+    certifications: list[Certification] = []
+    for item in payload.get("certifications", []):
+        if str(item["name"]) not in labels:
+            raise DatasetError(f"{pair_id}: a scan certification is not a catalogue label")
+        certifications.append(
+            Certification(
+                name=item["name"],
+                issuer=item.get("issuer"),
+                evidence=_evidence(text, artifact, item["quote"]),
+            )
+        )
+
+    return CandidateProfile(
+        skills=skills,
+        years=YearsOfExperience(
+            value=float(years_payload["value"]),
+            evidence=_evidence(text, artifact, years_payload["quote"]),
+        ),
+        certifications=certifications,
+        prompt_versions={"profile": "scan-fixture"},
+    )
+
+
+def _scan_requirements(
+    payload: Mapping[str, Any], text: str, artifact: str, pair_id: str
+) -> Requirements:
+    """A committed scan requirements set, validated by the scan's contract."""
+    _, labels, canonicaliser = _scan_index()
+    skills: list[SkillRequirement] = []
+    for item in payload.get("skills", []):
+        # The scan names a requirement by the document's own term; the matcher resolves it. A term
+        # the catalogue cannot resolve could not have come out of the scan.
+        if canonicaliser.canonicalise(str(item["name"])) is None:
+            raise DatasetError(
+                f"{pair_id}: a scan requirement does not resolve through the catalogue"
+            )
+        if item.get("min_years") is not None:
+            raise DatasetError(f"{pair_id}: a scan requirement carries a per-skill years claim")
+        skills.append(
+            SkillRequirement(
+                name=item["name"],
+                required=bool(item["required"]),
+                evidence=_evidence(text, artifact, item["quote"]),
+            )
+        )
+
+    certifications: list[CertificationRequirement] = []
+    for item in payload.get("certifications", []):
+        name = str(item["name"])
+        if name not in labels:
+            # T-077: a credential the catalogue cannot name is the JD's own wording, and the
+            # wording is a quote from the document.
+            require_in_quote(name, item["quote"])
+        certifications.append(
+            CertificationRequirement(
+                name=name,
+                required=bool(item["required"]),
+                evidence=_evidence(text, artifact, item["quote"]),
+            )
+        )
+
+    min_years_payload = payload.get("min_years")
+    min_years = None
+    if min_years_payload is not None:
+        require_number(min_years_payload["quote"], float(min_years_payload["value"]))
+        min_years = MinimumYears(
+            value=float(min_years_payload["value"]),
+            evidence=_evidence(text, artifact, min_years_payload["quote"]),
+        )
+
+    return Requirements(
+        skills=skills,
+        min_years=min_years,
+        certifications=certifications,
+        prompt_versions={"requirements": "scan-fixture"},
+    )
+
+
+def label_digest(labels: Mapping[str, Any]) -> str:
+    """The digest a pair's hand labels are pinned by — the labels-did-not-move test (T-069)."""
+    return hashlib.sha256(json.dumps(labels, sort_keys=True).encode("utf-8")).hexdigest()
+
+
 def _validate_labels(pair_id: str, labels: Mapping[str, Any]) -> None:
     missing = [key for key in LABEL_KEYS if key not in labels]
     if missing:
@@ -232,7 +514,14 @@ def _validate_labels(pair_id: str, labels: Mapping[str, Any]) -> None:
 
 @dataclass(frozen=True)
 class Pair:
-    """One labelled pair: the two documents, the chains' recorded output, and the hand labels."""
+    """One labelled pair: the two documents, both fixture sets, and the hand labels.
+
+    `profile`/`requirements` are the **measured** set — the deterministic scan's output (T-069).
+    `chain_profile`/`chain_requirements` are the chains' recorded output, kept as the contract for
+    the deterministic surface; `as_recorded()` swaps them in. `scan_level` is the level the scan
+    read in the CV, passed to `seniority_delta` explicitly because the profile has no level field
+    (T-064/T-079).
+    """
 
     id: str
     edge: str
@@ -242,8 +531,20 @@ class Pair:
     jd_artifact: str
     profile: CandidateProfile
     requirements: Requirements
+    chain_profile: CandidateProfile
+    chain_requirements: Requirements
     labels: Mapping[str, Any]
     raw: Mapping[str, Any]
+    scan_level: int | None = None
+
+    def as_recorded(self) -> Pair:
+        """The same pair with the chains' recorded output as the active fixture set."""
+        return dataclasses.replace(
+            self,
+            profile=self.chain_profile,
+            requirements=self.chain_requirements,
+            scan_level=None,
+        )
 
 
 def load_pair(payload: Mapping[str, Any]) -> Pair:
@@ -263,15 +564,27 @@ def load_pair(payload: Mapping[str, Any]) -> Pair:
     _validate_labels(pair_id, labels)
     cv_artifact = str(cv.get("artifact") or "cv.txt")
     jd_artifact = str(jd.get("artifact") or "jd.txt")
+    scan = payload.get("scan")
+    if not isinstance(scan, Mapping) or not scan:
+        raise DatasetError(f"{pair_id}: the pair has no scan fixture (T-069)")
     try:
-        profile = _candidate_profile(payload.get("profile") or {}, cv_text, cv_artifact)
-        requirements = _requirements(payload.get("requirements") or {}, jd_text, jd_artifact)
+        recorded_profile = _candidate_profile(payload.get("profile") or {}, cv_text, cv_artifact)
+        recorded_requirements = _requirements(
+            payload.get("requirements") or {}, jd_text, jd_artifact
+        )
+        profile = _scan_profile(scan.get("profile") or {}, cv_text, cv_artifact, pair_id)
+        requirements = _scan_requirements(
+            scan.get("requirements") or {}, jd_text, jd_artifact, pair_id
+        )
     except EvidenceError as error:
         # The chains' own rule refused the fixture: a quote is not in its document. Never echo the
         # quote — the pair id and the fixed message are enough to fix it.
         raise DatasetError(
             f"{pair_id}: a fixture quote does not resolve into its document"
         ) from error
+    level = scan.get("level")
+    if level is not None and not isinstance(level, int):
+        raise DatasetError(f"{pair_id}: the scan fixture's level is not an integer")
 
     return Pair(
         id=pair_id,
@@ -282,8 +595,11 @@ def load_pair(payload: Mapping[str, Any]) -> Pair:
         jd_artifact=jd_artifact,
         profile=profile,
         requirements=requirements,
+        chain_profile=recorded_profile,
+        chain_requirements=recorded_requirements,
         labels=labels,
         raw=payload,
+        scan_level=level,
     )
 
 
@@ -364,7 +680,7 @@ def run_pair(
                 else None
             ),
             years_evidence=pair.profile.years.value,
-            seniority_delta=seniority_delta(pair.jd_text, pair.profile),
+            seniority_delta=seniority_delta(pair.jd_text, pair.profile, level=pair.scan_level),
             required_certifications=[
                 cert.name for cert in pair.requirements.certifications if cert.required
             ],
@@ -577,6 +893,7 @@ class GateRun:
         lines = [
             f"dataset: {len(self.pairs)} pair(s), reference year {self.reference_year}, "
             f"baseline {self.baseline.get('version') or '?'}",
+            "fixtures: the deterministic scan's output (the chains' recording is the contract)",
         ]
         for name in METRIC_NAMES:
             actual = self.metrics.get(name, float("nan"))
@@ -631,6 +948,34 @@ def _measure(
     }
 
 
+def evaluate_pairs(
+    pairs: Sequence[Pair],
+    *,
+    canonicaliser: Canonicaliser,
+    catalogue_rows: Sequence[Mapping[str, Any]],
+    reference_year: int = 2026,
+) -> tuple[list[PairOutcome], list[bool]]:
+    """Replay every pair twice: the second run is the determinism measurement (T-043)."""
+    outcomes: list[PairOutcome] = []
+    stable: list[bool] = []
+    for pair in pairs:
+        first = run_pair(
+            pair,
+            canonicaliser=canonicaliser,
+            catalogue_rows=catalogue_rows,
+            reference_year=reference_year,
+        )
+        second = run_pair(
+            pair,
+            canonicaliser=canonicaliser,
+            catalogue_rows=catalogue_rows,
+            reference_year=reference_year,
+        )
+        outcomes.append(first)
+        stable.append(first.fingerprint == second.fingerprint)
+    return outcomes, stable
+
+
 def run_gate(
     *,
     dataset_dir: Path | None = None,
@@ -651,17 +996,12 @@ def run_gate(
     index = canonicaliser or Canonicaliser(rows)
     reference_year = int(recorded.get("reference_year") or 2026)
 
-    outcomes: list[PairOutcome] = []
-    stable: list[bool] = []
-    for pair in dataset:
-        first = run_pair(
-            pair, canonicaliser=index, catalogue_rows=rows, reference_year=reference_year
-        )
-        second = run_pair(
-            pair, canonicaliser=index, catalogue_rows=rows, reference_year=reference_year
-        )
-        outcomes.append(first)
-        stable.append(first.fingerprint == second.fingerprint)
+    outcomes, stable = evaluate_pairs(
+        dataset,
+        canonicaliser=index,
+        catalogue_rows=rows,
+        reference_year=reference_year,
+    )
 
     metrics = _measure(dataset, outcomes, stable)
 

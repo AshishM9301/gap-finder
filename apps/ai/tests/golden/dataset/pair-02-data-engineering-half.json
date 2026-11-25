@@ -97,6 +97,91 @@
     "min_years": null,
     "certifications": []
   },
+  "scan": {
+    "level": null,
+    "profile": {
+      "skills": [
+        {
+          "name": "sql",
+          "quote": "SQL"
+        },
+        {
+          "name": "postgresql",
+          "quote": "PostgreSQL"
+        },
+        {
+          "name": "pandas",
+          "quote": "pandas"
+        },
+        {
+          "name": "tableau",
+          "quote": "Tableau"
+        },
+        {
+          "name": "python",
+          "quote": "Python"
+        },
+        {
+          "name": "airflow",
+          "quote": "Airflow"
+        }
+      ],
+      "roles": [],
+      "years": {
+        "value": 3,
+        "quote": "three years"
+      },
+      "certifications": []
+    },
+    "requirements": {
+      "skills": [
+        {
+          "name": "SQL",
+          "required": true,
+          "min_years": null,
+          "quote": "SQL"
+        },
+        {
+          "name": "Python",
+          "required": true,
+          "min_years": null,
+          "quote": "Python"
+        },
+        {
+          "name": "Apache Spark",
+          "required": true,
+          "min_years": null,
+          "quote": "Apache Spark"
+        },
+        {
+          "name": "dbt",
+          "required": true,
+          "min_years": null,
+          "quote": "dbt"
+        },
+        {
+          "name": "Snowflake",
+          "required": true,
+          "min_years": null,
+          "quote": "Snowflake"
+        },
+        {
+          "name": "Airflow",
+          "required": true,
+          "min_years": null,
+          "quote": "Airflow"
+        },
+        {
+          "name": "Kafka",
+          "required": false,
+          "min_years": null,
+          "quote": "Kafka"
+        }
+      ],
+      "min_years": null,
+      "certifications": []
+    }
+  },
   "labels": {
     "skills_held": [
       "sql",

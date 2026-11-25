@@ -77,12 +77,82 @@
     "min_years": null,
     "certifications": []
   },
+  "scan": {
+    "level": null,
+    "profile": {
+      "skills": [
+        {
+          "name": "time-series-forecasting",
+          "quote": "forecasting"
+        },
+        {
+          "name": "python",
+          "quote": "Python"
+        },
+        {
+          "name": "pandas",
+          "quote": "pandas"
+        },
+        {
+          "name": "scikit-learn",
+          "quote": "scikit-learn"
+        },
+        {
+          "name": "tableau",
+          "quote": "Tableau"
+        }
+      ],
+      "roles": [],
+      "years": {
+        "value": 4,
+        "quote": "four years"
+      },
+      "certifications": []
+    },
+    "requirements": {
+      "skills": [
+        {
+          "name": "Machine Learning",
+          "required": true,
+          "min_years": null,
+          "quote": "Machine Learning"
+        },
+        {
+          "name": "Python",
+          "required": true,
+          "min_years": null,
+          "quote": "Python"
+        },
+        {
+          "name": "PyTorch",
+          "required": true,
+          "min_years": null,
+          "quote": "PyTorch"
+        },
+        {
+          "name": "TensorFlow",
+          "required": true,
+          "min_years": null,
+          "quote": "TensorFlow"
+        },
+        {
+          "name": "MLOps",
+          "required": false,
+          "min_years": null,
+          "quote": "MLOps"
+        }
+      ],
+      "min_years": null,
+      "certifications": []
+    }
+  },
   "labels": {
     "skills_held": [
       "python",
       "pandas",
       "scikit-learn",
-      "tableau"
+      "tableau",
+      "time-series-forecasting"
     ],
     "requirements": [
       "machine-learning",

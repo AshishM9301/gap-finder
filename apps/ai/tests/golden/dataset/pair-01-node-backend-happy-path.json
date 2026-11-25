@@ -114,6 +114,105 @@
     },
     "certifications": []
   },
+  "scan": {
+    "level": null,
+    "profile": {
+      "skills": [
+        {
+          "name": "rest-api",
+          "quote": "REST"
+        },
+        {
+          "name": "nodejs",
+          "quote": "Node.js"
+        },
+        {
+          "name": "typescript",
+          "quote": "TypeScript"
+        },
+        {
+          "name": "postgresql",
+          "quote": "PostgreSQL"
+        },
+        {
+          "name": "redis",
+          "quote": "Redis"
+        },
+        {
+          "name": "docker",
+          "quote": "Docker"
+        },
+        {
+          "name": "amazon-web-services",
+          "quote": "AWS"
+        },
+        {
+          "name": "git",
+          "quote": "Git"
+        }
+      ],
+      "roles": [],
+      "years": {
+        "value": 4,
+        "quote": "four years"
+      },
+      "certifications": []
+    },
+    "requirements": {
+      "skills": [
+        {
+          "name": "Node.js",
+          "required": true,
+          "min_years": null,
+          "quote": "Node.js"
+        },
+        {
+          "name": "TypeScript",
+          "required": true,
+          "min_years": null,
+          "quote": "TypeScript"
+        },
+        {
+          "name": "PostgreSQL",
+          "required": true,
+          "min_years": null,
+          "quote": "PostgreSQL"
+        },
+        {
+          "name": "REST",
+          "required": true,
+          "min_years": null,
+          "quote": "REST"
+        },
+        {
+          "name": "Docker",
+          "required": true,
+          "min_years": null,
+          "quote": "Docker"
+        },
+        {
+          "name": "GitHub Actions",
+          "required": true,
+          "min_years": null,
+          "quote": "GitHub Actions"
+        },
+        {
+          "name": "AWS",
+          "required": true,
+          "min_years": null,
+          "quote": "AWS"
+        },
+        {
+          "name": "GraphQL",
+          "required": false,
+          "min_years": null,
+          "quote": "GraphQL"
+        }
+      ],
+      "min_years": null,
+      "certifications": []
+    }
+  },
   "labels": {
     "skills_held": [
       "nodejs",

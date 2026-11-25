@@ -8,6 +8,7 @@ when a metric drops below the committed baseline. No provider key is read and no
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import json
 import re
 import socket
@@ -25,12 +26,17 @@ from golden_gate import (
     Pair,
     assert_gate,
     dataset_files,
+    evaluate_pairs,
+    label_digest,
     load_pairs,
     run_gate,
+    scan_fixture,
+    scan_payload,
     store_lines,
 )
 
 from app.catalog.seed import build_catalog
+from app.matching.canonicalise import Canonicaliser
 
 #: Two capitalised words in a row is what a person's name looks like. Every such phrase in the
 #: dataset is on this list — a new one must be checked by a human before it is added, so a real
@@ -55,6 +61,7 @@ SAFE_PHRASES: frozenset[str] = frozenset(
         "Integration Testing",
         "Junior Developer",
         "Kubernetes Administrator",
+        "Linux Foundation",
         "Machine Learning",
         "Penetration Testing",
         "Platform Engineer",
@@ -243,17 +250,44 @@ def test_the_dataset_has_at_least_twenty_hand_labelled_pairs() -> None:
 
 def test_every_fixture_cites_its_own_document() -> None:
     for pair in load_pairs():
-        for item, skill in zip(pair.raw["profile"]["skills"], pair.profile.skills, strict=True):
-            span = pair.cv_text[skill.evidence.char_start : skill.evidence.char_end]
-            assert span == item["quote"], (pair.id, item["name"])
-        for item, requirement in zip(
-            pair.raw["requirements"]["skills"], pair.requirements.skills, strict=True
-        ):
-            span = pair.jd_text[requirement.evidence.char_start : requirement.evidence.char_end]
-            assert span == item["quote"], (pair.id, item["name"])
-        years = pair.profile.years.evidence
-        declared = pair.raw["profile"]["years"]
-        assert pair.cv_text[years.char_start : years.char_end] == declared["quote"]
+        profile_sets = (
+            (pair.raw["profile"], pair.chain_profile, pair.cv_text),
+            (pair.raw["scan"]["profile"], pair.profile, pair.cv_text),
+        )
+        for payload, profile, text in profile_sets:
+            for item, skill in zip(payload["skills"], profile.skills, strict=True):
+                span = text[skill.evidence.char_start : skill.evidence.char_end]
+                assert span == item["quote"], (pair.id, item["name"])
+            years = profile.years.evidence
+            assert text[years.char_start : years.char_end] == payload["years"]["quote"]
+            for item, cert in zip(
+                payload.get("certifications", []), profile.certifications, strict=True
+            ):
+                span = text[cert.evidence.char_start : cert.evidence.char_end]
+                assert span == item["quote"], (pair.id, item["name"])
+
+        requirement_sets = (
+            (pair.raw["requirements"], pair.chain_requirements, pair.jd_text),
+            (pair.raw["scan"]["requirements"], pair.requirements, pair.jd_text),
+        )
+        for payload, requirements, text in requirement_sets:
+            for item, requirement in zip(
+                payload.get("skills", []), requirements.skills, strict=True
+            ):
+                span = text[requirement.evidence.char_start : requirement.evidence.char_end]
+                assert span == item["quote"], (pair.id, item["name"])
+            for item, requirement in zip(
+                payload.get("certifications", []),
+                requirements.certifications,
+                strict=True,
+            ):
+                span = text[requirement.evidence.char_start : requirement.evidence.char_end]
+                assert span == item["quote"], (pair.id, item["name"])
+            declared = payload.get("min_years")
+            if declared is not None:
+                assert requirements.min_years is not None, pair.id
+                years = requirements.min_years.evidence
+                assert text[years.char_start : years.char_end] == declared["quote"], pair.id
 
 
 def test_the_dataset_holds_no_personal_data() -> None:
@@ -271,12 +305,16 @@ def test_the_dataset_holds_no_personal_data() -> None:
 def test_the_baseline_is_committed_with_the_dataset() -> None:
     baseline = json.loads(Path(BASELINE_PATH).read_text(encoding="utf-8"))
     pairs = load_pairs()
+    ids = {pair.id for pair in pairs}
 
-    assert baseline["version"] == "golden-v1"
+    assert baseline["version"] == "golden-v2"
     assert int(baseline["reference_year"]) >= 2026
     assert int(baseline["dataset_pairs"]) == len(pairs)
     assert set(baseline["metrics"]) == set(METRIC_NAMES)
-    assert set(baseline["scores"]) == {pair.id for pair in pairs}
+    assert set(baseline["scores"]) == ids
+    assert set(baseline["recorded"]["fingerprint_sha256"]) == ids
+    assert set(baseline["labels_v1_sha256"]) == ids
+    assert baseline["decision"]["label_corrections"]
     assert "decision" in baseline["note"].lower()
 
 
@@ -287,15 +325,80 @@ def test_every_pair_is_a_pair_of_documents_and_nothing_else() -> None:
         assert pair.cv_artifact.endswith(".txt") and pair.jd_artifact.endswith(".txt")
 
 
+# --- T-069: the two fixture sets ---------------------------------------------------------------
+
+
+def test_every_scan_fixture_is_the_scan_of_its_own_documents() -> None:
+    """The recorded scan is the scan's own output: a catalogue change must re-record it."""
+    rows = build_catalog()
+    canonicaliser = Canonicaliser(rows)
+    for pair in load_pairs():
+        fresh = scan_fixture(
+            pair.cv_text,
+            pair.jd_text,
+            cv_artifact=pair.cv_artifact,
+            jd_artifact=pair.jd_artifact,
+            canonicaliser=canonicaliser,
+            catalogue_rows=rows,
+        )
+
+        assert fresh.profile == pair.profile, pair.id
+        assert fresh.requirements == pair.requirements, pair.id
+        assert fresh.level == pair.scan_level, pair.id
+        assert scan_payload(fresh, pair.cv_text, pair.jd_text) == pair.raw["scan"], pair.id
+
+
+def test_the_recorded_chain_fixtures_are_still_the_contract() -> None:
+    """The chains' recorded output is replayed through the same code, byte for byte."""
+    baseline = json.loads(Path(BASELINE_PATH).read_text(encoding="utf-8"))
+    expected = baseline["recorded"]["fingerprint_sha256"]
+    rows = build_catalog()
+    pairs = [pair.as_recorded() for pair in load_pairs()]
+
+    outcomes, stable = evaluate_pairs(
+        pairs,
+        canonicaliser=Canonicaliser(rows),
+        catalogue_rows=rows,
+        reference_year=int(baseline["reference_year"]),
+    )
+    actual = {
+        outcome.pair_id: hashlib.sha256(outcome.fingerprint.encode("utf-8")).hexdigest()
+        for outcome in outcomes
+    }
+
+    assert actual == expected
+    assert all(stable)
+
+
+def test_the_hand_labels_did_not_move_except_where_the_decision_names_it() -> None:
+    """T-069's amended label rule: a correction is allowed only when it is written down."""
+    baseline = json.loads(Path(BASELINE_PATH).read_text(encoding="utf-8"))
+    recorded = baseline["labels_v1_sha256"]
+    corrected = {entry["pair"] for entry in baseline["decision"]["label_corrections"]}
+    pairs = load_pairs()
+
+    assert set(recorded) == {pair.id for pair in pairs}
+    for pair in pairs:
+        digest = label_digest(pair.labels)
+        if pair.id in corrected:
+            assert digest != recorded[pair.id], pair.id
+        else:
+            assert digest == recorded[pair.id], pair.id
+
+
 # --- T-047: the two naming edges the dataset already carries -----------------------------------
 
 
 def test_the_alias_pair_matches_and_the_row_names_the_alias() -> None:
-    """A CV that writes `Postgres` where the JD says `PostgreSQL`: matched, and the row says why."""
+    """A CV that writes `Postgres` where the JD says `PostgreSQL`: matched, and the row says why.
+
+    The recorded fixture is the one that carries the alias spelling (`postgres`); the scan names the
+    skill by its canonical, so the alias evidence lives in the contract set (T-069).
+    """
     from app.matching.canonicalise import Canonicaliser
     from app.matching.matcher import build_match_table
 
-    pair = next(p for p in load_pairs() if p.id == "pair-08-alias-only")
+    pair = next(p for p in load_pairs() if p.id == "pair-08-alias-only").as_recorded()
     table = build_match_table(
         profile=pair.profile,
         requirements=pair.requirements,
@@ -314,7 +417,7 @@ def test_a_skill_the_catalogue_cannot_name_is_unmapped_never_a_gap_or_excess() -
     from app.matching.canonicalise import Canonicaliser
     from app.matching.matcher import build_match_table
 
-    pair = next(p for p in load_pairs() if p.id == "pair-22-profile-unmapped")
+    pair = next(p for p in load_pairs() if p.id == "pair-22-profile-unmapped").as_recorded()
     table = build_match_table(
         profile=pair.profile,
         requirements=pair.requirements,
@@ -326,11 +429,15 @@ def test_a_skill_the_catalogue_cannot_name_is_unmapped_never_a_gap_or_excess() -
     assert not any("underwater" in canonical for canonical in accounted)
 
 
-def test_the_payload_carries_the_unmapped_pair_as_a_question(gate: GateRun) -> None:
-    """T-048: the same pair, through the report builder — it is in `unmapped`, with its span."""
-    outcome = next(
-        outcome for outcome in gate.outcomes if outcome.pair_id == "pair-22-profile-unmapped"
-    )
+def test_the_payload_carries_the_unmapped_pair_as_a_question() -> None:
+    """T-048: the same pair, through the report builder — it is in `unmapped`, with its span.
+
+    The scan cannot see the phrase (T-069's known limit), so this is the recorded contract's job.
+    """
+    pair = next(p for p in load_pairs() if p.id == "pair-22-profile-unmapped").as_recorded()
+    rows = build_catalog()
+    outcomes, _ = evaluate_pairs([pair], canonicaliser=Canonicaliser(rows), catalogue_rows=rows)
+    outcome = outcomes[0]
 
     [entry] = [row for row in outcome.report["unmapped"] if row["side"] == "profile"]
     assert entry["text"] == "Underwater Origami"

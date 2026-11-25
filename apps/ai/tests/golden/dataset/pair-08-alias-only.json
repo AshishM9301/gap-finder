@@ -77,6 +77,71 @@
     "min_years": null,
     "certifications": []
   },
+  "scan": {
+    "level": null,
+    "profile": {
+      "skills": [
+        {
+          "name": "nodejs",
+          "quote": "node"
+        },
+        {
+          "name": "postgresql",
+          "quote": "postgres"
+        },
+        {
+          "name": "react",
+          "quote": "React"
+        },
+        {
+          "name": "javascript",
+          "quote": "js"
+        }
+      ],
+      "roles": [],
+      "years": {
+        "value": 3,
+        "quote": "three years"
+      },
+      "certifications": []
+    },
+    "requirements": {
+      "skills": [
+        {
+          "name": "Node.js",
+          "required": true,
+          "min_years": null,
+          "quote": "Node.js"
+        },
+        {
+          "name": "PostgreSQL",
+          "required": true,
+          "min_years": null,
+          "quote": "PostgreSQL"
+        },
+        {
+          "name": "React",
+          "required": true,
+          "min_years": null,
+          "quote": "React"
+        },
+        {
+          "name": "JavaScript",
+          "required": true,
+          "min_years": null,
+          "quote": "JavaScript"
+        },
+        {
+          "name": "TypeScript",
+          "required": false,
+          "min_years": null,
+          "quote": "TypeScript"
+        }
+      ],
+      "min_years": null,
+      "certifications": []
+    }
+  },
   "labels": {
     "skills_held": [
       "nodejs",

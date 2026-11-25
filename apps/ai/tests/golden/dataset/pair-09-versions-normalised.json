@@ -71,6 +71,65 @@
     "min_years": null,
     "certifications": []
   },
+  "scan": {
+    "level": null,
+    "profile": {
+      "skills": [
+        {
+          "name": "postgresql",
+          "quote": "PostgreSQL 16"
+        },
+        {
+          "name": "nodejs",
+          "quote": "Node 20"
+        },
+        {
+          "name": "linux",
+          "quote": "Linux"
+        },
+        {
+          "name": "python",
+          "quote": "Python 3.11"
+        }
+      ],
+      "roles": [],
+      "years": {
+        "value": 5,
+        "quote": "five years"
+      },
+      "certifications": []
+    },
+    "requirements": {
+      "skills": [
+        {
+          "name": "PostgreSQL",
+          "required": true,
+          "min_years": null,
+          "quote": "PostgreSQL"
+        },
+        {
+          "name": "Node.js",
+          "required": true,
+          "min_years": null,
+          "quote": "Node.js"
+        },
+        {
+          "name": "Python",
+          "required": true,
+          "min_years": null,
+          "quote": "Python"
+        },
+        {
+          "name": "Linux",
+          "required": false,
+          "min_years": null,
+          "quote": "Linux"
+        }
+      ],
+      "min_years": null,
+      "certifications": []
+    }
+  },
   "labels": {
     "skills_held": [
       "postgresql",

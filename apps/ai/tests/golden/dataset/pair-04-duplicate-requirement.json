@@ -75,13 +75,75 @@
     "min_years": null,
     "certifications": []
   },
+  "scan": {
+    "level": null,
+    "profile": {
+      "skills": [
+        {
+          "name": "python",
+          "quote": "python"
+        },
+        {
+          "name": "fastapi",
+          "quote": "FastAPI"
+        },
+        {
+          "name": "docker",
+          "quote": "Docker"
+        },
+        {
+          "name": "mysql",
+          "quote": "MySQL"
+        },
+        {
+          "name": "unit-testing",
+          "quote": "unit tests"
+        },
+        {
+          "name": "pytest",
+          "quote": "pytest"
+        }
+      ],
+      "roles": [],
+      "years": {
+        "value": 4,
+        "quote": "four years"
+      },
+      "certifications": []
+    },
+    "requirements": {
+      "skills": [
+        {
+          "name": "Python",
+          "required": true,
+          "min_years": null,
+          "quote": "Python"
+        },
+        {
+          "name": "FastAPI",
+          "required": true,
+          "min_years": null,
+          "quote": "FastAPI"
+        },
+        {
+          "name": "Docker",
+          "required": false,
+          "min_years": null,
+          "quote": "Docker"
+        }
+      ],
+      "min_years": null,
+      "certifications": []
+    }
+  },
   "labels": {
     "skills_held": [
       "python",
       "fastapi",
       "docker",
       "mysql",
-      "unit-testing"
+      "unit-testing",
+      "pytest"
     ],
     "requirements": [
       "python",

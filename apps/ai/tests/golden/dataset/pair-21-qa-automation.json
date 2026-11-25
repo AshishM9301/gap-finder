@@ -75,13 +75,81 @@
     "min_years": null,
     "certifications": []
   },
+  "scan": {
+    "level": null,
+    "profile": {
+      "skills": [
+        {
+          "name": "integration-testing",
+          "quote": "integration testing"
+        },
+        {
+          "name": "unit-testing",
+          "quote": "unit tests"
+        },
+        {
+          "name": "python",
+          "quote": "Python"
+        },
+        {
+          "name": "pytest",
+          "quote": "pytest"
+        },
+        {
+          "name": "end-to-end-testing",
+          "quote": "end-to-end testing"
+        },
+        {
+          "name": "playwright",
+          "quote": "Playwright"
+        }
+      ],
+      "roles": [],
+      "years": {
+        "value": 4,
+        "quote": "four years"
+      },
+      "certifications": []
+    },
+    "requirements": {
+      "skills": [
+        {
+          "name": "Python",
+          "required": true,
+          "min_years": null,
+          "quote": "Python"
+        },
+        {
+          "name": "pytest",
+          "required": true,
+          "min_years": null,
+          "quote": "pytest"
+        },
+        {
+          "name": "integration testing",
+          "required": true,
+          "min_years": null,
+          "quote": "integration testing"
+        },
+        {
+          "name": "Playwright",
+          "required": false,
+          "min_years": null,
+          "quote": "Playwright"
+        }
+      ],
+      "min_years": null,
+      "certifications": []
+    }
+  },
   "labels": {
     "skills_held": [
       "integration-testing",
       "unit-testing",
       "python",
       "pytest",
-      "end-to-end-testing"
+      "end-to-end-testing",
+      "playwright"
     ],
     "requirements": [
       "python",
@@ -89,9 +157,7 @@
       "integration-testing",
       "playwright"
     ],
-    "gaps": [
-      "playwright"
-    ],
+    "gaps": [],
     "requirement_unmapped": [],
     "profile_unmapped": [],
     "certs_named": [],

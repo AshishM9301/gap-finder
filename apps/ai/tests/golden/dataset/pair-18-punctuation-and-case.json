@@ -71,6 +71,65 @@
     "min_years": null,
     "certifications": []
   },
+  "scan": {
+    "level": null,
+    "profile": {
+      "skills": [
+        {
+          "name": "ci-cd",
+          "quote": "CI/CD"
+        },
+        {
+          "name": "ansible",
+          "quote": "Ansible playbooks"
+        },
+        {
+          "name": "prometheus",
+          "quote": "Prometheus"
+        },
+        {
+          "name": "grafana",
+          "quote": "Grafana"
+        }
+      ],
+      "roles": [],
+      "years": {
+        "value": 4,
+        "quote": "four years"
+      },
+      "certifications": []
+    },
+    "requirements": {
+      "skills": [
+        {
+          "name": "CI/CD",
+          "required": true,
+          "min_years": null,
+          "quote": "CI/CD"
+        },
+        {
+          "name": "Ansible",
+          "required": true,
+          "min_years": null,
+          "quote": "Ansible"
+        },
+        {
+          "name": "Prometheus",
+          "required": true,
+          "min_years": null,
+          "quote": "Prometheus"
+        },
+        {
+          "name": "GRAFANA",
+          "required": false,
+          "min_years": null,
+          "quote": "GRAFANA"
+        }
+      ],
+      "min_years": null,
+      "certifications": []
+    }
+  },
   "labels": {
     "skills_held": [
       "ci-cd",

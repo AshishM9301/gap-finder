@@ -58,6 +58,52 @@
     },
     "certifications": []
   },
+  "scan": {
+    "level": 5,
+    "profile": {
+      "skills": [
+        {
+          "name": "java",
+          "quote": "Java"
+        },
+        {
+          "name": "kubernetes",
+          "quote": "Kubernetes"
+        },
+        {
+          "name": "postgresql",
+          "quote": "PostgreSQL"
+        }
+      ],
+      "roles": [],
+      "years": {
+        "value": 12,
+        "quote": "twelve years"
+      },
+      "certifications": []
+    },
+    "requirements": {
+      "skills": [
+        {
+          "name": "Java",
+          "required": true,
+          "min_years": null,
+          "quote": "Java"
+        },
+        {
+          "name": "PostgreSQL",
+          "required": true,
+          "min_years": null,
+          "quote": "PostgreSQL"
+        }
+      ],
+      "min_years": {
+        "value": 4,
+        "quote": "four years"
+      },
+      "certifications": []
+    }
+  },
   "labels": {
     "skills_held": [
       "java",

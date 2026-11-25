@@ -43,6 +43,42 @@
     "min_years": null,
     "certifications": []
   },
+  "scan": {
+    "level": null,
+    "profile": {
+      "skills": [],
+      "roles": [],
+      "years": {
+        "value": 2,
+        "quote": "two years"
+      },
+      "certifications": []
+    },
+    "requirements": {
+      "skills": [
+        {
+          "name": "JavaScript",
+          "required": true,
+          "min_years": null,
+          "quote": "JavaScript"
+        },
+        {
+          "name": "HTML",
+          "required": true,
+          "min_years": null,
+          "quote": "HTML"
+        },
+        {
+          "name": "CSS",
+          "required": false,
+          "min_years": null,
+          "quote": "CSS"
+        }
+      ],
+      "min_years": null,
+      "certifications": []
+    }
+  },
   "labels": {
     "skills_held": [],
     "requirements": [

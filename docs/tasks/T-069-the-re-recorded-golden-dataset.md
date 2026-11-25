@@ -1,10 +1,10 @@
 # T-069 · The re-recorded golden dataset and the baseline
 
-- status: ready
+- status: review
 - quest: Q6
 - depends: T-075, T-076, T-077, T-078, T-079
-- owner: -
-- updated: 2026-11-24 23:00
+- owner: s-20261125-1400
+- updated: 2026-11-25 15:48
 - files: apps/ai/tests/golden/dataset/, apps/ai/tests/golden/golden_gate.py, apps/ai/tests/golden/baseline.json, apps/ai/tests/golden/test_golden_gate.py, apps/ai/tests/golden/conftest.py, scripts/eval_runner.py, docs/EVAL.md
 
 ## Goal
@@ -31,31 +31,31 @@ the old fixtures remain as the contract test for the deterministic surface.
 
 ## Done when
 
-- [ ] `docker compose exec ai pytest -q tests/golden` → passes, and **the six metrics are printed** in
+- [x] `docker compose exec ai pytest -q tests/golden` → passes, and **the six metrics are printed** in
       the terminal summary
-- [ ] Each of the 22 pairs has **two** fixture sets: the recorded chain output (kept, as the
+- [x] Each of the 22 pairs has **two** fixture sets: the recorded chain output (kept, as the
       deterministic-surface contract) **and** the scan's output (new) - and the metrics are measured
       over the new one
-- [ ] The hand labels are **unchanged** — **except where the document's own text contradicts them**:
+- [x] The hand labels are **unchanged** — **except where the document's own text contradicts them**:
       a label that the fixture's text refutes may be corrected, and **every correction must be named
       in the baseline's decision block** (the manager's ruling, 2026-11-24: the labels for **04**
       (*"wrote unit tests with pytest"* — the label omits pytest), **21** (*"ran end-to-end testing in
       Playwright"* — the label calls it a gap) and **15** (*"Built forecasting models"* — the
       catalogue's own alias says *"forecasting"* is that skill) are wrong). The test asserts the
       labels did not move **except where the decision block names the correction**
-- [ ] Every fixture still **resolves**: the loader validates each quote through
+- [x] Every fixture still **resolves**: the loader validates each quote through
       `resolve_evidence`, `require_in_quote` and `require_number`, and refuses a fixture that could
       not have come out of the pipeline
-- [ ] the baseline's **decision block** names: the pairs that are **known-wrong** in the scan and the
+- [x] the baseline's **decision block** names: the pairs that are **known-wrong** in the scan and the
       tasks that fix them (T-075 … T-079), the pairs that are the **known `unmapped` limit** (05, 22 —
       the labels already expect the question), and the **label corrections** above — each with a reason
-- [ ] The baseline records the **new** numbers **and the reason** they moved - which metric, by how
+- [x] The baseline records the **new** numbers **and the reason** they moved - which metric, by how
       much, which pairs, and why the new behaviour is correct - and `docs/EVAL.md` says so in prose
-- [ ] The gate still **fails** when a metric drops, when the dataset shrinks, and when the extraction
+- [x] The gate still **fails** when a metric drops, when the dataset shrinks, and when the extraction
       is deliberately broken - all three proven by a deliberate break and a restore
-- [ ] `python scripts/eval_runner.py --json` → the same numbers as the gate, exit 0
-- [ ] `docker compose exec ai ruff check .` → clean
-- [ ] `docker compose exec ai ruff format --check .` → clean
+- [x] `python scripts/eval_runner.py --json` → the same numbers as the gate, exit 0
+- [x] `docker compose exec ai ruff check .` → clean
+- [x] `docker compose exec ai ruff format --check .` → clean
 
 ## Files you may touch
 
@@ -101,6 +101,11 @@ the old fixtures remain as the contract test for the deterministic surface.
   mappings of the scan → the chain's shape, measured both through `run_gate`, and stopped at the
   blocker: four pairs' numbers can only be called *correct* by fixing `apps/ai/app/**`, which this
   task forbids. No product code, no label and no fixture was edited.
+- 2026-11-25 s-20261125-1400: re-recorded all 22 pairs over the scan on top of T-075…T-079. Each pair
+  now carries two fixture sets; the measured set is the scan's own output and the chains' recording
+  is pinned by fingerprint. The labels moved only in 04, 15 and 21, each named in the `golden-v2`
+  decision block. Gate green: five metrics at 1.000 and `label_agreement` 0.909 (20/22; 05 and 22 are
+  the known `unmapped` limit). Report below.
 
 ## Report
 
@@ -372,4 +377,95 @@ shape named. The layout work (two fixture sets, the labels-did-not-move test, `g
 - notes: T-075 … T-079 carry the fixes; the label rule is amended (a label the document's own text
   contradicts may be corrected, named in the decision block); the two `unmapped` pairs stay
   questions; T-069 resumes when the five fixes are in
+
+## Report
+
+### 2026-11-25 · worker s-20261125-1400
+
+- **changed**:
+  - `apps/ai/tests/golden/golden_gate.py` — the scan fixture (`ScanFixture`, `scan_fixture`,
+    `scan_payload`), the scan-contract loader (`_scan_profile` / `_scan_requirements`), `Pair` gained
+    `chain_profile`, `chain_requirements`, `scan_level` and `as_recorded()`; `run_pair` passes
+    `level=pair.scan_level` to `seniority_delta`; the two-run replay moved into `evaluate_pairs`;
+    `label_digest` and the printed `fixtures:` line. No product code touched.
+  - `apps/ai/tests/golden/dataset/*.json` (22 files) — each pair gained its `scan` block, generated
+    by `scan_fixture` / `scan_payload` (never hand-written). Labels corrected in **04** (add
+    `pytest`), **15** (add `time-series-forecasting`) and **21** (add `playwright`, remove the gap) —
+    the manager's three rulings, each named in the decision block.
+  - `apps/ai/tests/golden/baseline.json` — `golden-v2`: the scan metrics and scores, the `decision`
+    block (label corrections, T-075 … T-079 with their pairs and effects, the known limits 05/22, the
+    metric move and its reason, the two score moves), the recorded contract fingerprints and the v1
+    label digests.
+  - `apps/ai/tests/golden/test_golden_gate.py` — the two-set fixture test, the scan-freshness test,
+    the recorded-contract test, the labels-did-not-move test, and `Linux Foundation` on
+    `SAFE_PHRASES` (the new issuer string in pair-19's scan block).
+  - `docs/EVAL.md` — §1/§2/§4/§5/§7/§9 say what the two sets are, which contract each has, how a scan
+    fixture is recorded, and how the `golden-v2` decision block justifies the move.
+  - `docs/tasks/README.md` — T-069's row to `[>]` / `s-20261125-1400`.
+
+- **verified**:
+  - `docker compose exec ai pytest -q tests/golden` → **`21 passed in 3.97s`**, and the terminal
+    summary prints the six metrics:
+    ```
+    dataset: 22 pair(s), reference year 2026, baseline golden-v2
+    fixtures: the deterministic scan's output (the chains' recording is the contract)
+    match_recall          = 1.000  (baseline 1.000)
+    match_precision       = 1.000  (baseline 1.000)
+    citation_correctness  = 1.000  (baseline 1.000)
+    label_agreement       = 0.909  (baseline 0.909)
+    checks_agreement      = 1.000  (baseline 1.000)
+    score_stability       = 1.000  (baseline 1.000)
+    verdict: PASS (no metric below its baseline)
+    ```
+  - the two disagreeing pairs are exactly the documented limit: `05`, `22` (the scan cannot name a
+    phrase outside the catalogue; the labels keep the question). `label_agreement` is 20/22 = 0.909;
+    the other five metrics are 1.000.
+  - full offline suite `docker compose exec -T -e AI_MANAGER_API_KEY= -e AI_WORKER_API_KEY= ai
+    pytest -q` → **`476 passed, 9 skipped in 97.75s (0:01:37)`**. The 9 skips include the six live
+    provider tests (keys emptied for the offline run; with the repo `.env` they make live calls and
+    hit the exhausted OpenRouter balance, already filed in `docs/BACKLOG.md`).
+  - `docker compose exec ai ruff check .` → **`All checks passed!`**;
+    `docker compose exec ai ruff format --check .` → **`131 files already formatted`**.
+  - `python scripts/eval_runner.py --json` → the same six numbers as the gate, `"regressions": []`,
+    exit **0**. The host has no Python venv (no `sqlalchemy`), so the same script was piped into the
+    ai image with `--in-image`:
+    ```
+    Get-Content scripts\eval_runner.py -Raw | docker compose exec -T ai python - --in-image --json
+    {"pairs": 22, "metrics": {... "label_agreement": 0.9090909090909091 ...}, "baseline": {...same...},
+     "regressions": []}
+    ```
+  - **break + restore**, one at a time, each run through the mounted committed gate:
+    1. *metric drops* — the `label_agreement` floor temporarily set back to golden-v1's `1.0`:
+       `regressions: label_agreement 0.909 < baseline 1.000`, `1 error`, exit **1**; restored →
+       `1 passed`, exit **0**.
+    2. *dataset shrinks* — `dataset_pairs` temporarily `23`: `regressions: dataset has 22 pairs, the
+       baseline recorded 23`, exit **1**; restored → `1 passed`, exit **0**.
+    3. *extraction broken* — `nodejs` removed from pair-01's scan profile:
+       `regressions: match_recall 0.983 < baseline 1.000; label_agreement 0.864 < baseline 0.909`,
+       exit **1**; restored from a backup → `1 passed`, exit **0**.
+  - `scripts/check-drift.ps1` → **`no drift: every service runs the repository's code.`**
+  - the scan-freshness test re-runs `scan_fixture` over all 22 documents and compares the committed
+    `scan` blocks byte for byte (it passes); the recorded-contract test replays the chains' recording
+    twice per pair and matches all 22 committed SHA-256 fingerprints.
+  - `test_the_hand_labels_did_not_move_except_where_the_decision_names_it` → the 19 unchanged pairs
+    match their v1 digest; 04, 15 and 21 are the only ones that moved, and the decision names them.
+
+- **the measured numbers, and why they moved** (also in `baseline.json` → `decision`):
+  - five metrics **held at 1.000**: T-078 restored pair-01's recall, T-076 removed pair-13's phantom
+    requirement (precision), T-075 made the held certificates' dates visible (checks 03/14), T-077
+    made pair-20's unnameable credential fail `catalogue` instead of scoring as held, and T-079
+    restored the seniority input (pair-10 is 61.7, not 71.7).
+  - `label_agreement` **1.000 → 0.909**, only on **05** and **22** — the known `unmapped` limit: the
+    scan cannot turn a phrase outside the catalogue into a question, and the labels were not
+    weakened to hide it. That is the honest floor (20/22), not a regression to bump.
+  - scores: **pair-07 30.0 → 20.0** (no role in the CV; T-079's conservative +1) and **pair-21
+    85.0 → 100.0** (the CV states Playwright; the corrected label counts it). The formula, weights
+    and bands are untouched (`AD-006`).
+  - the recorded chain contract set scores `match_recall 0.983`, `label_agreement 0.864` under the
+    corrected labels — it predates the three corrections and is pinned by fingerprint, not by labels;
+    the baseline says so. It is the contract, not the measured extraction.
+
+- **issues**: none in the task. The two known limits (05, 22) stay visible as the 0.909 floor; the
+  six live provider tests are red only on the provider balance, not on this change.
+- **next**: T-070 (the honest ops page and the loader) or whichever Q6 task the manager orders next.
 

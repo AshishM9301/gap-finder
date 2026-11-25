@@ -76,6 +76,71 @@
       }
     ]
   },
+  "scan": {
+    "level": null,
+    "profile": {
+      "skills": [
+        {
+          "name": "amazon-web-services",
+          "quote": "AWS"
+        },
+        {
+          "name": "terraform",
+          "quote": "Terraform modules"
+        },
+        {
+          "name": "linux",
+          "quote": "Linux"
+        },
+        {
+          "name": "kubernetes",
+          "quote": "Kubernetes"
+        }
+      ],
+      "roles": [],
+      "years": {
+        "value": 8,
+        "quote": "eight years"
+      },
+      "certifications": [
+        {
+          "name": "Certified Kubernetes Administrator (CKA)",
+          "issuer": "Linux Foundation / CNCF",
+          "quote": "Certified Kubernetes Administrator (CKA) in 2019"
+        }
+      ]
+    },
+    "requirements": {
+      "skills": [
+        {
+          "name": "AWS",
+          "required": true,
+          "min_years": null,
+          "quote": "AWS"
+        },
+        {
+          "name": "Terraform",
+          "required": true,
+          "min_years": null,
+          "quote": "Terraform"
+        },
+        {
+          "name": "Kubernetes",
+          "required": true,
+          "min_years": null,
+          "quote": "Kubernetes"
+        }
+      ],
+      "min_years": null,
+      "certifications": [
+        {
+          "name": "Certified Kubernetes Administrator (CKA)",
+          "required": true,
+          "quote": "Certified Kubernetes Administrator (CKA)"
+        }
+      ]
+    }
+  },
   "labels": {
     "skills_held": [
       "amazon-web-services",

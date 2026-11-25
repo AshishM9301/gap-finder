@@ -65,6 +65,55 @@
     "min_years": null,
     "certifications": []
   },
+  "scan": {
+    "level": null,
+    "profile": {
+      "skills": [
+        {
+          "name": "python",
+          "quote": "Python"
+        },
+        {
+          "name": "fastapi",
+          "quote": "FastAPI"
+        },
+        {
+          "name": "postgresql",
+          "quote": "PostgreSQL"
+        }
+      ],
+      "roles": [],
+      "years": {
+        "value": 3,
+        "quote": "three years"
+      },
+      "certifications": []
+    },
+    "requirements": {
+      "skills": [
+        {
+          "name": "Python",
+          "required": true,
+          "min_years": null,
+          "quote": "Python"
+        },
+        {
+          "name": "FastAPI",
+          "required": true,
+          "min_years": null,
+          "quote": "FastAPI"
+        },
+        {
+          "name": "PostgreSQL",
+          "required": false,
+          "min_years": null,
+          "quote": "PostgreSQL"
+        }
+      ],
+      "min_years": null,
+      "certifications": []
+    }
+  },
   "labels": {
     "skills_held": [
       "python",

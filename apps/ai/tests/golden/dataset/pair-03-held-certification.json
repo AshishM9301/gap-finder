@@ -81,6 +81,75 @@
       }
     ]
   },
+  "scan": {
+    "level": 6,
+    "profile": {
+      "skills": [
+        {
+          "name": "amazon-web-services",
+          "quote": "AWS"
+        },
+        {
+          "name": "terraform",
+          "quote": "Terraform modules"
+        },
+        {
+          "name": "kubernetes",
+          "quote": "Kubernetes"
+        },
+        {
+          "name": "docker",
+          "quote": "Docker"
+        },
+        {
+          "name": "linux",
+          "quote": "Linux"
+        }
+      ],
+      "roles": [],
+      "years": {
+        "value": 5,
+        "quote": "five years"
+      },
+      "certifications": [
+        {
+          "name": "AWS Certified Solutions Architect - Associate",
+          "issuer": "Amazon Web Services",
+          "quote": "AWS Certified Solutions Architect - Associate (2025)"
+        }
+      ]
+    },
+    "requirements": {
+      "skills": [
+        {
+          "name": "AWS",
+          "required": true,
+          "min_years": null,
+          "quote": "AWS"
+        },
+        {
+          "name": "Terraform",
+          "required": true,
+          "min_years": null,
+          "quote": "Terraform"
+        },
+        {
+          "name": "Kubernetes",
+          "required": true,
+          "min_years": null,
+          "quote": "Kubernetes"
+        }
+      ],
+      "min_years": null,
+      "certifications": [
+        {
+          "name": "AWS Certified Solutions Architect - Associate",
+          "required": true,
+          "quote": "AWS Certified Solutions Architect - Associate"
+        }
+      ]
+    }
+  },
   "labels": {
     "skills_held": [
       "amazon-web-services",

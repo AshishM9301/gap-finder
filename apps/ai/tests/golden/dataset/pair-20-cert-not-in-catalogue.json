@@ -67,6 +67,61 @@
       }
     ]
   },
+  "scan": {
+    "level": null,
+    "profile": {
+      "skills": [
+        {
+          "name": "amazon-web-services",
+          "quote": "AWS"
+        },
+        {
+          "name": "terraform",
+          "quote": "Terraform"
+        },
+        {
+          "name": "docker",
+          "quote": "Docker"
+        }
+      ],
+      "roles": [],
+      "years": {
+        "value": 5,
+        "quote": "five years"
+      },
+      "certifications": []
+    },
+    "requirements": {
+      "skills": [
+        {
+          "name": "AWS",
+          "required": true,
+          "min_years": null,
+          "quote": "AWS"
+        },
+        {
+          "name": "Terraform",
+          "required": true,
+          "min_years": null,
+          "quote": "Terraform"
+        },
+        {
+          "name": "Docker",
+          "required": true,
+          "min_years": null,
+          "quote": "Docker"
+        }
+      ],
+      "min_years": null,
+      "certifications": [
+        {
+          "name": "AWS Certified DevOps Engineer - Professional",
+          "required": true,
+          "quote": "AWS Certified DevOps Engineer - Professional"
+        }
+      ]
+    }
+  },
   "labels": {
     "skills_held": [
       "amazon-web-services",

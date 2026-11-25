@@ -72,6 +72,67 @@
       }
     ]
   },
+  "scan": {
+    "level": null,
+    "profile": {
+      "skills": [
+        {
+          "name": "application-security",
+          "quote": "application security"
+        },
+        {
+          "name": "penetration-testing",
+          "quote": "penetration testing"
+        },
+        {
+          "name": "owasp-top-10",
+          "quote": "OWASP"
+        }
+      ],
+      "roles": [],
+      "years": {
+        "value": 6,
+        "quote": "six years"
+      },
+      "certifications": [
+        {
+          "name": "CompTIA Security+",
+          "issuer": "CompTIA",
+          "quote": "CompTIA Security+ (2024)"
+        }
+      ]
+    },
+    "requirements": {
+      "skills": [
+        {
+          "name": "Application Security",
+          "required": true,
+          "min_years": null,
+          "quote": "Application Security"
+        },
+        {
+          "name": "OWASP",
+          "required": true,
+          "min_years": null,
+          "quote": "OWASP"
+        },
+        {
+          "name": "penetration testing",
+          "required": true,
+          "min_years": null,
+          "quote": "penetration testing"
+        }
+      ],
+      "min_years": null,
+      "certifications": [
+        {
+          "name": "CompTIA Security+",
+          "required": true,
+          "quote": "CompTIA Security+"
+        }
+      ]
+    }
+  },
   "labels": {
     "skills_held": [
       "application-security",

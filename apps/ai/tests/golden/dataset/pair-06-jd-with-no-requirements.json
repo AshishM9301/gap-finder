@@ -42,6 +42,36 @@
     "min_years": null,
     "certifications": []
   },
+  "scan": {
+    "level": null,
+    "profile": {
+      "skills": [
+        {
+          "name": "html",
+          "quote": "HTML"
+        },
+        {
+          "name": "css",
+          "quote": "CSS"
+        },
+        {
+          "name": "python",
+          "quote": "Python"
+        }
+      ],
+      "roles": [],
+      "years": {
+        "value": 2,
+        "quote": "two years"
+      },
+      "certifications": []
+    },
+    "requirements": {
+      "skills": [],
+      "min_years": null,
+      "certifications": []
+    }
+  },
   "labels": {
     "skills_held": [
       "html",

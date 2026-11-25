@@ -81,6 +81,75 @@
       }
     ]
   },
+  "scan": {
+    "level": null,
+    "profile": {
+      "skills": [
+        {
+          "name": "machine-learning",
+          "quote": "machine learning"
+        },
+        {
+          "name": "scikit-learn",
+          "quote": "scikit-learn"
+        },
+        {
+          "name": "pytorch",
+          "quote": "PyTorch"
+        },
+        {
+          "name": "python",
+          "quote": "Python"
+        },
+        {
+          "name": "docker",
+          "quote": "Docker"
+        }
+      ],
+      "roles": [],
+      "years": {
+        "value": 4,
+        "quote": "four years"
+      },
+      "certifications": []
+    },
+    "requirements": {
+      "skills": [
+        {
+          "name": "Machine Learning",
+          "required": true,
+          "min_years": null,
+          "quote": "Machine Learning"
+        },
+        {
+          "name": "Python",
+          "required": true,
+          "min_years": null,
+          "quote": "Python"
+        },
+        {
+          "name": "scikit-learn",
+          "required": true,
+          "min_years": null,
+          "quote": "scikit-learn"
+        },
+        {
+          "name": "PyTorch",
+          "required": false,
+          "min_years": null,
+          "quote": "PyTorch"
+        }
+      ],
+      "min_years": null,
+      "certifications": [
+        {
+          "name": "AWS Certified Machine Learning - Specialty",
+          "required": false,
+          "quote": "AWS Certified Machine Learning - Specialty"
+        }
+      ]
+    }
+  },
   "labels": {
     "skills_held": [
       "machine-learning",

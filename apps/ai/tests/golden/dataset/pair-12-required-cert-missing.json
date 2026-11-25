@@ -57,6 +57,51 @@
       }
     ]
   },
+  "scan": {
+    "level": null,
+    "profile": {
+      "skills": [
+        {
+          "name": "owasp-top-10",
+          "quote": "OWASP"
+        },
+        {
+          "name": "jira",
+          "quote": "Jira"
+        }
+      ],
+      "roles": [],
+      "years": {
+        "value": 3,
+        "quote": "three years"
+      },
+      "certifications": []
+    },
+    "requirements": {
+      "skills": [
+        {
+          "name": "Application Security",
+          "required": true,
+          "min_years": null,
+          "quote": "Application Security"
+        },
+        {
+          "name": "OWASP",
+          "required": true,
+          "min_years": null,
+          "quote": "OWASP"
+        }
+      ],
+      "min_years": null,
+      "certifications": [
+        {
+          "name": "CompTIA Security+",
+          "required": true,
+          "quote": "CompTIA Security+"
+        }
+      ]
+    }
+  },
   "labels": {
     "skills_held": [
       "owasp-top-10",

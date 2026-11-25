@@ -60,6 +60,54 @@
     },
     "certifications": []
   },
+  "scan": {
+    "level": 2,
+    "profile": {
+      "skills": [
+        {
+          "name": "css",
+          "quote": "CSS"
+        },
+        {
+          "name": "javascript",
+          "quote": "JavaScript"
+        }
+      ],
+      "roles": [],
+      "years": {
+        "value": 2,
+        "quote": "two years"
+      },
+      "certifications": []
+    },
+    "requirements": {
+      "skills": [
+        {
+          "name": "JavaScript",
+          "required": true,
+          "min_years": null,
+          "quote": "JavaScript"
+        },
+        {
+          "name": "CSS",
+          "required": true,
+          "min_years": null,
+          "quote": "CSS"
+        },
+        {
+          "name": "React",
+          "required": true,
+          "min_years": null,
+          "quote": "React"
+        }
+      ],
+      "min_years": {
+        "value": 6,
+        "quote": "six years"
+      },
+      "certifications": []
+    }
+  },
   "labels": {
     "skills_held": [
       "css",

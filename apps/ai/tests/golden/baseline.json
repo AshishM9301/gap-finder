@@ -1,15 +1,15 @@
 {
-  "version": "golden-v1",
+  "version": "golden-v2",
   "reference_year": 2026,
   "dataset_pairs": 22,
-  "taken_at": "2026-11-16",
-  "taken_by": "s-20261116-0917",
-  "note": "A baseline is a decision, not a number to bump. It records what the deterministic surface achieved on the committed dataset. Lowering a metric to make the build green is the failure mode; change the baseline only with a reviewable reason (see docs/EVAL.md).",
+  "taken_at": "2026-11-25",
+  "taken_by": "s-20261125-1400",
+  "note": "A baseline is a decision, not a number to bump. This one records T-069's re-record: the measured fixture set is the deterministic scan's own output (scan_document -> profile_from_scan, T-064 ... T-079). The chains' recorded output is kept as the contract for the deterministic surface and pinned by fingerprint. The hand labels are the truth and moved only where a pair's own document contradicts them; every correction is named in decision.label_corrections. Lowering a metric to make the build green is the failure mode; change the baseline only with a reviewable reason (see docs/EVAL.md). The decision block below is that reason.",
   "metrics": {
     "match_recall": 1.0,
     "match_precision": 1.0,
     "citation_correctness": 1.0,
-    "label_agreement": 1.0,
+    "label_agreement": 0.9090909090909091,
     "checks_agreement": 1.0,
     "score_stability": 1.0
   },
@@ -20,7 +20,7 @@
     "pair-04-duplicate-requirement": 100.0,
     "pair-05-unknown-requirement": 85.0,
     "pair-06-jd-with-no-requirements": 100.0,
-    "pair-07-cv-with-no-skills": 30.0,
+    "pair-07-cv-with-no-skills": 20.0,
     "pair-08-alias-only": 85.0,
     "pair-09-versions-normalised": 100.0,
     "pair-10-junior-against-senior": 61.7,
@@ -34,7 +34,206 @@
     "pair-18-punctuation-and-case": 100.0,
     "pair-19-stale-certification": 100.0,
     "pair-20-cert-not-in-catalogue": 90.0,
-    "pair-21-qa-automation": 85.0,
+    "pair-21-qa-automation": 100.0,
     "pair-22-profile-unmapped": 100.0
+  },
+  "decision": {
+    "measured_fixture": "the deterministic scan's output: scan_document -> profile_from_scan on the CV, scan_document(suppress_issuer_skills=True) on the JD, the JD's own terms as requirement names, the flag reconciliation's required/nice-to-have verdict and the scan's level hint",
+    "changed_from": "golden-v1 (the chains' recorded output, replayed as fixtures)",
+    "label_corrections": [
+      {
+        "pair": "pair-04-duplicate-requirement",
+        "before": "skills_held omitted pytest",
+        "after": "skills_held includes pytest",
+        "reason": "The CV says 'wrote unit tests with pytest'; a skill the CV states cannot be absent from the label. The manager ruled the label wrong on 2026-11-24 (T-069 diagnosis)."
+      },
+      {
+        "pair": "pair-15-ml-weak",
+        "before": "skills_held omitted time-series-forecasting",
+        "after": "skills_held includes time-series-forecasting",
+        "reason": "The CV says 'Built forecasting models with Python, pandas and scikit-learn', and the catalogue's own alias maps 'forecasting' to time-series-forecasting. The label was the cautious outlier; the manager ruled it wrong on 2026-11-24."
+      },
+      {
+        "pair": "pair-21-qa-automation",
+        "before": "playwright was a gap and was absent from skills_held",
+        "after": "playwright is held and the gap list is empty",
+        "reason": "The CV says 'ran end-to-end testing in Playwright'; a skill the CV states cannot be a gap. The manager ruled the label wrong on 2026-11-24."
+      }
+    ],
+    "fixed_defects": [
+      {
+        "task": "T-075",
+        "pairs": [
+          "pair-03-held-certification",
+          "pair-14-held-cert-fresh"
+        ],
+        "defect": "A held certification's evidence span stopped at its name, so the date beside it was invisible and freshness failed every held certification, putting low_confidence on every report that held one.",
+        "effect": "The span now carries the document's own date (2025 / 2024); freshness passes on both. Pair-19 still fails freshness by design: its certificate is genuinely stale."
+      },
+      {
+        "task": "T-076",
+        "pairs": [
+          "pair-13-preferred-cert-not-required"
+        ],
+        "defect": "A certification's issuer inside its name was read as a skill requirement, creating a phantom nice-to-have and a false gap.",
+        "effect": "The JD side suppresses issuer skills as the caller's decision (the profile side keeps them as evidence of the technology); missing is empty and the score stays 100.0."
+      },
+      {
+        "task": "T-077",
+        "pairs": [
+          "pair-20-cert-not-in-catalogue"
+        ],
+        "defect": "A required certification the catalogue cannot name vanished, so the gate read it as met and the score rose to 100.0, claiming readiness about something nobody checked.",
+        "effect": "The credential is named as the JD's own wording, never held, and catalogue fails; the score stays 90.0."
+      },
+      {
+        "task": "T-078",
+        "pairs": [
+          "pair-01-node-backend-happy-path",
+          "pair-08-alias-only"
+        ],
+        "defect": "The scan's profile named skills with display spellings the canonicaliser refused ('REST APIs'), creating a false gap and an unmapped question.",
+        "effect": "A scan skill's name is its catalogue canonical (the document's words stay in the evidence span); every one of the 90 profile skills across the 22 pairs resolves and recall is 1.000."
+      },
+      {
+        "task": "T-079",
+        "pairs": [
+          "pair-07-cv-with-no-skills",
+          "pair-10-junior-against-senior"
+        ],
+        "defect": "The scan leaves roles empty by design, so an absent seniority input silently scored as a free pass: pair-10 read 71.7 against a senior JD.",
+        "effect": "An absent seniority input resolves to the conservative worst case (+1), and the scan's own level is passed explicitly when it found one. Pair-10 is 61.7 again, pair-03 uses level 6 and pair-11 level 5. The formula, the weights and the bands are untouched (AD-006)."
+      }
+    ],
+    "known_limits": [
+      {
+        "pair": "pair-05-unknown-requirement",
+        "what": "'Quantum Basket Weaving' in the JD is outside the catalogue and is a phrase, not a name; the scan cannot emit it as a requirement, so requirement_unmapped is empty where the label expects the question.",
+        "why": "T-065 searches a requirement's own words only when they are a name; a description is never turned into a search term, and no false gap is invented. The label keeps the question, so this pair is one of the two label disagreements."
+      },
+      {
+        "pair": "pair-22-profile-unmapped",
+        "what": "'Underwater Origami' in the CV is outside the catalogue and unseeable by the scan, so profile_unmapped is empty where the label expects it.",
+        "why": "The scan is a catalogue scanner, not an NER; Q6 names this limit. The label keeps the question, so this pair is the second label disagreement."
+      }
+    ],
+    "metric_moves": [
+      {
+        "metric": "label_agreement",
+        "from": 1.0,
+        "to": 0.9090909090909091,
+        "delta": -0.09090909090909094,
+        "pairs": [
+          "pair-05-unknown-requirement",
+          "pair-22-profile-unmapped"
+        ],
+        "reason": "The only two disagreements are the known unmapped limits above: the scan cannot turn a phrase outside the catalogue into a question, and neither label was weakened to hide it. Every other pair agrees exactly, including the four buckets and the certification labels. The floor is 20/22; it is not lowered further."
+      }
+    ],
+    "metrics_held": {
+      "match_recall": "1.000: T-078 restored the one skill the scan glue lost (pair-01's REST); 60 of 60 labelled skills are matched.",
+      "match_precision": "1.000: T-076 removed the issuer-derived phantom requirement (pair-13), so no reported match is absent from the labels.",
+      "citation_correctness": "1.000: every scan citation is the document's own span, and the freshness test re-runs the scan over all 22 documents.",
+      "checks_agreement": "1.000: T-075 makes the held certification's date visible (03, 14) and T-077 makes an unnameable credential fail catalogue (20), matching the labels; 19 still fails freshness by design.",
+      "score_stability": "1.000: two runs of every pair produce the same fingerprint."
+    },
+    "score_moves": [
+      {
+        "pair": "pair-07-cv-with-no-skills",
+        "from": 30.0,
+        "to": 20.0,
+        "reason": "T-079: the CV states no role, and an absent seniority input now resolves to the conservative +1 instead of a silent 0. The document does not support a role, so the lower score is the honest one."
+      },
+      {
+        "pair": "pair-21-qa-automation",
+        "from": 85.0,
+        "to": 100.0,
+        "reason": "The CV says 'ran end-to-end testing in Playwright'; the corrected label counts it as held, so the only gap (a nice-to-have) closes. The score follows the document."
+      }
+    ],
+    "recorded_contract": "The chains' recorded output is pinned by recorded.fingerprint_sha256 and the contract test replays it through the same deterministic surface; every fingerprint must match. Its own metrics are recorded for reference only: against the corrected labels the recorded extraction misses the three skills the corrections added (pytest, playwright, time-series-forecasting), which is exactly why the measured set is the scan's output."
+  },
+  "recorded": {
+    "note": "The chains' recorded output (the pre-T-069 fixture set). Not a measurement: a contract. fingerprint_sha256 must not move.",
+    "metrics": {
+      "match_recall": 0.9833333333333333,
+      "match_precision": 1.0,
+      "citation_correctness": 1.0,
+      "label_agreement": 0.8636363636363636,
+      "checks_agreement": 1.0,
+      "score_stability": 1.0
+    },
+    "scores": {
+      "pair-01-node-backend-happy-path": 77.1,
+      "pair-02-data-engineering-half": 57.5,
+      "pair-03-held-certification": 100.0,
+      "pair-04-duplicate-requirement": 100.0,
+      "pair-05-unknown-requirement": 85.0,
+      "pair-06-jd-with-no-requirements": 100.0,
+      "pair-07-cv-with-no-skills": 20.0,
+      "pair-08-alias-only": 85.0,
+      "pair-09-versions-normalised": 100.0,
+      "pair-10-junior-against-senior": 61.7,
+      "pair-11-overqualified": 100.0,
+      "pair-12-required-cert-missing": 62.5,
+      "pair-13-preferred-cert-not-required": 100.0,
+      "pair-14-held-cert-fresh": 100.0,
+      "pair-15-ml-weak": 43.8,
+      "pair-16-frontend-against-fullstack": 66.7,
+      "pair-17-soft-skills-excess": 85.0,
+      "pair-18-punctuation-and-case": 100.0,
+      "pair-19-stale-certification": 100.0,
+      "pair-20-cert-not-in-catalogue": 90.0,
+      "pair-21-qa-automation": 85.0,
+      "pair-22-profile-unmapped": 100.0
+    },
+    "fingerprint_sha256": {
+      "pair-01-node-backend-happy-path": "ff87eebb228090ad4aa39468c14c4da07bf449f5877aa2051d92398cfe2f8739",
+      "pair-02-data-engineering-half": "6febbce9c86546d4679713a63c284a385930d0e3c87596d4cf5fce0e9aca04d2",
+      "pair-03-held-certification": "3da8ef958d021981203cc6ada885b98e10d740c228ce192f32d9912d675dc2cf",
+      "pair-04-duplicate-requirement": "154e83c334ea211eae6c5cf804f3e48e8958363d67e3cd05e863672ef3683232",
+      "pair-05-unknown-requirement": "8603d4c2e67a6fe111a40738c3127f06a2dd83e7ba07f376c36ad3ba68c9b587",
+      "pair-06-jd-with-no-requirements": "250b7754437fe30c4fec7da64a59d831e63dced2b390fd72212b26bc343a4006",
+      "pair-07-cv-with-no-skills": "500c296cbaa7d59cc3096478b71b30c8e8e503abf6d2142c058461d1e77f8234",
+      "pair-08-alias-only": "b270dc095a61d1f54c5bc1013a6a1e0c299d3d6ca50da822b145305bfaa46e2f",
+      "pair-09-versions-normalised": "041ec0cc30c74e1c671039f074658309a961b1057c54860741df214b237558a9",
+      "pair-10-junior-against-senior": "0a325fbf04c3a01a6c49a5e499d32df14eb94ff2e45868a28cc44236cbb0ec04",
+      "pair-11-overqualified": "48619a86a2032c5aa76f6a8d1416e47c7c3484629ff94463e68387bbccd7bf6f",
+      "pair-12-required-cert-missing": "22f468852e533e26acc47d9bd0ce51579f26ffc17ec7d0ad758d1b14261a104d",
+      "pair-13-preferred-cert-not-required": "2b1829ce8aca76ed2ae94dbbf9492e002684f53263e975f7d48e1e49b20d0556",
+      "pair-14-held-cert-fresh": "75ba4d9c26056e6956b8519b5eb7dad30c5cbad437dc46b9522781b97a327d6d",
+      "pair-15-ml-weak": "8c231b1b0ebde4229842a714ccc31e283f6296d5d7d2f2b17297776c0d5f305d",
+      "pair-16-frontend-against-fullstack": "d843f70233f0e408f841223680ba2d524b67ec38936413c8d41f4904ffab1d1e",
+      "pair-17-soft-skills-excess": "b996a891e73c4ca01f6c045f01dfd7325048560685cb5c3cf80ca89b52f67bab",
+      "pair-18-punctuation-and-case": "f7cf196aa3cf95de971a7a36593c8755ddd6332ade569af965508480fac41b01",
+      "pair-19-stale-certification": "8ebecdf4def0037d0d8d0d8666cbabfb4a35c339f4302eaa12cbc7ad1b0fca17",
+      "pair-20-cert-not-in-catalogue": "6b23f1288b60e7f64167685fdc795556753bc2fcdb271b50263bdf43bbd5ba09",
+      "pair-21-qa-automation": "61c512a2f3e4b1e5094d73ad12ec849beebad59894871173ab07d5baf8090396",
+      "pair-22-profile-unmapped": "acfdb882a5eb3006bb556c223f3922b63a674553e0cf452551b08869efc08f70"
+    }
+  },
+  "labels_v1_sha256": {
+    "pair-01-node-backend-happy-path": "dd45f4cd27f6af18683d2d327932fd65900f75dba127c4c807603ba2f4de34ef",
+    "pair-02-data-engineering-half": "6430f2617b5d031f3adcc88792e226a54d4b6816b8fd2e82dbcbadcd33b1f9f8",
+    "pair-03-held-certification": "21af30f775038cd83ad0e6b86e4f1d8b13440d867b8476c19543efaaa262972d",
+    "pair-04-duplicate-requirement": "2541e0dc0cb0c3b70306d6823bbf08b10623a3c025d5319a1edab8127d6791d7",
+    "pair-05-unknown-requirement": "34ed93a8794e30b4ca332514a09aec4f4834676d79ad53921b95971c63257aa9",
+    "pair-06-jd-with-no-requirements": "0aa6514cba7bfaea487ea7e33e5481d1a492df10d741209655565502e408f70e",
+    "pair-07-cv-with-no-skills": "4508752e04391720583c3317d4c7186d95a2f22c89607b4a8b06fe8e0271edd1",
+    "pair-08-alias-only": "7cb82c4490a282883d4973bb0a1afff92a55288f1553341709fd4d26b48daae6",
+    "pair-09-versions-normalised": "715cd798583fe7dab471dae97923000f16d0320e72ea39749cdf04f3a5e7512c",
+    "pair-10-junior-against-senior": "bd3503b2bef635bf56f993410731509e811fd6b6c63546000d15daaf3ce31944",
+    "pair-11-overqualified": "f08c9f21028e1dccd53f083b79b22c362b1b0b3bfa05642e97da6ee77de489d4",
+    "pair-12-required-cert-missing": "1b61621b66ea44220ddf3f616c051ac6ed9a524f2f2d5b9acc6a32b10a37b25a",
+    "pair-13-preferred-cert-not-required": "b486f17ddfd2168e870712ec57290ad754d33dcef3590f291add7b44a9c21f15",
+    "pair-14-held-cert-fresh": "84dfce22d546f7f1abbff42a63167929c3680c62c77dcccb4de0c42d261bbfd6",
+    "pair-15-ml-weak": "1bd3f882d1582198d14fb1d4b0b5b871bfa50eb279f89ccde921ab9af765b6b5",
+    "pair-16-frontend-against-fullstack": "c73fdeb2a61cb19af228dbacccdf6696d870b05900ef25741eedc859d6bfaae5",
+    "pair-17-soft-skills-excess": "b4bf955847b694a42681779a4cdafe288b6185fb2ff9e8ff63cf3b6e47bd5ecf",
+    "pair-18-punctuation-and-case": "94034a9ecc8779d607e0183ddfe41b14f1c7b508863b113fecd1188846938853",
+    "pair-19-stale-certification": "ec563bd91162fafd8bdf7dec8a7998b1e7ff5de2f343f2f114f98e6440e75c8f",
+    "pair-20-cert-not-in-catalogue": "429c15c218b103c31269d2f10a9cee96eb19f9d4001659cb26b78aa3cb9e776d",
+    "pair-21-qa-automation": "58218e29bf72de7a13e37551152f0832e43f422357ee08d62f9798f021bd76f7",
+    "pair-22-profile-unmapped": "8e7fdb12a496e3c67f72c256dd8b6eb96b47d13eb068e3514357cabe247afb6f"
   }
 }
