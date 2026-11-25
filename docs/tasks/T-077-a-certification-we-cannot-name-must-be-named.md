@@ -1,10 +1,10 @@
 # T-077 · A certification we cannot name must be named, never counted as held
 
-- status: review
+- status: done
 - quest: Q6
 - depends: T-064, T-065
 - owner: s-20261125-0636
-- updated: 2026-11-25 06:36
+- updated: 2026-11-25 08:10
 - files: apps/ai/app/matching/canonicalise.py, apps/ai/app/matching/matcher.py, apps/ai/app/analysis/certs.py, apps/ai/app/analysis/report.py, apps/ai/app/services/pipeline.py, apps/ai/tests/matching/test_matcher.py, apps/ai/tests/analysis/test_report.py
 
 ## Goal
@@ -266,6 +266,58 @@ files are untouched in this rework; no label or baseline moved.
 ## Manager diagnosis
 
 ## Manager review
+
+### 2026-11-25 · manager s-20261125-0810 — rework R1 verified; **accepted**
+
+**Every Done-when box was re-run by the manager**, on the worker's image:
+
+- [x] `docker compose exec -T ai pytest -q tests/matching tests/analysis` → **`140 passed in 17.89s`**
+- [x] `docker compose exec -T ai pytest -q tests/golden` → **`18 passed in 1.72s`**
+- [x] `docker compose exec -T -e AI_MANAGER_API_KEY= -e AI_WORKER_API_KEY= -e AI_JUDGE_API_KEY= ai
+      pytest -q` → **`465 passed, 9 skipped in 78.75s`** ✓ (the flaky lease test passed on this run)
+- [x] the canonical run (keys present) → **`5 failed, 467 passed, 2 skipped in 85.04s`** — the same
+      five live provider tests, the **402** of the exhausted balance ✓ (not this task)
+- [x] `ruff check .` → `All checks passed!`; `ruff format --check .` → `131 files already formatted`
+- [x] `scripts/check-drift.ps1` → `no drift: every service runs the repository's code`
+- [x] **the scan probe** (the manager's own, wired the way the live code wires it): **no
+      regression** — `checks_agreement` **1.000** on both variants, glue `label_agreement` **0.727**,
+      terms **0.773**, the disagree list `01,04,05,15,21,22` (pair 20 out), 03/14 agree, 19 still
+      `['freshness']`, and **all 93 spans** are the document's own slice ✓
+
+**The two rework items, checked with the manager's own probes:**
+
+1. **The score says what the report says** ✓ — `apps/ai/app/services/pipeline.py` builds the
+   `certification_report` **before** the scorer and passes
+   `held_certifications=[entry["name"] for entry in certifications.entries if entry["held"]]`.
+   The manager's probe, in the pipeline's own order:
+
+   ```
+   the report's entries: [('AWS Certified DevOps Engineer - Professional', False)]
+   -> the live path's cert_gate = 0.0   score = 71.7
+   ```
+
+   The **conservative** value, the score and the report **agree**, and the scorer, its formula, its
+   weights and its bands were not touched (`AD-006`) — only the input ✓.
+2. **Prose invents no credential** ✓ — the manager's four sentences now read `[]` from the
+   requirement scan (*"This certificate"*, *"Our Certificate"*, *"Her certification"* and the plural
+   *"Certified Kubernetes Administrators"*), and the corpus probe still finds **exactly one** wording
+   credential across the 22 pairs — pair-20's genuine one ✓. The cost, measured on the
+   scan-as-requirements path:
+
+   | the JD says | before | now |
+   |---|---|---|
+   | `Python experience required.` | 100.0 (strong) | 100.0 (strong) |
+   | `… This certificate is required for the role.` | 90.0 (moderate) | **100.0 (strong)** ✓ |
+   | `… Her certification expired last year.` | 90.0 (moderate) | **100.0 (strong)** ✓ |
+   | `… Certified Kubernetes Administrators.` | 62.5 (moderate) | **72.5 (moderate)** |
+
+   The last row is the worker's honest nuance, and the manager agrees with it: that sentence still
+   adds a **`kubernetes` skill** requirement — a JD that wants CKA holders wants Kubernetes people,
+   and T-076 deliberately keeps a skill inside a certification's name. No credential is invented;
+   the certificate gate stays **1.0**; the score moves for a **legitimate** skill gap.
+
+**Accepted.** The credential the catalogue cannot name is named, never held, never scored as held,
+and ordinary prose can no longer become a requirement. T-069's re-record can measure this path.
 
 ### 2026-11-25 · manager s-20261125-0720 — the report layer is right; the **score** still lies, and the wording scan invents credentials
 

@@ -577,6 +577,15 @@ gap-finder/
   points** and a band. It is dormant today (no in-app caller reads `scan.certifications`) and the
   22 pairs are clean (exactly one wording credential — pair-20's genuine one), which is why only a
   prose probe finds it.
+  **T-077** is **done** (accepted 2026-11-25 after one rework): a credential the catalogue cannot
+  name is **named** (the unmapped bucket + the warnings), is **never held**, and is now **never
+  scored as held** — the pipeline builds the certification report **before** the scorer and feeds it
+  the report's own held entries, so the score and the report say the same thing (measured:
+  `cert_gate` **0.0**, score 71.7). The wording scan invents **no** credential out of prose: a
+  credential must be a **name** (a proper-name word besides the credential word, no determiners or
+  pronouns), and a plural of a catalogue credential is recognised as **that** credential — the three
+  pure-prose sentences leave the score and the band untouched (100.0, *strong*), and the corpus
+  still finds **exactly one** wording credential, pair-20's genuine one.
 - **Q3 · Matching & score is complete** (`docs/quests/Q3-matching-and-score.md`): **T-030** (the
   skill catalogue) → **T-030b** (the course and certification coverage) → **T-030c** (the missing
   common skills) → **T-031** (canonicalisation + the matcher) → **T-032** (the score) → **T-033**
