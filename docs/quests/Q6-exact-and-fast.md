@@ -62,7 +62,8 @@ scorer, the bands or the gate's six checks.
 | T-076 | A certification's issuer must not become a skill | done | T-064 |
 | T-077 | A certification we cannot name must be named, never counted as held | done | T-064, T-065 |
 | T-078 | The scan's glue must produce a name the catalogue can resolve | done | T-064 |
-| T-079 | An input we do not have may not raise the score | ready | T-064 |
+| T-079 | An input we do not have may not raise the score | done | T-064 |
+| T-080 | The report must not claim a seniority it did not read | ready | T-079 |
 | T-069 | The re-recorded golden dataset and the baseline | ready | T-075…T-079 |
 | T-070 | The honest ops page and the loader | ready | T-064 |
 | T-071 | The fast path: the narrative, `manager_fast`, the critique | ready | T-068 |

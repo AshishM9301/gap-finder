@@ -598,6 +598,16 @@ gap-finder/
   list** — the scan's disagreements with the labels are now down to the five pairs the manager
   already ruled on (04, 21 wrong labels; 15's label is the outlier; 05 and 22 the known `unmapped`
   limit).
+  **T-079** is **done** (accepted 2026-11-25): an absent **seniority** input is no longer a free
+  pass — `seniority_delta` returns `None` when the profile states no role at all, and the scorer
+  resolves it to the **worst case** (+1) instead of a silent 0, so a candidate nobody judged can no
+  longer score **higher** (the scan probe: pair-10 `71.7 → 61.7`, the recorded score exactly). The
+  scan's own **level** is used when it found one — no role is invented — and a profile **with**
+  roles scores exactly as today. The formula, the weights and the bands are untouched (`AD-006`).
+  One recorded pair moves: **pair-07 `30.0 → 20.0`** (downward only; the baseline's per-pair scores
+  are a record, not a gate). **T-080** carries the finding: the page still states *"Seniority delta
+  **+1** — under the job's level"*, a claim the analysis cannot back, and the web does not render
+  the warnings at all.
 - **Q3 · Matching & score is complete** (`docs/quests/Q3-matching-and-score.md`): **T-030** (the
   skill catalogue) → **T-030b** (the course and certification coverage) → **T-030c** (the missing
   common skills) → **T-031** (canonicalisation + the matcher) → **T-032** (the score) → **T-033**

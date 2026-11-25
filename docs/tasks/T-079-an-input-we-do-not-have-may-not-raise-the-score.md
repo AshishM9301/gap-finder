@@ -1,10 +1,10 @@
 # T-079 · An input we do not have may not raise the score
 
-- status: review
+- status: done
 - quest: Q6
 - depends: T-064
 - owner: s-20261125-1343
-- updated: 2026-11-25 13:43
+- updated: 2026-11-25 14:00
 - files: apps/ai/app/matching/canonicalise.py, apps/ai/app/analysis/seniority.py, apps/ai/app/scoring/scorer.py, apps/ai/tests/analysis/test_plan.py, apps/ai/tests/scoring/test_scoring.py
 
 ## Goal
@@ -195,3 +195,73 @@ read has nothing to compare, so the penalty vanishes and the score **rises**.
 ## Manager diagnosis
 
 ## Manager review
+
+### 2026-11-25 · manager s-20261125-1400 — verified; **accepted** (one finding goes to T-080)
+
+**Every Done-when box was re-run by the manager**, on the worker's image:
+
+- [x] `docker compose exec -T ai pytest -q tests/scoring tests/analysis` → **`67 passed, 1 skipped in
+      15.86s`**
+- [x] `docker compose exec -T ai pytest -q tests/golden` → **`18 passed in 1.73s`**;
+      `score_stability` **1.000** ✓
+- [x] `docker compose exec -T -e AI_MANAGER_API_KEY= -e AI_WORKER_API_KEY= -e AI_JUDGE_API_KEY= ai
+      pytest -q` → **`473 passed, 9 skipped in 89.91s`** ✓
+- [x] `ruff check .` → `All checks passed!`; `ruff format --check .` → `131 files already formatted`
+- [x] `scripts/check-drift.ps1` → `no drift: every service runs the repository's code`
+- [x] **the scan probe** (the manager's own, live wiring): **no regression** — `match_recall` 1.000,
+      `match_precision` 0.983, `citation_correctness` 1.000, `label_agreement` 0.773,
+      `checks_agreement` 1.000, `score_stability` 1.000, the disagree list `04,05,15,21,22`, all 93
+      spans document slices ✓
+
+**The manager's own probe of the rule** (the four cases side by side):
+
+```
+no roles at all            delta=None   with the scan's level=1 -> 1
+roles: 'Junior Developer'  delta=1      with the scan's level=1 -> 1
+roles: 'Senior Engineer'   delta=0      with the scan's level=1 -> 0
+roles: 'Intern'            delta=1      with the scan's level=1 -> 1
+```
+
+- **box 1** ✓ — an absent input is not a par: it degrades to the **worst case** (+1, fit 0.5),
+  which is *below* a profile with roles that would have been penalised the same way.
+- **box 2** ✓ — the branch is explicit, deterministic and documented beside the years-unknown rule.
+- **box 3** ✓ — the diff touches the **input side only** (`seniority.py`, the scorer's `None`
+  branch): the formula, the weights and the bands are untouched (`AD-006`).
+- **box 4** ✓ — a profile **with** roles scores exactly as today (junior +1, senior 0, staff −1, a
+  title with no ladder word 0, a level-free JD 0 for everyone).
+- **box 5** ✓ — the manager's own scan-as-profile probe: **pair-10 reads `61.7 moderate`** — the
+  recorded score exactly (it was `71.7` before this task) — and **pair-03** reads `90.0` without the
+  level hint and `90.0` with it (the worker quoted `90.0`/`100.0`: their probe built the
+  requirements from the **scan's** JD, the manager's from the **recorded** ones, so the denominators
+  differ; the direction and the rule are the same). Pair-11 (over-qualified) reads `90.0` without the
+  hint and `100.0` with it — over-qualified is not a penalty ✓.
+
+**One recorded pair moves, and the worker said so first** ✓ — the recorded **pair-07** goes
+**30.0 → 20.0** (band stays *weak*). It is the one recorded pair with **no roles** and a
+level-bearing JD ("Junior Developer"), i.e. exactly the absent input this task removes the free pass
+for. The move is **downward only**, `tests/golden/**` was not touched, and the baseline's per-pair
+`scores` are a **record, not a gate** (the gate compares the six metrics; `score_stability` is
+determinism) ✓. T-069's re-record refreshes them.
+
+### The finding: the score now carries a claim the analysis cannot back → **T-080**
+
+The rule is right and the score no longer rises. But the **report** now states the degradation as a
+**fact about the candidate**. The manager's own reading of the page
+(`apps/web/src/lib/report/view.ts::factorRows`):
+
+```
+Seniority delta   +1   "The title ladder: +1 under the job's level, -1 over it."
+```
+
+When the input was **absent**, that sentence is false — the truth is *"we could not read your
+title"*, and the score is 10 points lower for that reason alone. And nothing tells the user: the
+web app **does not render `report.warnings` at all** (that is **T-072**'s subject, and the page's
+own note only covers the catalogue's exclusions). Before this task the same row claimed *"0 — at
+the same level"* — also false — so the lie is pre-existing; this task changed its **direction** (it
+now penalises) and made it visible.
+
+That is a **report-honesty** defect, not a scoring one: the scoring is exactly what the brief
+required. It is therefore **T-080**, not a rework of this task.
+
+**Accepted.** The absent input is no longer a free pass, the level the document states is used
+without inventing a role, and the score for a candidate nobody judged can no longer rise.

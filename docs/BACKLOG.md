@@ -82,6 +82,13 @@ Raw ideas. **The manager** owns this file. A one-liner here is not a task — a 
       covers less ("you can only afford 65516"). An explicit, modest cap would let a small balance
       still run an analysis; today a thin balance fails every call (found during T-075's verification,
       2026-11-24).
+- [ ] **An unknown years input gets the benefit of the doubt** — the scorer's years rule resolves
+      `years_evidence is None` to `experience_delta = 0.0` (par), so a candidate whose years we
+      could not read scores **10 points higher** than one with the same years stated. That is the
+      opposite of the seniority rule (T-079: an absent input degrades to the worst case). The branch
+      is **unreachable today** (`CandidateProfile.years` is required, and the scan refuses a document
+      that states no years), so it is only a trap for the day it becomes reachable (found during
+      T-079's verification, 2026-11-25).
 - [ ] **The generated api types are stale** — `apps/web/src/lib/api/types.ts` comes from
       `pnpm api:types` (the live OpenAPI spec) but was last generated before the jobs endpoints
       existed: it knows neither `/api/v1/jobs` nor the report endpoints, so the web hand-writes
