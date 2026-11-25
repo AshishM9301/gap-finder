@@ -477,14 +477,12 @@ async def test_an_llm_call_row_would_be_visible_if_one_happened() -> None:
         await session.commit()
 
 
-def test_a_requirement_scan_names_a_certification_the_catalogue_cannot() -> None:
-    """T-077: an unnameable credential is a wording requirement, not an invisible one."""
-    text = "AWS Certified DevOps Engineer - Professional is required."
+def _requirement_scan(text: str):
     catalogue = build_catalog()
     pages, full_text = pages_from_documents(
         [Document(page_content=text, metadata={"source": "jd.txt", "page": 1})]
     )
-    scan = scan_document(
+    return scan_document(
         full_text,
         Canonicaliser(catalogue),
         pages=pages,
@@ -492,11 +490,109 @@ def test_a_requirement_scan_names_a_certification_the_catalogue_cannot() -> None
         suppress_issuer_skills=True,  # the requirement side
     )
 
+
+def test_a_requirement_scan_names_a_certification_the_catalogue_cannot() -> None:
+    """T-077: an unnameable credential is a wording requirement, not an invisible one."""
+    text = "AWS Certified DevOps Engineer - Professional is required."
+    scan = _requirement_scan(text)
+
     assert [cert.name for cert in scan.certifications] == [
         "AWS Certified DevOps Engineer - Professional"
     ]
     cert = scan.certifications[0]
     assert text[cert.evidence.char_start : cert.evidence.char_end] == cert.name
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "This certificate is required for the role.",
+        "Our Certificate of Completion must be current.",
+        "Her certification expired last year.",
+        "Candidates should be Certified Kubernetes Administrators.",
+    ],
+)
+def test_prose_and_plurals_never_invent_a_credential(text: str) -> None:
+    """T-077 rework: a credential is a name, not a determiner, a pronoun or a plural."""
+    assert _requirement_scan(text).certifications == []
+
+
+@pytest.mark.parametrize(
+    "prose",
+    [
+        "This certificate is required for the role.",
+        "Our Certificate of Completion must be current.",
+        "Her certification expired last year.",
+    ],
+)
+def test_invented_credentials_cost_the_candidate_nothing(prose: str) -> None:
+    """T-077 rework: prose must neither invent a credential nor move the score or the band."""
+    from app.scoring import score_match_table
+
+    catalogue = build_catalog()
+    profile = _profile("Python")
+    canonicaliser = Canonicaliser(catalogue)
+
+    def score_for(text: str):
+        scan = _requirement_scan(text)
+        requirements = Requirements(
+            skills=[
+                SkillRequirement(name=item.term, required=True, evidence=item.evidence)
+                for item in scan.skills
+            ],
+            certifications=[
+                CertificationRequirement(name=item.name, required=True, evidence=item.evidence)
+                for item in scan.certifications
+            ],
+        )
+        table = build_match_table(
+            profile=profile, requirements=requirements, canonicaliser=canonicaliser
+        )
+        return score_match_table(
+            table,
+            required_certifications=[
+                cert.name for cert in requirements.certifications if cert.required
+            ],
+            held_certifications=[],
+        )
+
+    baseline = score_for("Python experience required.")
+    with_prose = score_for(f"Python experience required. {prose}")
+    assert (with_prose.score, with_prose.band) == (baseline.score, baseline.band)
+    assert with_prose.factors.cert_gate == baseline.factors.cert_gate == 1.0
+
+
+def test_a_plural_of_a_catalogue_credential_costs_no_certificate_gate() -> None:
+    """The CKA plural is that credential, not a new one; its skill mention is a separate matter."""
+    from app.scoring import score_match_table
+
+    catalogue = build_catalog()
+    canonicaliser = Canonicaliser(catalogue)
+    text = "Python experience required. Candidates should be Certified Kubernetes Administrators."
+    scan = _requirement_scan(text)
+    requirements = Requirements(
+        skills=[
+            SkillRequirement(name=item.term, required=True, evidence=item.evidence)
+            for item in scan.skills
+        ],
+        certifications=[
+            CertificationRequirement(name=item.name, required=True, evidence=item.evidence)
+            for item in scan.certifications
+        ],
+    )
+    table = build_match_table(
+        profile=_profile("Python"), requirements=requirements, canonicaliser=canonicaliser
+    )
+    scored = score_match_table(
+        table,
+        required_certifications=[
+            cert.name for cert in requirements.certifications if cert.required
+        ],
+        held_certifications=[],
+    )
+
+    assert requirements.certifications == []
+    assert scored.factors.cert_gate == 1.0
 
 
 def test_a_profile_scan_never_produces_an_unnameable_certification() -> None:

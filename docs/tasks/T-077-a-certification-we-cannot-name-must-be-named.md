@@ -1,10 +1,10 @@
 # T-077 · A certification we cannot name must be named, never counted as held
 
-- status: ready
+- status: review
 - quest: Q6
 - depends: T-064, T-065
-- owner: -
-- updated: 2026-11-25 07:20
+- owner: s-20261125-0636
+- updated: 2026-11-25 06:36
 - files: apps/ai/app/matching/canonicalise.py, apps/ai/app/matching/matcher.py, apps/ai/app/analysis/certs.py, apps/ai/app/analysis/report.py, apps/ai/app/services/pipeline.py, apps/ai/tests/matching/test_matcher.py, apps/ai/tests/analysis/test_report.py
 
 ## Goal
@@ -41,8 +41,10 @@ held.
       stays binary and the **conservative** value is used (not 1.0) →
       `docker compose exec -T ai pytest -q tests/analysis` → the new test passes
       → the report-level test builds a profile that **claims** the same unnamed credential and still
-      asserts `entry["held"] is False` and `scored.factors.cert_gate == 0.0`; the pair-20 probe reads
-      `score: 90.0` (was 100.0), `certs_held: set()`, `failed checks: ['catalogue']`
+      asserts `entry["held"] is False` and `scored.factors.cert_gate == 0.0`; the pipeline now feeds
+      the scorer from that same report (R1), and the manager's own probe (CV claims the credential)
+      reads `profile claims: ['AWS Certified DevOps Engineer - Professional'] | report held: []`,
+      `report entry held: False`, `pipeline-order cert_gate: 0.0 score: 90.0 band: moderate`
 - [x] the unverified certification is **named** in the report's unmapped bucket (the JD side) and in
       the warnings (the CV side) — the user can see it →
       `docker compose exec -T ai pytest -q tests/analysis` → the new test passes
@@ -53,9 +55,10 @@ held.
 - [x] a certification that **is** in the catalogue keeps today's behaviour exactly (the gate fires
       as before, the score is unchanged) → same command
       → `test_a_named_certification_has_no_new_warning`, `test_a_named_certification_does_not_become_a_question`,
-      and the full recorded gate (`18 passed in 1.60s`, `label_agreement 1.000` baseline) all pass;
-      the word detector skips any phrase the catalogue resolves, and overlapping spans are skipped
-      (the `dbt Analytics Engineering Certification` false sub-phrase found during the work)
+      and the full recorded gate (`18 passed in 1.68s`, `label_agreement 1.000` baseline) all pass;
+      the word detector skips any phrase the catalogue resolves (including its plural), and
+      overlapping spans are skipped (the `dbt Analytics Engineering Certification` false
+      sub-phrase found during the work)
 - [x] the **pair-20** fixture no longer scores 100.0 by accident, and it is listed in the unmapped
       bucket → `docker compose exec -T ai pytest -q tests/golden` → the gate's numbers improve on
       that pair
@@ -65,12 +68,11 @@ held.
       **0.955 → 1.000** (22/22), glue `label_agreement` **0.682 → 0.727**, and pair 20 leaves the
       disagree list (`01,04,05,15,21,22`)
 - [x] `docker compose exec -T ai pytest -q` → all pass, no new skips
-      → canonical: `6 failed, 458 passed, 2 skipped in 150.91s` — the five live provider tests
-      (balance `402`, filed) **plus** the known flaky queue-lease test; offline, serial:
-      `1 failed, 456 passed, 9 skipped in 73.26s` (the same flaky lease test), and that test passes
-      in isolation (`1 passed in 4.41s`) and as a suite (`tests/queue`: `35 passed, 1 skipped`).
-      A first offline run in parallel with the canonical suite also hit three `test_lost_jobs`
-      failures from database contention; `tests/queue` passed when re-run alone
+      → canonical: `5 failed, 467 passed, 2 skipped in 78.13s` — the five live provider tests
+      (balance `402`, filed); offline, serial: `1 failed, 464 passed, 9 skipped in 72.83s` — the
+      known flaky queue-lease test, which passes as a suite (`tests/queue`: `35 passed, 1 skipped`).
+      (The first worker run also hit three `test_lost_jobs` failures from running two suites in
+      parallel against one database; they passed on re-run.)
 - [x] `docker compose exec -T ai ruff check .` and `ruff format --check .` → clean
       → `All checks passed!` / `131 files already formatted`
 - [x] `scripts/check-drift.ps1` → `no drift: every service runs the repository's code`
@@ -156,6 +158,9 @@ held.
   requirement-side scan; carried the question in `CertificationReport` and merged it into the
   report's `unmapped`/`warnings` after a reproduced golden regression ruled out the match-table
   route; four new tests; rebuilt and re-ran every box plus the scan probe.
+- 2026-11-25 worker s-0636: rework R1 — the pipeline now feeds the scorer from the report's held
+  entries (score and report agree); the wording detector rejects prose and recognises plurals of
+  catalogue credentials; prose/score regression tests; rebuilt and re-ran every box and both probes.
 
 ## Report
 
@@ -202,11 +207,59 @@ held.
     the scan probe is the proof, as in T-075/T-076. T-069's re-record can now write a `golden-v2`
     baseline whose pair-20 label names the credential.
   - A credential the **model-driven CV chain** claims but the catalogue cannot name is now named in
-    the report's warning and never `held` there; the scorer still reads `profile.certifications`
-    directly (`pipeline.py`, out of scope), so a model-side unverifiable held claim could still feed
-    the factor. No dataset pair does this, and the scan-as-profile path cannot produce wording certs.
+    the report's warning and never `held` there. At the time of this entry the scorer still read
+    `profile.certifications` directly, which the manager caught; **fixed in R1 below** at the
+    pipeline call site. No dataset pair claimed an unverifiable credential, and the scan-as-profile
+    path cannot produce wording certs.
 - **next**: T-078 (the scan's glue must produce a name the catalogue can resolve), then T-079 and
   T-069's re-record.
+
+### 2026-11-25 · worker s-20261125-0636 — rework R1
+
+The manager's two findings, and nothing else:
+
+1. **The score now says what the report says.** `apps/ai/app/services/pipeline.py` builds the
+   `certification_report` **before** the scorer and passes
+   `held_certifications=[entry["name"] for entry in certifications.entries if entry["held"]]` —
+   the report's held flag is the single source of truth. A CV that claims an unverifiable credential
+   no longer makes `cert_gate` read met. The scorer, its formula, its weights and its bands were not
+   touched; only the input changed (`AD-006`). My own probe in the pipeline's order:
+   `profile claims: ['AWS Certified DevOps Engineer - Professional'] | report held: []`,
+   `report entry held: False`, `pipeline-order cert_gate: 0.0 score: 90.0 band: moderate`.
+2. **Prose no longer invents a credential.** `_WORDING_LEAD` now excludes determiners and pronouns
+   (`This`, `Our`, `Her`, `His`, `Their`, `These`, …) both in the regex and in a name check, and a
+   phrase must contain at least one **proper-name token besides** the credential word. A plural of a
+   catalogue credential is recognised as that credential (`_catalogue_names_cert` tries the singular
+   key as well as the phrase key). The manager's four sentences now read `[]` from the requirement
+   scan, while `AWS Certified DevOps Engineer - Professional is required.` still yields the genuine
+   wording credential. `test_prose_and_plurals_never_invent_a_credential`,
+   `test_invented_credentials_cost_the_candidate_nothing` and
+   `test_a_plural_of_a_catalogue_credential_costs_no_certificate_gate` lock this down.
+   - **One nuance, reported honestly:** the plural sentence *"Candidates should be Certified
+     Kubernetes Administrators."* still adds a **`kubernetes` skill** requirement from the JD scan
+     (T-076 deliberately keeps skills inside a certification's name; dropping it would hide a real
+     skill). So the **certificate gate** stays at 1.0 and no credential is invented, but the overall
+     score can still move for that sentence because of the skill gap. The three pure-prose sentences
+     leave both the score and the band unchanged, as probed.
+
+**Every box re-run on this image**:
+- `pytest -q tests/matching tests/analysis` → `140 passed in 15.94s`
+- `pytest -q tests/golden` → `18 passed in 1.68s`
+- `pytest -q` canonical → `5 failed, 467 passed, 2 skipped in 78.13s` (five live `402`s);
+  offline → `1 failed, 464 passed, 9 skipped in 72.83s` (the known flaky lease test), and
+  `tests/queue` alone → `35 passed, 1 skipped`
+- `ruff check .` → `All checks passed!`; `ruff format --check .` → `131 files already formatted`
+- `check-drift.ps1` → `no drift: every service runs the repository's code`
+- **scan probe, unchanged numbers**: `checks_agreement` **1.000**, glue `label_agreement` **0.727**,
+  disagree list `01,04,05,15,21,22` (pair 20 out), `03`/`14` agree, pair 19 `['freshness']`, and
+  every span in every pair is still the document's own slice. A separate corpus probe found **exactly
+  one** wording credential across all 22 pairs — pair-20's genuine one.
+
+**files changed in the rework**: `apps/ai/app/services/pipeline.py` (the one call site and the
+reordering it needs), `apps/ai/app/matching/canonicalise.py` (lead words, proper-name test, plural
+catalogue lookup), `apps/ai/tests/matching/test_matcher.py` (the four prose cases, the score and gate
+regressions). `certs.py`, `report.py`, `matcher.py`, `tests/analysis/test_report.py` and all golden
+files are untouched in this rework; no label or baseline moved.
 
 ## Blocker
 

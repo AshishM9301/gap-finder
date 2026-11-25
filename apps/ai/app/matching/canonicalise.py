@@ -568,20 +568,39 @@ def _issuer_suppressions(
     return found
 
 
-#: A certification the catalogue cannot name, written in a **requirement list**. The scan cannot
-#: guess a credential from ordinary prose, so it takes only a phrase that looks like a credential —
-#: a capitalised name containing `Certified` / `Certification` / `Certificate` / `Credential` — and
-#: only when the catalogue cannot resolve that phrase (T-077). Horizontal whitespace only: a line
-#: break must not glue the previous sentence's last word onto the name.
+#: A certification the catalogue cannot name, written in a **requirement list**. A credential is a
+#: **name**, not a sentence: the phrase must contain a proper-name word besides `Certified` /
+#: `Certification` / `Certificate` / `Credential`, and determiners and pronouns are never part of it
+#: ("This certificate", "Our Certificate", "Her certification" are prose, not credentials — T-077).
+#: Horizontal whitespace only: a line break must not glue the previous sentence's last word on.
+_WORDING_LEAD = frozenset(
+    word.casefold()
+    for word in (
+        "Required Preferred Nice Must Should Ideally Have Holds An A The This These That Those "
+        "Our Her His Its Their My Your Some Any Each Every All Other Both Such What Which Who Whose"
+    ).split()
+)
+_CREDENTIAL_WORDS = frozenset(("certified", "certification", "certificate", "credential"))
+_NAME_TOKEN = re.compile(r"[A-Za-z0-9+#./-]+")
 _CERT_WORDING = re.compile(
     r"\b(?P<name>"
-    r"(?:(?!(?:Required|Preferred|Nice|Must|Should|Ideally|Have|Holds|An|A|The)\b)"
-    r"[A-Z][A-Za-z0-9+#./]*[ \t]+)*"
+    r"(?:(?!(?:Required|Preferred|Nice|Must|Should|Ideally|Have|Holds|An|A|The|This|These|"
+    r"That|Those|Our|Her|His|Its|Their|My|Your|Some|Any|Each|Every|All|Other|Both|Such|"
+    r"What|Which|Who|Whose)\b)[A-Z][A-Za-z0-9+#./]*[ \t]+)*"
     r"(?:[Cc]ertified|[Cc]ertification|[Cc]ertificate|[Cc]redential)"
     r"(?:[ \t]+(?:[A-Z][A-Za-z0-9+#./]*|[-–][ \t]*[A-Z][A-Za-z0-9+#./]*))*"
     r"(?:[ \t]*\([A-Za-z0-9+#./ -]+\))?"
     r")"
 )
+
+
+def _catalogue_names_cert(key: str, known: Sequence[str]) -> bool:
+    """The phrase, or its singular when it is plural, names a catalogue credential (T-077)."""
+    forms = (key, key[:-1]) if key.endswith("s") else (key,)
+    return any(
+        form in known or any(entry.startswith(form) or form.startswith(entry) for entry in known)
+        for form in forms
+    )
 
 
 def _scan_wording_certifications(
@@ -591,7 +610,9 @@ def _scan_wording_certifications(
 
     A requirement the catalogue cannot name must not vanish: the gate would read "met" about a
     credential nobody checked. The phrase is the JD's own wording, and its span is the document's
-    slice, so the report can show it and the user can see the question.
+    slice, so the report can show it and the user can see the question. It must be a **name**: a
+    proper-name word besides the credential word, and not a prose phrase or a plural of a catalogue
+    credential (both would invent a false requirement and cost the candidate a band).
     """
     known = [cert_key(str(cert.get("name") or "")) for cert in certificates]
     found: dict[str, ScannedCertification] = {}
@@ -600,8 +621,17 @@ def _scan_wording_certifications(
         name = match.group("name").rstrip(". ,:")
         if not name or name[0].islower():
             continue
+        proper = [
+            token
+            for token in _NAME_TOKEN.findall(name)
+            if token[:1].isupper()
+            and token.casefold() not in _CREDENTIAL_WORDS
+            and token.casefold() not in _WORDING_LEAD
+        ]
+        if not proper:
+            continue  # A credential word in a sentence is not a credential's name.
         key = cert_key(name)
-        if key in known or any(entry.startswith(key) or key.startswith(entry) for entry in known):
+        if _catalogue_names_cert(key, known):
             continue  # The catalogue names this one — the ordinary scan already carries it.
         if key in found:
             continue

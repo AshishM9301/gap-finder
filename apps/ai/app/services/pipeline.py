@@ -269,6 +269,17 @@ async def run_analysis_pipeline(
 
     cv_text = pages_from_documents(parsed.documents)[1]
     jd_text = pages_from_documents(jd_documents)[1]
+
+    # The certification report is built **before** the score so the two say the same thing: a
+    # credential the catalogue cannot name is never "held" for the score either (T-077). Only the
+    # input to the scorer changes; the formula, weights and bands do not (`AD-006`).
+    certifications = certification_report(
+        requirements=requirements,
+        profile=profile,
+        catalogue=catalogue_certs(catalogue_rows),
+        jd_text=jd_text,
+        cv_text=cv_text,
+    )
     try:
         scored = score_match_table(
             match_table,
@@ -278,7 +289,9 @@ async def run_analysis_pipeline(
             required_certifications=[
                 cert.name for cert in requirements.certifications if cert.required
             ],
-            held_certifications=[cert.name for cert in profile.certifications],
+            held_certifications=[
+                entry["name"] for entry in certifications.entries if entry["held"]
+            ],
         )
     except ScoringError as error:
         # A JD whose requirements all failed to resolve is not a 100 % match.
@@ -286,13 +299,6 @@ async def run_analysis_pipeline(
 
     worker_model = getattr(model_for("worker"), "model_name", "")
     manager_model = getattr(model_for("manager"), "model_name", "")
-    certifications = certification_report(
-        requirements=requirements,
-        profile=profile,
-        catalogue=catalogue_certs(catalogue_rows),
-        jd_text=jd_text,
-        cv_text=cv_text,
-    )
     narrative = await write_narrative(
         context.db,
         job_id=job.id,
