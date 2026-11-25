@@ -275,7 +275,9 @@ async def extract_requirements(
     # The completeness safety net (T-068) reads the **same prefix** the model read, so a requirement
     # can never be added from text the report says was never read (T-064's warning).
     catalogue = canonicaliser or await load_canonicaliser(db)
-    scan = scan_document(window.text, catalogue, pages=pages)
+    # This side reads a **requirement list**: a vendor written inside a certification's name is the
+    # credential's name, not a skill the JD asks for (T-076) — the profile side keeps it.
+    scan = scan_document(window.text, catalogue, pages=pages, suppress_issuer_skills=True)
 
     prompt_body, line_map = numbered_text(window.text)
     prompt_text = redact_text(prompt_body)

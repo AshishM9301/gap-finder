@@ -274,7 +274,7 @@ async def test_the_catalogue_can_be_loaded_from_the_table(
 # --- T-064: the deterministic scan -------------------------------------------------------------
 
 
-def _scan(text: str = CV) -> ScanResult:
+def _scan(text: str = CV, *, suppress_issuer_skills: bool = False) -> ScanResult:
     pages, full_text = pages_from_documents(
         [Document(page_content=text, metadata={"source": "cv.txt", "page": 1})]
     )
@@ -284,6 +284,7 @@ def _scan(text: str = CV) -> ScanResult:
         Canonicaliser(rows),
         pages=pages,
         certificates=catalogue_cert_terms(rows),
+        suppress_issuer_skills=suppress_issuer_skills,
     )
 
 
@@ -464,32 +465,80 @@ def test_a_bare_technology_name_is_a_skill_not_a_certification() -> None:
     assert not any(cert.name == "GitHub Actions" for cert in scan.certifications)
 
 
-def test_a_certifications_issuer_is_not_a_skill() -> None:
-    """T-076: `AWS Certified …` names a credential; it does not ask for AWS as a separate skill."""
-    scan = _scan("AWS Certified Machine Learning - Specialty is preferred.")
+#: The catalogue certifications whose issuer canonicalises to a skill, **and** whose own name spells
+#: that issuer (measured from the catalogue). A bare `GitHub Actions` is a skill, not a
+#: certification, and `SnowPro Core Certification` does not spell its issuer `Snowflake`, so neither
+#: has an issuer phrase inside a certification span to suppress.
+_ISSUER_SKILL_CERTS = [
+    ("AWS Certified Cloud Practitioner", "amazon-web-services"),
+    ("AWS Certified Machine Learning - Specialty", "amazon-web-services"),
+    ("AWS Certified Solutions Architect - Associate", "amazon-web-services"),
+    ("Databricks Certified Data Engineer Associate", "databricks"),
+    ("GitHub Foundations", "github"),
+    ("Google Cloud Associate Cloud Engineer", "google-cloud-platform"),
+    ("MongoDB Associate Developer", "mongodb"),
+    ("Oracle Certified Professional: Java SE 17 Developer", "oracle-database"),
+    ("Redis Certified Developer", "redis"),
+    ("dbt Analytics Engineering Certification", "dbt"),
+]
+
+
+@pytest.mark.parametrize(("name", "skill"), _ISSUER_SKILL_CERTS)
+def test_the_issuer_is_only_a_skill_on_the_profile_side(name: str, skill: str) -> None:
+    """T-076 rework: the caller decides — a JD's credential name, a CV's evidence, same text."""
+    requirement = _scan(f"{name} is required.", suppress_issuer_skills=True)
+    profile = _scan(f"Holds the {name}.")
+
+    assert [cert.name for cert in requirement.certifications] == [name]
+    assert [cert.name for cert in profile.certifications] == [name]
+    # On the requirement side it is the credential's name, not a separate skill.
+    assert skill not in _canonicals(requirement)
+    # On the profile side the credential is evidence the candidate uses the technology.
+    assert skill in _canonicals(profile)
+
+
+def test_the_profile_keeps_the_issuer_as_evidence_of_the_technology() -> None:
+    """The false gap the manager found: a CV that names only the AWS cert must still show AWS."""
+    text = "Holds the AWS Certified Solutions Architect - Associate."
+    profile = _scan(text)
+    aws = next(skill for skill in profile.skills if skill.canonical == "amazon-web-services")
+    cert = profile.certifications[0]
+
+    assert text[aws.evidence.char_start : aws.evidence.char_end] == "AWS"
+    assert aws.evidence.char_start >= cert.evidence.char_start
+    assert aws.evidence.char_end <= cert.evidence.char_end
+
+
+def test_a_skill_in_the_name_that_is_not_the_issuer_stays() -> None:
+    scan = _scan("AWS Certified Machine Learning - Specialty.", suppress_issuer_skills=True)
 
     assert "amazon-web-services" not in _canonicals(scan)
-    assert [cert.name for cert in scan.certifications] == [
-        "AWS Certified Machine Learning - Specialty"
-    ]
-    # The rule is narrow: a phrase inside the name that is **not** the issuer is still a skill.
     assert "machine-learning" in _canonicals(scan)
 
 
-def test_the_issuer_is_still_a_skill_when_the_document_asks_for_it_separately() -> None:
-    """The document may name the technology as well as the certification — that is a requirement."""
-    text = "AWS Certified Machine Learning - Specialty is preferred. Hands-on AWS is required."
-    scan = _scan(text)
+@pytest.mark.parametrize("suppress", [True, False])
+def test_a_technology_named_separately_counts_on_both_sides(suppress: bool) -> None:
+    """A JD asking for the technology as well as the cert, and a CV using it, both keep it."""
+    text = "AWS Certified Machine Learning - Specialty. Amazon Web Services experience required."
+    scan = _scan(text, suppress_issuer_skills=suppress)
 
     aws = next(skill for skill in scan.skills if skill.canonical == "amazon-web-services")
-    # The surviving mention is the one **outside** the certification's own name.
-    assert text[aws.evidence.char_start : aws.evidence.char_end] == "AWS"
-    assert aws.evidence.char_start > text.index("Specialty")
+    # The JD side drops the cert's vendor, so the surviving span is the separate requirement; the
+    # profile side keeps the **first** mention as evidence, which is the cert's own name.
+    if suppress:
+        assert text[aws.evidence.char_start : aws.evidence.char_end] == "Amazon Web Services"
+        assert aws.evidence.char_start > text.index("Specialty")
+    else:
+        assert text[aws.evidence.char_start : aws.evidence.char_end] == "AWS"
+        assert aws.evidence.char_start < text.index("Specialty")
 
 
-def test_a_skill_inside_a_certification_whose_issuer_is_not_a_skill_stays() -> None:
+@pytest.mark.parametrize("suppress", [True, False])
+def test_a_skill_inside_a_certification_whose_issuer_is_not_a_skill_stays(suppress: bool) -> None:
     """A CKA holder knows Kubernetes; the issuer is the Linux Foundation, not a catalogue skill."""
-    scan = _scan("Certified Kubernetes Administrator (CKA) in 2019.")
+    scan = _scan(
+        "Certified Kubernetes Administrator (CKA) in 2019.", suppress_issuer_skills=suppress
+    )
 
     assert "kubernetes" in _canonicals(scan)
     assert [cert.name for cert in scan.certifications] == [
@@ -497,10 +546,11 @@ def test_a_skill_inside_a_certification_whose_issuer_is_not_a_skill_stays() -> N
     ]
 
 
-def test_the_certification_itself_survives_the_issuer_rule() -> None:
+@pytest.mark.parametrize("suppress", [True, False])
+def test_the_certification_itself_survives_the_issuer_rule(suppress: bool) -> None:
     """Dropping the phantom skill must not drop the credential it came from (T-076)."""
     text = "Engineer with four years of experience.\n\nAWS Certified Machine Learning - Specialty."
-    scan = _scan(text)
+    scan = _scan(text, suppress_issuer_skills=suppress)
     profile = profile_from_scan(scan)
 
     assert [cert.name for cert in scan.certifications] == [
@@ -509,7 +559,7 @@ def test_the_certification_itself_survives_the_issuer_rule() -> None:
     assert [cert.name for cert in profile.certifications] == [
         "AWS Certified Machine Learning - Specialty"
     ]
-    assert "amazon-web-services" not in _canonicals(scan)
+    assert ("amazon-web-services" in _canonicals(scan)) is not suppress
 
 
 def test_years_resolve_through_number_forms() -> None:

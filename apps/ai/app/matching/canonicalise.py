@@ -598,6 +598,7 @@ def scan_document(
     *,
     pages: Sequence[_PageLike] = (),
     certificates: Sequence[Mapping[str, Any]] = (),
+    suppress_issuer_skills: bool = False,
 ) -> ScanResult:
     """Read a document with the catalogue: skills, certifications, years and the role level.
 
@@ -605,8 +606,13 @@ def scan_document(
     `pages` index into, never the labelled copy the model reads (T-062). `certificates` is the
     catalogue's certification vocabulary (`app.analysis.certs.catalogue_cert_terms`).
 
-    Certifications are found **before** the skills, so a skill that is a certification's own issuer
-    can be set aside (T-076) while the credential itself still reaches the gate.
+    `suppress_issuer_skills` is the **caller's** decision, because the scan cannot tell a job
+    description from a resume and the two sides are not the same (T-076): on the **requirement**
+    side the vendor inside a certification's name is part of the credential's name, not a skill the
+    document asks for, so it is set aside; on the **profile** side that same vendor is **evidence
+    the candidate uses the technology** — holding the AWS Solutions Architect certification *is*
+    AWS experience — so the default keeps it. The caller reading a **requirement list** passes
+    `True`; nothing else changes.
 
     No model, no vector, no randomness: the same document and catalogue produce the same bytes.
     """
@@ -621,7 +627,11 @@ def scan_document(
             text,
             canonicaliser,
             pages,
-            suppressed=_issuer_suppressions(certifications, canonicaliser),
+            suppressed=(
+                _issuer_suppressions(certifications, canonicaliser)
+                if suppress_issuer_skills
+                else ()
+            ),
         ),
         certifications=certifications,
         years=_scan_years(text, pages),

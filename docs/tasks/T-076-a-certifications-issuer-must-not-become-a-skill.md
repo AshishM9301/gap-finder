@@ -1,10 +1,10 @@
 # T-076 · A certification's issuer must not become a skill
 
-- status: ready
+- status: review
 - quest: Q6
 - depends: T-064
-- owner: -
-- updated: 2026-11-25 00:40
+- owner: s-20261125-0532
+- updated: 2026-11-25 05:32
 - files: apps/ai/app/matching/canonicalise.py, apps/ai/app/analysis/certs.py, apps/ai/tests/matching/test_canonicalise.py
 
 ## Goal
@@ -130,6 +130,10 @@ they never had to have.
   chose the issuer-only rule after measuring pair-19 (a general "inside a name" rule would delete a
   CKA holder's Kubernetes); wired `_issuer_suppressions` into `scan_document`; four tests; rebuilt and
   re-ran every box; proved pair 13 with the scan probe.
+- 2026-11-25 worker s-0532: rework R1 — the suppression became the **caller's** decision
+  (`suppress_issuer_skills`, safe default `False`), switched on at the one JD call site in
+  `chains/requirements.py`; the two sides are now tested apart over ten issuer-skill certifications;
+  rebuilt and re-ran every box plus the scan probe with the JD-side switch on.
 
 ## Report
 
@@ -180,6 +184,58 @@ they never had to have.
     skipping the whole phrase — deliberate, so a shorter or longer term that starts inside the span
     cannot slip past the test; the cost is a handful of canonicaliser lookups per certification.
 - **next**: T-077 (a certification we cannot name must be named, never counted as held).
+
+### 2026-11-25 · worker s-20261125-0532 — rework R1 (the caller decides)
+
+The manager's four items, and nothing else:
+
+1. **The switch is the caller's decision.** `scan_document(..., suppress_issuer_skills: bool =
+   False)` — safe default, no suppression. `_scan_skills` receives the issuer suppressions only when
+   the flag is true. The flag is switched **on at exactly one call site**:
+   `apps/ai/app/chains/requirements.py` (the completeness net reading a **requirement list**), with a
+   comment saying why. No other caller was touched.
+2. **The profile side keeps the evidence.** A CV reading `Holds the AWS Certified Solutions
+   Architect - Associate.` now yields `amazon-web-services` with its span **inside** the
+   certification's span — `test_the_profile_keeps_the_issuer_as_evidence_of_the_technology` asserts
+   exactly that, so the manager's false-gap case is locked down. The model-driven CV chain is
+   unchanged.
+3. **The two sides are tested apart.** `test_the_issuer_is_only_a_skill_on_the_profile_side` is
+   parametrised over the **ten** catalogue certifications whose issuer canonicalises to a skill
+   *and* whose own name spells that issuer (the other two of the twelve — bare `GitHub Actions` and
+   `SnowPro Core Certification` — have no issuer phrase inside a certification span, measured and
+   noted in the test). Each case asserts: the cert is found on both sides, the issuer skill is absent
+   with the flag on and present with the default. Separate tests: a technology named beside the cert
+   counts on **both** sides (the surviving span is the separate requirement on the JD side and the
+   cert's own first mention on the profile side — documented in the test); `Kubernetes` inside the
+   CKA name stays with the flag **on and off**; the credential itself survives both times.
+4. **The proof stays the scan probe.** With T-069's probe now passing
+   `suppress_issuer_skills=True` on the JD side and the default on the CV side: `label_agreement`
+   **0.682** (the glue path), `04,05,15,20,21,22` **without 13**, `checks_agreement` 0.955,
+   `match_recall` 0.983, `match_precision` 0.983, `citation_correctness` 1.000,
+   `score_stability` 1.000; `03`/`14` agree, `19 failed: ['freshness']` as expected; **every
+   certification span in all 22 pairs is still the document's own slice**. The recorded golden gate
+   cannot see the scan and is unchanged at `18 passed` — same as T-075, not a failure.
+
+**Re-ran every box on this image**:
+- `pytest -q tests/matching` → `86 passed in 4.28s`
+- `pytest -q tests/matching tests/analysis` → `126 passed in 28.33s`
+- `pytest -q tests/golden` → `18 passed in 1.64s`
+- `pytest -q` (canonical, keys present) → `5 failed, 453 passed, 2 skipped in 120.91s` — the same
+  five live provider tests, the exhausted balance (`402`), filed in `docs/BACKLOG.md`
+- `pytest -q` offline (keys blanked) → `451 passed, 9 skipped in 80.29s`
+- `ruff check .` → `All checks passed!`; `ruff format --check .` → `131 files already formatted`
+- `scripts/check-drift.ps1` → `no drift: every service runs the repository's code`
+
+**files changed in the rework**: `apps/ai/app/matching/canonicalise.py` (the switch, docstring),
+`apps/ai/app/chains/requirements.py` (the one JD call site), `apps/ai/tests/matching/test_canonicalise.py`
+(the two-sided tests). `apps/ai/app/analysis/certs.py` still needs no change; nothing under
+`evaluation/`, `scoring/`, `tests/golden/`, no pinned version; the only `chains/` file touched is
+the call site the manager named.
+
+**issues**: none in scope. The two issuer-skill certifications that cannot be suppressed
+(`GitHub Actions`, `SnowPro Core Certification`) are documented in the test, not "fixed" — the first
+is a skill rather than a certification when written bare, the second does not spell its issuer, so
+neither creates a phantom skill.
 
 ## Blocker
 
