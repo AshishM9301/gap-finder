@@ -60,6 +60,14 @@ class Education(BaseModel):
 
 
 class Certification(BaseModel):
+    """A certification claim with its evidence span.
+
+    The chain writes `name` as a quote from the document (`require_in_quote` applies). The scan
+    writes it as the catalogue's display label — an acronym-only mention can have `name =
+    "Certified Kubernetes Administrator (CKA)"` with a quote as short as `CKA`. For scan fixtures
+    the **evidence span**, not the name, is the citation (T-078).
+    """
+
     name: str = Field(min_length=1)
     issuer: str | None = None
     evidence: Evidence

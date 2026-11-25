@@ -10,6 +10,16 @@ Three steps, in this order and no others:
 
 A text that misses all three is `None`. It is never guessed into a skill: an unmapped requirement is
 a question, not a gap.
+
+**Two artefacts, two jobs (T-078).** A scan item carries the document's own slice as `term` and the
+catalogue's resolvable label as `canonical`/`name`. `profile_from_scan` therefore names a skill by
+its **canonical** (`rest-api`), never by the human display name (`REST APIs`), because the matcher
+must be able to resolve every profile skill; the `term` and the evidence span still hold the words
+the document actually used, so the report can show them. For a certification written only as its
+acronym (`CKA`), `name` is the catalogue's **display label** (`Certified Kubernetes Administrator
+(CKA)`) and `term` is the document's own slice (`CKA`). The chain's `require_in_quote(name, quote)`
+rule applies to **chain-produced** claims, whose name is a quote from the document; it does **not**
+apply to scan fixtures, whose name is a catalogue label and whose citation is the evidence span.
 """
 
 import re
@@ -752,6 +762,14 @@ def profile_from_scan(result: ScanResult) -> CandidateProfile:
     """The scan as the profile shape the rest of the product already consumes.
 
     The scan fills what a rule can prove: skills, certifications and years, each with its span.
+    A skill is named by its **canonical** (`rest-api`), never by its display spelling (`REST APIs`):
+    the matcher resolves the name, and a display spelling the catalogue cannot resolve would become
+    a false gap and an unmapped question (T-078). The document's own words stay in the scan's `term`
+    and in the evidence span, which is what the report shows. A certification's `name` is likewise a
+    catalogue display label — an acronym-only mention (`CKA`) keeps that label while its evidence
+    locates the document's own slice; the chain's name-in-quote rule is for chain quotes, not scan
+    labels (see the module docstring).
+
     `roles` and `education` are left empty — a rule cannot tell an employer from a technology
     (T-066), and an invented role is as harmful as an invented skill. A document with no stated
     years has no profile: the caller must say so, not default to 0.
@@ -759,7 +777,7 @@ def profile_from_scan(result: ScanResult) -> CandidateProfile:
     if result.years is None:
         raise ScanError("The document states no years of experience.")
     return CandidateProfile(
-        skills=[Skill(name=skill.display_name, evidence=skill.evidence) for skill in result.skills],
+        skills=[Skill(name=skill.canonical, evidence=skill.evidence) for skill in result.skills],
         years=YearsOfExperience(value=result.years.value, evidence=result.years.evidence),
         certifications=[
             Certification(name=cert.name, issuer=cert.issuer, evidence=cert.evidence)

@@ -590,7 +590,9 @@ def test_the_role_level_resolves_through_title_levels() -> None:
 def test_the_scan_fills_the_profile_shape() -> None:
     profile = profile_from_scan(_scan())
 
-    assert {"Python", "PostgreSQL", "Kubernetes"} <= {skill.name for skill in profile.skills}
+    # The profile carries resolvable canonical names (T-078), not the catalogue's display
+    # spellings — the scan's `term` still holds the document's own words.
+    assert {"python", "postgresql", "kubernetes"} <= {skill.name for skill in profile.skills}
     assert profile.years.value == 8
     assert "Certified Kubernetes Administrator (CKA)" in {
         cert.name for cert in profile.certifications
@@ -598,6 +600,39 @@ def test_the_scan_fills_the_profile_shape() -> None:
     # A rule cannot tell an employer from a technology: the scan invents no role or degree.
     assert profile.roles == []
     assert profile.education == []
+
+
+def test_every_profile_skill_name_is_resolvable_by_the_catalogue() -> None:
+    """T-078: a display spelling the catalogue cannot resolve must never reach the matcher."""
+    text = "Built REST APIs in Node.js. Engineer with five years of experience."
+    scan = _scan(text)
+    profile = profile_from_scan(scan)
+    canonicaliser = Canonicaliser(build_catalog())
+
+    names = {skill.name for skill in profile.skills}
+    assert "rest-api" in names  # `display_name` is "REST APIs", which the catalogue cannot resolve
+    assert all(canonicaliser.canonicalise(name) is not None for name in names)
+    # The term is still the document's own slice, and the span still locates it. Here the scan
+    # found the alias `REST`; its display name `REST APIs` is the spelling that cannot resolve.
+    scanned = next(item for item in scan.skills if item.canonical == "rest-api")
+    assert text[scanned.evidence.char_start : scanned.evidence.char_end] == scanned.term
+    assert canonicaliser.canonicalise(scanned.term).skill == "rest-api"
+
+
+def test_an_acronym_only_certification_keeps_its_label_and_its_span() -> None:
+    """T-078 contract: a scan `name` is a catalogue display label; the evidence is the citation."""
+    text = "Engineer with four years of experience.\n\nHolds CKA."
+    scan = _scan(text)
+    profile = profile_from_scan(scan)
+
+    cert = next(item for item in scan.certifications if "Kubernetes Administrator" in item.name)
+    assert cert.term == "CKA"
+    assert text[cert.evidence.char_start : cert.evidence.char_end] == "CKA"
+    # The name is deliberately **not** a quote of the document — the chain's name-in-quote rule
+    # applies to chain claims, not to scan labels (module docstring).
+    assert cert.name == "Certified Kubernetes Administrator (CKA)"
+    assert profile.certifications[0].name == cert.name
+    assert profile.certifications[0].evidence == cert.evidence
 
 
 def test_a_document_without_years_cannot_become_a_profile() -> None:
