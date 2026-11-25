@@ -1,11 +1,11 @@
 # T-077 · A certification we cannot name must be named, never counted as held
 
-- status: review
+- status: ready
 - quest: Q6
 - depends: T-064, T-065
-- owner: s-20261125-0612
-- updated: 2026-11-25 06:12
-- files: apps/ai/app/matching/canonicalise.py, apps/ai/app/matching/matcher.py, apps/ai/app/analysis/certs.py, apps/ai/app/analysis/report.py, apps/ai/tests/matching/test_matcher.py, apps/ai/tests/analysis/test_report.py
+- owner: -
+- updated: 2026-11-25 07:20
+- files: apps/ai/app/matching/canonicalise.py, apps/ai/app/matching/matcher.py, apps/ai/app/analysis/certs.py, apps/ai/app/analysis/report.py, apps/ai/app/services/pipeline.py, apps/ai/tests/matching/test_matcher.py, apps/ai/tests/analysis/test_report.py
 
 ## Goal
 
@@ -80,6 +80,9 @@ held.
 - `apps/ai/app/matching/canonicalise.py` (the certification scan and the wording path)
 - `apps/ai/app/matching/matcher.py` (only to carry a wording certification into the table)
 - `apps/ai/app/analysis/certs.py`, `apps/ai/app/analysis/report.py`
+- `apps/ai/app/services/pipeline.py` — **one call site** (the `score_match_table(...)` call), added
+  by the manager on 2026-11-25: the brief's second box cannot be met without it, and the file was
+  in neither list
 - `apps/ai/tests/matching/test_matcher.py`, `apps/ai/tests/analysis/test_report.py`
 
 ## Do not touch
@@ -124,6 +127,24 @@ held.
   rule). Overlapping spans are dropped — without that, `dbt Analytics Engineering Certification`
   also produced a phantom `Analytics Engineering Certification`. Across the dataset the detector
   fires **exactly once**: pair-20's JD.
+- **The manager's measurement (2026-11-25)** — the detector fires **exactly once** across the 22
+  pairs (pair-20's JD, the genuine one) and **four times on ordinary prose**: *"This certificate is
+  required for the role."* → `This certificate`; *"Our Certificate of Completion must be current."* →
+  `Our Certificate`; *"Her certification expired last year."* → `Her certification`; *"Candidates
+  should be Certified Kubernetes Administrators."* → `Certified Kubernetes Administrators` (the
+  catalogue's CKA is the **singular** and its `cert_key` carries the acronym, so the name-or-prefix
+  test cannot see it). The cost, measured on the scan-as-requirements path: `Python experience
+  required.` alone scores **100.0** (band *strong*); with *"This certificate is required"* it scores
+  **90.0** (*moderate*); with *"Her certification expired last year"* **90.0**; with *"Certified
+  Kubernetes Administrators"* **62.5**. An invented credential is a requirement that can never be
+  held.
+- **The manager's measurement (2026-11-25)** — the **scoring** path still reads "met" for an
+  unverifiable credential: `apps/ai/app/services/pipeline.py` passes
+  `held_certifications=[cert.name for cert in profile.certifications]` straight to
+  `score_match_table`, so a profile that **claims** a credential the catalogue cannot name makes
+  `cert_gate = 1.0` (measured: **1.0**, score 81.7) while the report's entry says `held: False`.
+  The two now contradict each other. The fix is at the call site: only the **verified**
+  certifications may be passed as held.
 - **Wording certification rows are emitted only on the requirement side**, gated by the existing
   `suppress_issuer_skills=True` flag (T-076's "reading a requirement list"), so the profile side
   cannot manufacture a "held" claim it cannot verify.
@@ -192,3 +213,123 @@ held.
 ## Manager diagnosis
 
 ## Manager review
+
+### 2026-11-25 · manager s-20261125-0720 — the report layer is right; the **score** still lies, and the wording scan invents credentials
+
+**Every Done-when box was re-run by the manager**, on the worker's image:
+
+- [x] `docker compose exec -T ai pytest -q tests/matching tests/analysis` → **`132 passed in 18.48s`**
+- [x] `docker compose exec -T ai pytest -q tests/golden` → **`18 passed in 1.59s`**
+- [x] `docker compose exec -T -e AI_MANAGER_API_KEY= -e AI_WORKER_API_KEY= -e AI_JUDGE_API_KEY= ai
+      pytest -q` → **`456 passed, 9 skipped`** and one failure —
+      `tests/queue/test_worker.py::test_a_long_handler_keeps_its_lease`. That test is a **clock
+      test** (a 3-second lease, a 1-second heartbeat, a 2.2-second handler); it **passes alone**
+      (`1 passed in 6.42s`) and **`tests/queue` passes on a re-run** (`35 passed, 1 skipped`). It is
+      the known flake, not a regression.
+- [x] `ruff check .` → `All checks passed!`; `ruff format --check .` → `131 files already formatted`
+- [x] `scripts/check-drift.ps1` → `no drift: every service runs the repository's code`
+- [x] **the scan probe** (the manager's own, wired the way the live code wires it): `checks_agreement`
+      **0.955 → 1.000** on both variants ✓, glue `label_agreement` **0.682 → 0.727** ✓, terms
+      **0.727 → 0.773** ✓, the disagree list loses pair **20** (`01,04,05,15,21,22` glue) ✓, and
+      **all 93 spans** are still the document's own slice ✓. Every number the worker reported,
+      reproduced.
+
+**The report layer is accepted.** The credential the catalogue cannot name is **named** (the
+unmapped bucket and the warnings), it is **never held**, a catalogue credential behaves exactly as
+before, and the worker's own regression — the first pass put the question in `MatchTable.unmapped`
+and turned the recorded gate red — was found, reported and reverted. That was the right call: no
+label moves in this task.
+
+**But two things are not right, and the manager found both with its own probes.**
+
+### 1 · The score still reads "met" for a credential nobody checked
+
+The brief's second box — *"the certification gate does **not** read 'met' for an unverified
+certification"* — holds in the **report layer** and fails in the **scoring path**. The scorer is
+fed the raw lists (`apps/ai/app/services/pipeline.py:278-281`):
+
+```
+required_certifications=[cert.name for cert in requirements.certifications if cert.required],
+held_certifications=[cert.name for cert in profile.certifications],
+```
+
+and `cert_gate = 1.0 if all(check.held ...)`. A profile that **claims** a credential the catalogue
+cannot name therefore makes the gate read **met**. The manager's probe (the pipeline's own call):
+
+```
+the JD : "AWS Certified DevOps Engineer - Professional is required for this role. ..."
+the CV : a profile that claims the same credential
+-> the live path's cert_gate = 1.0   score = 81.7
+   (the report's entry says held=False - the two would disagree)
+```
+
+So the product now **contradicts itself**: the report says *"not counted as held"* and the score says
+the certification gate is met. Before this task both said "held" (wrongly); now they disagree.
+**The fix belongs at the call site, not in `scoring/`** — the same "the caller decides" shape as
+T-076: only the **verified** certifications may be passed as held.
+
+**The brief's file list was the manager's defect.** `apps/ai/app/services/pipeline.py` was in
+neither "may touch" nor "do not touch", so the worker could not close this hole without leaving the
+scope. The list is amended below.
+
+### 2 · The wording scan invents credentials out of ordinary prose
+
+The scan's shape is right — it only fires on the **requirement** side, and only for a phrase the
+catalogue cannot resolve — but the phrase test is too loose. The manager's probe:
+
+| the document says | the scan invents |
+|---|---|
+| `This certificate is required for the role.` | **"This certificate"** |
+| `Our Certificate of Completion must be current.` | **"Our Certificate"** |
+| `Her certification expired last year.` | **"Her certification"** |
+| `Candidates should be Certified Kubernetes Administrators.` | **"Certified Kubernetes Administrators"** (the catalogue's CKA is the singular, and its key carries the acronym) |
+
+And it is **not** cosmetic. The manager's probe, scoring the scan-as-requirements path:
+
+```
+"Python experience required."                                   -> cert_gate 1.0   score 100.0   band strong
+"Python experience required. This certificate is required ..."  -> cert_gate 0.0   score  90.0   band moderate
+"Python experience required. Her certification expired ..."    -> cert_gate 0.0   score  90.0   band moderate
+"Python experience required. Certified Kubernetes Administrators." -> cert_gate 0.0   score 62.5   band moderate
+```
+
+An invented credential is a requirement that can never be held → a **false gap**, a score penalty
+and a band the candidate did not earn — the class this quest exists to remove. It is **dormant
+today** (the only in-app caller of `scan.certifications` is nobody: the requirements chain uses
+`scan.skills` only), which is why the corpus is clean: the manager's corpus probe finds **exactly
+one** wording credential across the 22 pairs — pair-20's genuine one. The false rate only shows up
+in prose — and in **T-069's re-record**, which measures this very path.
+
+### Rework (R1) — the fix list, and nothing else changes
+
+1. **The live scoring path must not count an unverifiable credential as held.** The call site
+   (`apps/ai/app/services/pipeline.py`) passes only the **verified** certifications as held, so an
+   unknown one leaves `cert_gate` at the **conservative** value (0.0) — and the report and the
+   score say the **same** thing again. `scoring/**` stays untouched: the formula, the weights and
+   the bands do not change (`AD-006`); only the **input** does.
+2. **The wording scan must not invent a credential out of prose.** A wording credential must be a
+   **name**, not an English phrase: the credential word must belong to a proper name (a capitalised
+   word that is not a determiner, a pronoun or an adjective — *"This certificate"*, *"Our
+   Certificate"*, *"Her certification"* are prose), and a **variant or plural** of a catalogue
+   credential (*"Certified Kubernetes Administrators"*) must be recognised as **that** credential
+   rather than as a new, unnameable one. The mechanism is the worker's choice; the **outcome** is
+   fixed: **ordinary prose must never become a credential**.
+3. **An invented credential must cost the candidate nothing** — the manager's four probe sentences
+   above must leave the score and the band exactly as they are without them, and the corpus probe
+   must still find **exactly one** wording credential (pair-20's).
+4. The **tests must carry the prose probe**: the false-positive sentences above, and the plural of a
+   catalogue credential, as regression cases.
+5. Re-run every box. The scan probe's numbers must not regress
+   (`checks_agreement` **1.000**, glue `label_agreement` **0.727**, pair 20 out of the disagree
+   list, all 93 spans document slices).
+
+**Nothing else in the task changes**: the report layer, the unmapped bucket, the warnings, the
+"never held" rule, the requirement-side gate, the reverted matcher, and the refusal to move a
+label or a baseline are all accepted as they stand.
+
+### The brief's amendments (the manager's own defect)
+
+- **Files you may touch** now also names `apps/ai/app/services/pipeline.py` — **one call site**, the
+  `score_match_table(...)` call — because the second box cannot be met without it.
+- The second box's wording is unchanged; its proof must be the **live path**, not only the report
+  layer: the pipeline's own call must read `cert_gate == 0.0` for an unverifiable credential.

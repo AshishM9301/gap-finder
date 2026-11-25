@@ -560,6 +560,23 @@ gap-finder/
   sides: the false gap is **gone**, `Kubernetes` inside the CKA name stays on both sides, the
   credential reaches the gate on both sides, and all **93** spans in the 22 pairs are still the
   document's own slice.
+  **T-077** is **verified and sent back for one fix**: the **report layer** is right — a credential
+  the catalogue cannot name is **named** (the unmapped bucket + the warnings), is **never held**, and
+  a catalogue credential behaves exactly as before; the worker's own regression (the first pass put
+  the question in `MatchTable.unmapped` and turned the recorded gate red) was found, reported and
+  reverted, which was the right call. The scan probe confirms it: `checks_agreement`
+  **0.955 → 1.000**, glue `label_agreement` **0.682 → 0.727**, pair 20 out of the disagree list.
+  But two things are not right. (1) **The score still reads "met"** for a credential nobody
+  checked: the pipeline passes `held_certifications` straight from the profile, so a CV that
+  *claims* an unverifiable credential gives `cert_gate = 1.0` while the report says
+  `held: False` — **the product now contradicts itself**. The fix is at the call site
+  (`services/pipeline.py`), not in `scoring/**`; the brief's file list was the manager's defect and
+  is amended. (2) **The wording scan invents credentials out of prose** — *"This certificate"*,
+  *"Our Certificate"*, *"Her certification"* and the plural *"Certified Kubernetes
+  Administrators"* each become a credential that can never be held: the candidate loses **10 to 37
+  points** and a band. It is dormant today (no in-app caller reads `scan.certifications`) and the
+  22 pairs are clean (exactly one wording credential — pair-20's genuine one), which is why only a
+  prose probe finds it.
 - **Q3 · Matching & score is complete** (`docs/quests/Q3-matching-and-score.md`): **T-030** (the
   skill catalogue) → **T-030b** (the course and certification coverage) → **T-030c** (the missing
   common skills) → **T-031** (canonicalisation + the matcher) → **T-032** (the score) → **T-033**
