@@ -586,6 +586,18 @@ gap-finder/
   pronouns), and a plural of a catalogue credential is recognised as **that** credential — the three
   pure-prose sentences leave the score and the band untouched (100.0, *strong*), and the corpus
   still finds **exactly one** wording credential, pair-20's genuine one.
+  **T-078** is **done** (accepted 2026-11-25): the scan's profile names a skill by its
+  **canonical** (`rest-api`), never by the display spelling (`REST APIs`, which the canonicaliser
+  refuses) — so the matcher can place every profile skill (**90** skills across the 22 pairs, **0**
+  unresolved), while the document's own words stay in the `term` and the span. The scan's **shape
+  contract** is written down in three places (the module docstring, `profile_from_scan`'s
+  docstring and `schemas/profile.Certification`): the chain's `name` is a quote and the chain's
+  `require_in_quote` rule applies to it; the scan's `name` is the catalogue's **display label** and
+  the **evidence span** is the citation. The scan probe: the glue path's `match_recall`
+  **0.983 → 1.000**, `label_agreement` **0.727 → 0.773**, and **pair 01 leaves the disagree
+  list** — the scan's disagreements with the labels are now down to the five pairs the manager
+  already ruled on (04, 21 wrong labels; 15's label is the outlier; 05 and 22 the known `unmapped`
+  limit).
 - **Q3 · Matching & score is complete** (`docs/quests/Q3-matching-and-score.md`): **T-030** (the
   skill catalogue) → **T-030b** (the course and certification coverage) → **T-030c** (the missing
   common skills) → **T-031** (canonicalisation + the matcher) → **T-032** (the score) → **T-033**

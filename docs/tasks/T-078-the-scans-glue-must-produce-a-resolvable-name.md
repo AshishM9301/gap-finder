@@ -1,10 +1,10 @@
 # T-078 · The scan's glue must produce a name the catalogue can resolve
 
-- status: review
+- status: done
 - quest: Q6
 - depends: T-064
 - owner: s-20261125-0656
-- updated: 2026-11-25 06:56
+- updated: 2026-11-25 08:40
 - files: apps/ai/app/matching/canonicalise.py, apps/ai/app/schemas/profile.py, apps/ai/tests/matching/test_canonicalise.py
 
 ## Goal
@@ -158,3 +158,57 @@ output must be **loadable by the chain**, so a scan fixture can become a chain f
 ## Manager diagnosis
 
 ## Manager review
+
+### 2026-11-25 · manager s-20261125-0840 — verified; **accepted**
+
+**Every Done-when box was re-run by the manager**, on the worker's image:
+
+- [x] `docker compose exec -T ai pytest -q tests/matching` → **`100 passed in 2.97s`**
+- [x] `docker compose exec -T ai pytest -q tests/matching tests/analysis` → **`142 passed in 13.84s`**
+- [x] `docker compose exec -T ai pytest -q tests/golden` → **`18 passed in 1.61s`**
+- [x] `docker compose exec -T -e AI_MANAGER_API_KEY= -e AI_WORKER_API_KEY= -e AI_JUDGE_API_KEY= ai
+      pytest -q` → **`467 passed, 9 skipped in 54.20s`** ✓
+- [x] `ruff check .` → `All checks passed!`; `ruff format --check .` → `131 files already formatted`
+- [x] `scripts/check-drift.ps1` → `no drift: every service runs the repository's code`
+- [x] **the scan probe** (the manager's own, wired the way the live code wires it): the glue path's
+      **`match_recall` 0.983 → 1.000** ✓ and **`label_agreement` 0.727 → 0.773** ✓, the terms path
+      unchanged at 0.773, `checks_agreement` **1.000**, `citation_correctness` 1.000,
+      `score_stability` 1.000, and the disagree list loses pair **01** — both variants now read
+      `04,05,15,21,22`, which are exactly the five pairs the manager already ruled on in T-069
+      (04 and 21 have **wrong labels**, 15's label is the cautious outlier, 05 and 22 are the known
+      `unmapped` limit) ✓. All **93 spans** are the document's own slice ✓
+
+**The manager's own probes, with forms the worker did not use:**
+
+1. **Every profile skill resolves** ✓ — the profile now names a skill by its **canonical**
+   (`rest-api`), which the canonicaliser resolves; the display spelling `REST APIs` does **not**
+   resolve (`canonicalise("REST APIs")` → `None`), which is exactly the defect. Across the 22 pairs:
+   **90 profile skills checked, 0 unresolved** ✓.
+2. **The document's own wording is intact** ✓ — every span is the document's slice
+   (`text[start:end] == term`), and the scan still keeps the matched slice in the `term`
+   (*"Built **REST** APIs with Python"* → the term is `REST`, the span covers exactly those four
+   characters) ✓.
+3. **The acronym contract is written down where the next reader will look** ✓ — the module
+   docstring (*"two artefacts, two jobs"*), `profile_from_scan`'s docstring and
+   `schemas/profile.Certification`'s docstring all say it: the chain's `name` is a quote and the
+   chain's `require_in_quote` rule applies to it; the scan's `name` is the catalogue's **display
+   label** and the **evidence span** is the citation. The manager's probe: the profile carries
+   `name='Certified Kubernetes Administrator (CKA)'` with the span on the document's own slice ✓.
+4. **The mixed path (the model's JD + the scan's CV) does not get worse** ✓ — the manager built
+   both profiles (display-named = before, canonical-named = after) and compared the tables: **no
+   pair got worse** and **pair-01 got better** (before, its profile carried the unresolvable
+   `REST APIs`, which produced a **question** — *"outside our catalogue"* — about a skill the
+   candidate plainly has; that question is gone).
+5. **The wording search (T-065) behaves identically** ✓ — six realistic pairs, before and after:
+   the same matched, missing and question rows in every case. The canonical and the display name
+   fold to the same `search_key` in the cases that matter (`Kubernetes`/`kubernetes`,
+   `Amazon Web Services`/`amazon-web-services`), and the one case that differs (*`REST APIs`*) was
+   a question before and after ✓.
+6. **The report's own words do not change** ✓ — the report's rows carry the catalogue's
+   **display** name (`row.display_name`), so the user still reads *"Tableau"* and *"End-to-End
+   Testing"*; only the internal name the matcher resolves changed ✓.
+
+**Accepted.** The scan's profile carries names the matcher can place, the document's own words stay
+in the term and the span, and the shape contract is written down for T-069's re-record. With this,
+the scan's disagreements with the labels are down to the five pairs the manager has already ruled
+on — and the next task is T-079.
