@@ -11,12 +11,13 @@ from app.analysis import (
     build_report,
     certification_report,
     ordered_courses,
+    seniority_delta,
     write_analysis,
 )
 from app.db.models import Analysis, LLMCall
 from app.db.session import async_session_factory
 from app.matching.models import MatchTable, RequirementRow
-from app.schemas.profile import CandidateProfile, Evidence, YearsOfExperience
+from app.schemas.profile import CandidateProfile, Evidence, Role, YearsOfExperience
 from app.schemas.requirements import Requirements
 from app.scoring import score_match_table
 
@@ -299,3 +300,53 @@ def test_a_prerequisite_outside_the_plan_is_still_reported() -> None:
     plan = _plan(_table("kubernetes"), catalogue)
 
     assert plan.steps[0]["prereqs"] == ["docker"]
+
+
+# --- T-079: an input we do not have may not raise the score -------------------------------------
+
+SENIOR_JD = "We need a Senior Backend Engineer for the platform team."
+
+
+def _titled(title: str) -> CandidateProfile:
+    return CandidateProfile(
+        roles=[Role(title=title, evidence=_ev())],
+        years=YearsOfExperience(value=5, evidence=_ev()),
+    )
+
+
+def test_a_profile_with_no_roles_does_not_score_better_than_a_penalised_one() -> None:
+    """An empty role list is the scan's absent input, not a par (T-079)."""
+    table = _table("python")
+    unseen = _profile()  # roles=[], the shape profile_from_scan returns
+    junior = _titled("Junior Developer")
+
+    assert seniority_delta(SENIOR_JD, unseen) is None
+    assert seniority_delta(SENIOR_JD, junior) == 1
+
+    unjudged = score_match_table(table, seniority_delta=seniority_delta(SENIOR_JD, unseen))
+    judged = score_match_table(table, seniority_delta=seniority_delta(SENIOR_JD, junior))
+    assert unjudged.factors.seniority_delta == judged.factors.seniority_delta == 1
+    assert unjudged.factors.experience_fit == judged.factors.experience_fit == 0.5
+    assert unjudged.score <= judged.score
+
+
+def test_a_profile_with_roles_keeps_todays_seniority_delta() -> None:
+    """Only the absent input moves; a level the profile states is scored as before (T-079)."""
+    assert seniority_delta(SENIOR_JD, _titled("Junior Developer")) == 1
+    assert seniority_delta(SENIOR_JD, _titled("Senior Developer")) == 0
+    assert seniority_delta(SENIOR_JD, _titled("Staff Engineer")) == -1
+    # A role with no ladder word is still a role the analysis judged: the documented 0, not the
+    # absent-input degradation (the golden pair-03 case).
+    assert seniority_delta(SENIOR_JD, _titled("Engineer")) == 0
+    # A JD that states no level is 0 for every profile.
+    assert seniority_delta(JD, _profile()) == 0
+
+
+def test_the_scans_level_is_used_without_inventing_a_role() -> None:
+    """The scan found the level; the profile stays role-free and the hint is not a role (T-079)."""
+    scan_profile = _profile()
+    assert scan_profile.roles == []
+
+    assert seniority_delta(SENIOR_JD, scan_profile, level=4) == 0
+    assert seniority_delta(SENIOR_JD, scan_profile, level=2) == 1
+    assert scan_profile.roles == []

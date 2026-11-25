@@ -1,7 +1,11 @@
 """The seniority ladder: title words → a level. A table, not a model call.
 
-`seniority_delta = clamp(jd level - candidate level, -1, +1)`, and **0 when either side states no
-title**. Positive means the candidate is under the JD's level; negative means over (not a penalty).
+`seniority_delta = clamp(jd level - candidate level, -1, +1)`. It is **0 when the JD states no
+level**, and **0 when a profile with roles states no ladder word**: the role is still an input the
+analysis judged. A profile with **no roles at all** is a different thing — the scan leaves `roles`
+empty by contract (T-064), so the candidate side is an input we do not have. The function returns
+`None` there, and the scorer resolves it to the conservative value, never to a free pass (T-079).
+Positive means the candidate is under the JD's level; negative means over (not a penalty).
 """
 
 import re
@@ -86,10 +90,29 @@ def jd_level(jd_text: str) -> int | None:
     return level_for(jd_text)
 
 
-def seniority_delta(jd_text: str, profile: CandidateProfile) -> int:
-    """Clamped to -1 / 0 / +1; 0 when either side states no level."""
+def seniority_delta(
+    jd_text: str,
+    profile: CandidateProfile,
+    *,
+    level: int | None = None,
+) -> int | None:
+    """Clamped to -1 / 0 / +1, or **None** when the candidate's level is an absent input.
+
+    `level` is the scan's own reading (`ScanResult.level`). The scan leaves `roles` empty by
+    contract (T-064), so a caller that scores a scan profile passes it and the level the document
+    stated is used — no role is invented. Without it, an empty `roles` list is the scan's
+    deliberate blank: return `None`, not 0, so the scorer can degrade conservatively (T-079).
+
+    A profile that **does** carry roles keeps the documented 0 when its titles state no ladder
+    word: the role itself is the input the analysis judged, the ladder just has no rung for it.
+    A JD that states no level is 0 for every profile — there is nothing to compare.
+    """
     required = jd_level(jd_text)
-    held = candidate_level(profile)
-    if required is None or held is None:
+    if required is None:
         return 0
+    held = candidate_level(profile)
+    if held is None:
+        held = level
+    if held is None:
+        return None if not profile.roles else 0
     return max(-1, min(1, required - held))

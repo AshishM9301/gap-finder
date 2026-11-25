@@ -773,6 +773,12 @@ def profile_from_scan(result: ScanResult) -> CandidateProfile:
     `roles` and `education` are left empty — a rule cannot tell an employer from a technology
     (T-066), and an invented role is as harmful as an invented skill. A document with no stated
     years has no profile: the caller must say so, not default to 0.
+
+    The scan's `level` is **not** folded into a role either. The profile shape has no level field,
+    and an empty `roles` list is the honest shape for it; a caller that scores this profile passes
+    `result.level` to `seniority_delta(..., level=...)` so the word the document stated is used
+    without a fabricated title. Without it, the candidate's level is an absent input and the scorer
+    takes the conservative value (T-079).
     """
     if result.years is None:
         raise ScanError("The document states no years of experience.")

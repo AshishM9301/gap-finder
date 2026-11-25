@@ -205,6 +205,37 @@ async def test_no_experience_stated_means_zero_deltas() -> None:
     assert result.factors.experience_fit == 1.0
 
 
+async def test_an_absent_seniority_input_is_not_a_par() -> None:
+    """T-079: a profile with no roles must not score better than one that would be penalised."""
+    table = _table(matched=[_row("Python", canonical="python")])
+
+    unknown = score_match_table(table, seniority_delta=None)
+    par = score_match_table(table, seniority_delta=0)
+    worst = score_match_table(table, seniority_delta=1)
+
+    assert unknown.factors.seniority_delta == 1
+    assert unknown.factors.experience_fit == 0.5
+    assert unknown.score == worst.score == 90.0
+    assert unknown.score < par.score
+    assert unknown.band == worst.band
+    # The stored factors still reproduce the score: the degradation is an input value, not a
+    # change to the formula (AD-006).
+    assert recompute_score(unknown.factors) == unknown.score
+
+
+async def test_the_absent_seniority_degradation_is_deterministic() -> None:
+    table = _table(matched=[_row("Python", canonical="python")])
+
+    runs = {score_match_table(table, seniority_delta=None).model_dump_json() for _ in range(5)}
+
+    assert len(runs) == 1
+
+
+async def test_an_out_of_range_seniority_delta_is_refused() -> None:
+    with pytest.raises(ValueError, match="seniority_delta"):
+        score_match_table(_table(), seniority_delta=2)
+
+
 async def test_more_experience_is_not_a_penalty() -> None:
     table = _table(matched=[_row("Python", canonical="python")])
 

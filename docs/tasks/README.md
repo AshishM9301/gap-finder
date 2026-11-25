@@ -112,7 +112,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 | T-076 | A certification's issuer must not become a skill | [x] | - | T-064 | [T-076](T-076-a-certifications-issuer-must-not-become-a-skill.md) |
 | T-077 | A certification we cannot name must be named, never counted as held | [x] | - | T-064, T-065 | [T-077](T-077-a-certification-we-cannot-name-must-be-named.md) |
 | T-078 | The scan's glue must produce a name the catalogue can resolve | [x] | - | T-064 | [T-078](T-078-the-scans-glue-must-produce-a-resolvable-name.md) |
-| T-079 | An input we do not have may not raise the score | [ ] | - | T-064 | [T-079](T-079-an-input-we-do-not-have-may-not-raise-the-score.md) |
+| T-079 | An input we do not have may not raise the score | [>] | - | T-064 | [T-079](T-079-an-input-we-do-not-have-may-not-raise-the-score.md) |
 
 **The order that matters:**
 

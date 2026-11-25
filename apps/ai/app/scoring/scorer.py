@@ -5,7 +5,7 @@
     required_coverage = matched(required skills) / total(required skills)
     nice_to_have      = matched(nice-to-have skills) / total(nice-to-have skills)
     experience_delta  = clamp(years_required - years_evidence, -1, +1)
-    seniority_delta   = -1 (over) | 0 (par) | +1 (under)
+    seniority_delta   = -1 (over) | 0 (par) | +1 (under); None = the candidate's level was not read
     cert_gate         = 1.0 if every required cert is held else 0.0
     experience_fit    = clamp(1 - (max(0, experience_delta) + max(0, seniority_delta)) / 2, 0, 1)
     score = 100 * (0.55*required_coverage + 0.15*nice_to_have
@@ -15,6 +15,14 @@ Coverage counts **resolvable** requirements only: an `unmapped` requirement is a
 catalogue, not a gap for the candidate, so it is not in the denominator (T-031's fourth bucket). A
 JD that lists the same required skill twice keeps two rows, so the denominator counts the JD's own
 repetition.
+
+**An absent seniority input is not a par.** `seniority_delta=None` means the profile stated no role
+at all — the scan leaves `roles` empty by contract (T-064), and the model may fail to extract one.
+The scorer resolves it to `+1` (under), the worst case, because a silent `0` would be
+indistinguishable from "the candidate is at the same level" and would **raise** the score for a
+candidate nobody judged (T-079). It is the seniority analogue of the years-unknown rule above; the
+stored `ScoreFactors` carries the resolved value. A profile that does carry roles but states no
+ladder word is not this case: its delta is 0 (T-064), and a JD with no level is 0 for everyone.
 
 **But a JD whose requirements are all unresolvable is not a 100 % match.** If the JD named at least
 one requirement and none of them could be resolved, the score is not computable — the 1.0 would be
@@ -71,14 +79,20 @@ def score_match_table(
     *,
     years_required: float | None = None,
     years_evidence: float | None = None,
-    seniority_delta: int = 0,
+    seniority_delta: int | None = 0,
     required_certifications: Sequence[str] = (),
     held_certifications: Sequence[str] = (),
     config: ScoringConfig = SCORING,
 ) -> ScoreResult:
     """Compute the score from the match table and the experience/certificate inputs."""
-    if seniority_delta not in (-1, 0, 1):
-        raise ValueError("seniority_delta must be -1, 0 or +1")
+    if seniority_delta is None:
+        # The candidate's level is an input we do not have (an empty `roles` list, T-064): use the
+        # worst case. A silent 0 would mean "at the same level" and raise the score (T-079).
+        seniority_value = 1
+    elif seniority_delta in (-1, 0, 1):
+        seniority_value = seniority_delta
+    else:
+        raise ValueError("seniority_delta must be None, -1, 0 or +1")
 
     named = (
         len(table.matched)
@@ -107,7 +121,7 @@ def score_match_table(
         experience_delta = _clamp(float(years_required) - float(years_evidence), -1.0, 1.0)
 
     experience_fit = _clamp(
-        1.0 - (max(0.0, experience_delta) + max(0.0, float(seniority_delta))) / 2.0,
+        1.0 - (max(0.0, experience_delta) + max(0.0, float(seniority_value))) / 2.0,
         0.0,
         1.0,
     )
@@ -125,7 +139,7 @@ def score_match_table(
         experience_fit=experience_fit,
         cert_gate=cert_gate,
         experience_delta=experience_delta,
-        seniority_delta=int(seniority_delta),
+        seniority_delta=int(seniority_value),
     )
 
     raw = 100.0 * (
