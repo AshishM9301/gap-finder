@@ -20,6 +20,7 @@ from typing import Any, Literal, Protocol
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.analysis.certs import cert_key
 from app.catalog.models import SkillCatalog
 from app.matching.models import ScannedCertification, ScannedSkill, ScannedYears, ScanResult
 from app.schemas.profile import (
@@ -567,6 +568,57 @@ def _issuer_suppressions(
     return found
 
 
+#: A certification the catalogue cannot name, written in a **requirement list**. The scan cannot
+#: guess a credential from ordinary prose, so it takes only a phrase that looks like a credential —
+#: a capitalised name containing `Certified` / `Certification` / `Certificate` / `Credential` — and
+#: only when the catalogue cannot resolve that phrase (T-077). Horizontal whitespace only: a line
+#: break must not glue the previous sentence's last word onto the name.
+_CERT_WORDING = re.compile(
+    r"\b(?P<name>"
+    r"(?:(?!(?:Required|Preferred|Nice|Must|Should|Ideally|Have|Holds|An|A|The)\b)"
+    r"[A-Z][A-Za-z0-9+#./]*[ \t]+)*"
+    r"(?:[Cc]ertified|[Cc]ertification|[Cc]ertificate|[Cc]redential)"
+    r"(?:[ \t]+(?:[A-Z][A-Za-z0-9+#./]*|[-–][ \t]*[A-Z][A-Za-z0-9+#./]*))*"
+    r"(?:[ \t]*\([A-Za-z0-9+#./ -]+\))?"
+    r")"
+)
+
+
+def _scan_wording_certifications(
+    text: str, pages: Sequence[_PageLike], certificates: Sequence[Mapping[str, Any]]
+) -> list[ScannedCertification]:
+    """Credential-looking phrases the **catalogue cannot name**, in document order (T-077).
+
+    A requirement the catalogue cannot name must not vanish: the gate would read "met" about a
+    credential nobody checked. The phrase is the JD's own wording, and its span is the document's
+    slice, so the report can show it and the user can see the question.
+    """
+    known = [cert_key(str(cert.get("name") or "")) for cert in certificates]
+    found: dict[str, ScannedCertification] = {}
+    taken: list[tuple[int, int]] = []
+    for match in _CERT_WORDING.finditer(text):
+        name = match.group("name").rstrip(". ,:")
+        if not name or name[0].islower():
+            continue
+        key = cert_key(name)
+        if key in known or any(entry.startswith(key) or key.startswith(entry) for entry in known):
+            continue  # The catalogue names this one — the ordinary scan already carries it.
+        if key in found:
+            continue
+        end = match.end() - (len(match.group("name")) - len(name))
+        start = match.start()
+        if any(start < other_end and end > other_start for other_start, other_end in taken):
+            continue  # A shorter phrase inside a credential already taken is not another one.
+        taken.append((start, end))
+        found[key] = ScannedCertification(
+            name=name,
+            issuer=None,
+            term=text[start:end],
+            evidence=_evidence_at(pages, start, end),
+        )
+    return list(found.values())
+
+
 def _scan_years(text: str, pages: Sequence[_PageLike]) -> ScannedYears | None:
     """The document's stated total experience, and the phrase that states it.
 
@@ -614,12 +666,35 @@ def scan_document(
     AWS experience — so the default keeps it. The caller reading a **requirement list** passes
     `True`; nothing else changes.
 
+    That same requirement-side flag also carries a credential the catalogue **cannot name** as a
+    wording certification (T-077): a JD's requirement must never vanish and make the gate read
+    "met" for a credential nobody checked. The profile side never emits one, so an unverifiable
+    credential can never be counted as held.
+
     No model, no vector, no randomness: the same document and catalogue produce the same bytes.
     """
     from app.analysis.seniority import level_span
 
     level = level_span(text)
     certifications = _scan_certifications(text, pages, certificates, canonicaliser)
+    if suppress_issuer_skills:
+        # Only a requirement list carries an unnameable credential: the profile side must never
+        # produce a "held" claim we cannot check (T-077).
+        known = [cert_key(cert.name) for cert in certifications]
+        taken = [(cert.evidence.char_start, cert.evidence.char_end) for cert in certifications]
+        for wording in _scan_wording_certifications(text, pages, certificates):
+            key = cert_key(wording.name)
+            if key in known or any(
+                entry.startswith(key) or key.startswith(entry) for entry in known
+            ):
+                continue
+            span = (wording.evidence.char_start, wording.evidence.char_end)
+            if any(span[0] < end and span[1] > start for start, end in taken):
+                # A phrase inside a certification the catalogue already named is not a second one.
+                continue
+            known.append(key)
+            taken.append(span)
+            certifications.append(wording)
     return ScanResult(
         # The certifications come first: a skill that is a certification's own issuer is not a
         # requirement (T-076), and the rule needs the certification's span to say where "inside" is.

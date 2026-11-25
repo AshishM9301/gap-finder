@@ -61,6 +61,11 @@ def catalogue_cert_terms(rows: Sequence[Mapping[str, Any]]) -> list[dict[str, An
 class CertificationReport:
     entries: list[dict[str, Any]] = field(default_factory=list)
     missing: list[str] = field(default_factory=list)
+    #: Credentials the catalogue cannot name, as questions for the report's `unmapped` bucket
+    #: (T-077). They are **not** rows in the match table: that bucket partitions skill requirements.
+    unmapped: list[dict[str, Any]] = field(default_factory=list)
+    #: Questions about credentials we cannot place — named for the user, not just dropped (T-077).
+    warnings: list[str] = field(default_factory=list)
 
     @property
     def held(self) -> set[str]:
@@ -104,14 +109,26 @@ def certification_report(
 
         known = find_catalogue_cert(catalogue, key)
         held_cert = held_profile.get(key)
-        held = held_cert is not None
+        evidence = _evidence_text(jd_text, requirement.evidence)
+        # A credential the catalogue cannot name is **never** held, even if the document claims it:
+        # an unverifiable claim cannot make the gate read "met" (T-077). The conservative direction
+        # wins, the factor stays binary, and the question reaches the user as a warning.
+        held = known is not None and held_cert is not None
+        if known is None:
+            report.unmapped.append(
+                {"side": "requirement", "text": requirement.name, "evidence": evidence}
+            )
+            report.warnings.append(
+                f"{requirement.name!r} is outside our catalogue, so we can't verify it here; "
+                "it is not counted as held."
+            )
         report.entries.append(
             {
                 "name": requirement.name,
                 "issuer": known.issuer if known else None,
                 "required": requirement.required,
                 "held": held,
-                "evidence": _evidence_text(jd_text, requirement.evidence),
+                "evidence": evidence,
                 "held_evidence": (
                     _evidence_text(cv_text, held_cert.evidence) if held_cert else None
                 ),

@@ -364,6 +364,72 @@ async def test_a_held_certification_is_not_missing() -> None:
     assert len(certification.held) == 1
 
 
+async def test_an_unnamed_certification_is_never_held_and_is_named_for_the_user() -> None:
+    """T-077: a credential outside our catalogue is a question — never a silent pass."""
+    name = "AWS Certified DevOps Engineer - Professional"
+    requirements = _requirements()
+    requirements.certifications.append(
+        CertificationRequirement(
+            name=name, required=True, evidence=_ev(JD, "Senior Backend Engineer", "jd.txt")
+        )
+    )
+    # Even a CV that claims the very same credential must not make it 'held'.
+    profile = _profile(with_cert=True)
+    profile.certifications.append(Certification(name=name, evidence=_ev(CV, "Python", "cv.pdf")))
+    table = build_match_table(
+        profile=profile, requirements=requirements, canonicaliser=Canonicaliser(CATALOGUE)
+    )
+    certification = certification_report(
+        requirements=requirements,
+        profile=profile,
+        catalogue=catalogue_certs(CATALOGUE),
+        jd_text=JD,
+        cv_text=CV,
+    )
+    scored = score_match_table(
+        table,
+        years_required=5,
+        years_evidence=5,
+        required_certifications=[c.name for c in requirements.certifications if c.required],
+        held_certifications=[item["name"] for item in certification.entries if item["held"]],
+    )
+    payload = build_report(
+        job_id=uuid.uuid4(),
+        table=table,
+        score=scored,
+        certification=certification,
+        narrative=Narrative(fit_summary="A plain read.", tips=[]),
+        catalogue_rows=CATALOGUE,
+        cv_text=CV,
+        jd_text=JD,
+        models={"manager": "m", "worker": "w"},
+    )
+
+    entry = next(item for item in payload["certs_required"] if item["name"] == name)
+    assert entry["held"] is False
+    assert entry["issuer"] is None
+    assert scored.factors.cert_gate == 0.0
+    assert any(name in warning for warning in payload["warnings"])
+    assert any(
+        item["side"] == "requirement" and item["text"] == name for item in payload["unmapped"]
+    )
+
+
+async def test_a_named_certification_has_no_new_warning() -> None:
+    """A credential the catalogue knows keeps today's report exactly (T-077)."""
+    requirements = _requirements()
+    certification = certification_report(
+        requirements=requirements,
+        profile=_profile(with_cert=True),
+        catalogue=catalogue_certs(CATALOGUE),
+        jd_text=JD,
+        cv_text=CV,
+    )
+
+    assert certification.warnings == []
+    assert certification.entries[0]["held"] is True
+
+
 async def test_a_scanned_certification_carries_its_date_into_the_held_evidence() -> None:
     """T-075: the report's `held_evidence` is what `freshness` reads, so the year must reach it."""
     from langchain_core.documents import Document

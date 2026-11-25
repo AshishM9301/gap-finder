@@ -6,13 +6,16 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from langchain_core.documents import Document
 from pydantic import ValidationError
 from sqlalchemy import func, select
 
+from app.analysis.certs import catalogue_cert_terms
 from app.catalog.seed import build_catalog
+from app.chains.support import pages_from_documents
 from app.db.models import LLMCall
 from app.db.session import async_session_factory
-from app.matching.canonicalise import Canonicaliser
+from app.matching.canonicalise import Canonicaliser, scan_document
 from app.matching.matcher import build_match_table, wording_search_terms, write_match_table
 from app.matching.models import MatchTable, RequirementRow
 from app.schemas.profile import (
@@ -21,7 +24,7 @@ from app.schemas.profile import (
     Skill,
     YearsOfExperience,
 )
-from app.schemas.requirements import Requirements, SkillRequirement
+from app.schemas.requirements import CertificationRequirement, Requirements, SkillRequirement
 
 
 def _evidence(artifact: str, start: int = 0, end: int = 20) -> Evidence:
@@ -472,3 +475,79 @@ async def test_an_llm_call_row_would_be_visible_if_one_happened() -> None:
         for row in rows:
             await session.delete(row)
         await session.commit()
+
+
+def test_a_requirement_scan_names_a_certification_the_catalogue_cannot() -> None:
+    """T-077: an unnameable credential is a wording requirement, not an invisible one."""
+    text = "AWS Certified DevOps Engineer - Professional is required."
+    catalogue = build_catalog()
+    pages, full_text = pages_from_documents(
+        [Document(page_content=text, metadata={"source": "jd.txt", "page": 1})]
+    )
+    scan = scan_document(
+        full_text,
+        Canonicaliser(catalogue),
+        pages=pages,
+        certificates=catalogue_cert_terms(catalogue),
+        suppress_issuer_skills=True,  # the requirement side
+    )
+
+    assert [cert.name for cert in scan.certifications] == [
+        "AWS Certified DevOps Engineer - Professional"
+    ]
+    cert = scan.certifications[0]
+    assert text[cert.evidence.char_start : cert.evidence.char_end] == cert.name
+
+
+def test_a_profile_scan_never_produces_an_unnameable_certification() -> None:
+    """The profile side must not manufacture a 'held' claim it cannot verify (T-077)."""
+    text = "Holds the AWS Certified DevOps Engineer - Professional."
+    catalogue = build_catalog()
+    pages, full_text = pages_from_documents(
+        [Document(page_content=text, metadata={"source": "cv.txt", "page": 1})]
+    )
+    scan = scan_document(
+        full_text,
+        Canonicaliser(catalogue),
+        pages=pages,
+        certificates=catalogue_cert_terms(catalogue),
+    )
+
+    assert scan.certifications == []
+
+
+async def test_an_unnamed_certification_stays_out_of_the_skill_partition(
+    canonicaliser: Canonicaliser,
+) -> None:
+    """The question lives in the report's `unmapped` bucket, not the skill table's partition."""
+    name = "AWS Certified DevOps Engineer - Professional"
+    requirements = Requirements(
+        certifications=[
+            CertificationRequirement(name=name, required=True, evidence=_evidence("jd.txt", 30, 70))
+        ]
+    )
+    table = build_match_table(
+        profile=_profile("Python"), requirements=requirements, canonicaliser=canonicaliser
+    )
+
+    assert table.matched == [] and table.missing == [] and table.unmapped == []
+
+
+async def test_a_named_certification_does_not_become_a_question(
+    canonicaliser: Canonicaliser,
+) -> None:
+    """A credential the catalogue knows keeps today's behaviour exactly (T-077)."""
+    requirements = Requirements(
+        certifications=[
+            CertificationRequirement(
+                name="AWS Certified Solutions Architect - Associate",
+                required=True,
+                evidence=_evidence("jd.txt", 30, 70),
+            )
+        ]
+    )
+    table = build_match_table(
+        profile=_profile("Python"), requirements=requirements, canonicaliser=canonicaliser
+    )
+
+    assert table.unmapped == []
