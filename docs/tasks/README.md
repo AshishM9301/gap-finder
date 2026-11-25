@@ -103,7 +103,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 | T-067 | The flag reconciliation: two signals, one verdict | [x] | - | T-068 | [T-067](T-067-the-flag-reconciliation.md) |
 | T-068 | One structured JD call: the complete requirement list | [x] | - | T-064 | [T-068](T-068-one-structured-jd-call.md) |
 | T-069 | The re-recorded golden dataset and the baseline | [x] | - | T-075, T-076, T-077, T-078, T-079 | [T-069](T-069-the-re-recorded-golden-dataset.md) |
-| T-070 | The honest ops page and the loader | [>] | s-20261125-1610 | T-064 | [T-070](T-070-the-honest-ops-page-and-the-loader.md) |
+| T-070 | The honest ops page and the loader | [ ] | - | T-064 | [T-070](T-070-the-honest-ops-page-and-the-loader.md) |
 | T-071 | The fast path: the narrative, `manager_fast`, the critique | [ ] | - | T-068 | [T-071](T-071-the-fast-path.md) |
 | T-072 | The page must say what was not read | [ ] | - | T-063 | [T-072](T-072-the-page-must-say-what-was-not-read.md) |
 | T-073 | The report says how strongly a match is supported | [ ] | - | T-066 | [T-073](T-073-the-report-says-how-strongly-a-match-is-supported.md) |

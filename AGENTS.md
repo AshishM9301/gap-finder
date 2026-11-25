@@ -618,6 +618,18 @@ gap-finder/
   the manager ran them all, on a different pair than the worker used: the extraction broken
   (`match_recall 0.983 < 1.000`), the metric floor moved (`label_agreement 0.909 < 1.000`), the
   dataset shrunk (`22 pairs, the baseline recorded 23`) — each exits 1, and the restore exits 0.
+  **T-070** is **verified and sent back for one fix**: the **surfaces** are right — `/admin/usage`
+  and the api's relay carry the scan's `scan` block (counts and ratios only; a zero denominator
+  reads `null`), the table holds **integers only** with the ordering as a CHECK constraint (the
+  privacy promise is in the schema), the ops page renders the section and keeps the spend and
+  latency tables (*"unknown (no price table)"* ✓), the loader's six stages are the pipeline's own
+  `emit` names, the stall threshold is **8 s** against a **26 s** job, and a queued job reads
+  *"step 1 of 6"* instead of *"step 6 of 6"* — but **the writer has no production caller** (the
+  manager's own grep: only the definition, the model and the endpoint), so the page reads zeros
+  forever; and the **purge does not delete the new table's rows** — a session-derived row must go
+  with its session exactly as `llm_calls` does (`AGENTS.md` §2.7). The brief's file list was the
+  manager's defect (the third time): `services/pipeline.py` and `services/session_endpoints.py`
+  are now in scope.
 - **Q3 · Matching & score is complete** (`docs/quests/Q3-matching-and-score.md`): **T-030** (the
   skill catalogue) → **T-030b** (the course and certification coverage) → **T-030c** (the missing
   common skills) → **T-031** (canonicalisation + the matcher) → **T-032** (the score) → **T-033**

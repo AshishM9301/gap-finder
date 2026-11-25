@@ -1,11 +1,11 @@
 # T-070 · The honest ops page and the loader
 
-- status: review
+- status: ready
 - quest: Q6
 - depends: T-064
-- owner: s-20261125-1610
-- updated: 2026-11-25 17:00
-- files: apps/ai/app/api/v1/admin.py, apps/ai/app/observability/usage.py, apps/ai/app/db/models.py, apps/ai/alembic/versions/, apps/api/app/api/v1/ops.py, apps/web/src/components/ops/ops-page.tsx, apps/web/src/lib/ops/view.ts, apps/web/src/lib/report/progress.ts, apps/web/src/components/report/progress.tsx, apps/web/src/components/report/skeleton.tsx, apps/web/src/components/report/report-page.tsx, apps/web/src/lib/report/structure.test.ts, apps/api/tests/test_ops.py
+- owner: -
+- updated: 2026-11-25 17:30
+- files: apps/ai/app/api/v1/admin.py, apps/ai/app/observability/usage.py, apps/ai/app/db/models.py, apps/ai/app/services/pipeline.py, apps/ai/app/services/session_endpoints.py, apps/ai/alembic/versions/, apps/api/app/api/v1/ops.py, apps/web/src/components/ops/ops-page.tsx, apps/web/src/lib/ops/view.ts, apps/web/src/lib/report/progress.ts, apps/web/src/components/report/progress.tsx, apps/web/src/components/report/skeleton.tsx, apps/web/src/components/report/report-page.tsx, apps/web/src/lib/report/structure.test.ts, apps/api/tests/test_ops.py
 
 ## Goal
 
@@ -55,6 +55,10 @@ match the pipeline that is actually running.
 ## Files you may touch
 
 - `apps/ai/app/api/v1/admin.py`, `apps/ai/app/observability/usage.py`, `apps/ai/app/db/models.py`
+- `apps/ai/app/services/pipeline.py` — **one call site** (the writer), added by the manager on
+  2026-11-25: without it the diagnostics are never recorded
+- `apps/ai/app/services/session_endpoints.py` — **the purge's delete for the new table**, added by
+  the manager on 2026-11-25: a session-derived row must go with its session
 - `apps/ai/alembic/versions/` (a new migration, if the diagnostics need a table)
 - `apps/api/app/api/v1/ops.py`
 - `apps/web/src/components/ops/ops-page.tsx`, `src/lib/ops/view.ts`
@@ -189,3 +193,76 @@ match the pipeline that is actually running.
 ## Manager diagnosis
 
 ## Manager review
+
+### 2026-11-25 · manager s-20261125-1730 — the surfaces are right; the writer has no caller, and the purge would leave the rows behind → rework (R1)
+
+**Every Done-when box was re-run by the manager**, on the worker's image:
+
+- [x] `docker compose exec -T -e AI_MANAGER_API_KEY= -e AI_WORKER_API_KEY= -e AI_JUDGE_API_KEY= ai
+      pytest -q` → **`483 passed, 9 skipped in 85.80s`** ✓
+- [x] `docker compose exec -T api pytest -q` → **`87 passed in 16.68s`** ✓
+- [x] `docker compose exec -T ai ruff check .` → `All checks passed!`; `ruff format --check .` →
+      **`133 files already formatted`** ✓
+- [x] `cd apps/web && pnpm lint && pnpm typecheck && pnpm test && pnpm build` → **lint 0, typecheck 0,
+      test 0 (110/110), build 0** ✓
+- [x] the **migration cycle**, serially: `0007 (head)` → `downgrade 0006` → `0006` → `upgrade head`
+      → `0007 (head)` ✓
+- [x] the live endpoints carry the block, and the relay reshapes nothing:
+      `{"scans":0,"requirements":0,"catalogue_hits":0,"matched":0,"ambiguous":0,"tokens":0,
+      "unmatched_tokens":0,"catalogue_hit_rate":null,"ambiguity_rate":null,
+      "unmatched_token_rate":null}` on both `/admin/usage` and `/api/v1/ops/usage` ✓ — and a zero
+      denominator reads **`null`**, never 0 % ✓
+- [x] the counts are **counts only**: every column of `scan_diagnostics` is an integer (plus the job
+      id and the timestamp), and the CHECK constraints make the ordering a schema rule ✓ — the
+      privacy promise is in the schema, not in a convention ✓
+- [x] the ops page renders the section and **keeps** the spend and latency tables; the spend still
+      reads *"unknown (no price table)"* ✓ (the api's test asserts the relay's ten keys ✓)
+- [x] the loader's six stages are the pipeline's **own** `emit` names (`parsed-text`,
+      `extract_profile`, `extract_requirements`, `match`, `score`, `report` — the manager checked
+      them against `apps/ai/app/services/pipeline.py` and the two chains) ✓; `STALLED_AFTER_MS` is
+      **8 000** and `MEASURED_JOB_MS` is **26 000**, so the threshold is below the job it describes
+      ✓; a queued job now reads **"step 1 of 6"**, not "step 6 of 6" ✓; the skeleton's and the
+      failure card's guards are inside the 110 web tests and unchanged ✓
+- [x] `scripts/check-drift.ps1` → `no drift: every service runs the repository's code` ✓; the
+      worker's import graph is clean (`import app.services.pipeline` in the **worker** container ✓)
+
+**The worker flagged its own gap, and the manager reproduced it** ✓ — `record_scan_diagnostics` has
+**no production caller**: the manager's own grep over `apps/ai/app/**` finds the definition in
+`observability/usage.py`, the model and the endpoint's aggregation — and **nothing else**. So
+`/admin/usage` reads **zeros** forever and the page says *"No scan diagnostics in this window."*
+The worker's note is honest and correct that `services/pipeline.py` was outside the brief's file
+list. **That file list was the manager's defect** (the third time: T-077's `pipeline.py`, now
+T-070's) — the brief named the surfaces but not the one line that makes them alive.
+
+**And the manager found the second half of the same defect — a privacy one.** The new table is
+session-derived (it is one row per analysis), and `AGENTS.md` §2.7 is explicit: *"Deletion is a
+**hard delete** (rows + files on disk)"* and the ledger empties itself with its session. The purge
+(`apps/ai/app/services/session_endpoints.py::purge_session_data`) deletes `TaskReport`,
+`TaskVerification`, `Task`, `Decision`, `JobEvent`, `Chunk`, `LLMCall`, `analyses` and `Job` — and
+**not `ScanDiagnostics`** ✗. While the writer has no caller the table stays empty and nothing is
+kept; the moment the writer is wired, the product would keep a row **after the user leaves** ✗.
+The counts are PII-free, but the promise is *"nothing is kept"*, and the ledger's own rows are
+deleted with their session for the same reason ✓.
+
+### Rework (R1) — the fix list, and nothing else changes
+
+1. **Wire the writer.** One call in `apps/ai/app/services/pipeline.py`, right after the match table
+   is built: `record_scan_diagnostics(db, job_id=…, table=match_table)`. The counts describe
+   whatever extraction is running — the model's today, the scan's after the switchover ✓ — and a
+   failed analysis must not leave a half-written row.
+2. **The purge must delete the rows.** `apps/ai/app/services/session_endpoints.py` gains the
+   `ScanDiagnostics` delete beside the ledger's, so the table empties with its session exactly as
+   `llm_calls` does. A test asserts it: write a row, purge the session, the row is gone.
+3. **The brief's file list is amended** (the manager's defect): `apps/ai/app/services/pipeline.py`
+   and `apps/ai/app/services/session_endpoints.py` are in scope.
+4. **The live proof**: after an analysis, `/admin/usage` shows `scans >= 1` with the counts — and
+   after the session ends, the row is **gone**. The manager's own live read today shows `scans: 0`,
+   which is the defect.
+5. Re-run every box above. The rest of the task is accepted as it stands: the endpoint, the relay,
+   the typing, the rendering, the migration, the schema's privacy promise and the loader's re-timing
+   are all **verified**.
+
+**Nothing else in the task changes**: the counts' definitions (a `wording` row is not a catalogue
+hit; a skill listed twice is one term; the rates are computed on read so the formula cannot drift
+from the counters), the `null`-on-zero-denominator rule, the page's wording, the six stages and the
+8-second threshold are all accepted.
