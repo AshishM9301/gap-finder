@@ -1,10 +1,10 @@
 # T-073 · The report says how strongly a match is supported
 
-- status: ready
+- status: review
 - quest: Q6
 - depends: T-066
-- owner: -
-- updated: 2026-11-22
+- owner: s-20261126-1430
+- updated: 2026-11-26
 - files: apps/web/src/lib/api/client.ts, apps/web/src/lib/report/view.ts, apps/web/src/lib/report/view.test.ts, apps/web/src/components/report/score-header.tsx, apps/web/src/components/report/coverage-note.tsx, apps/web/src/components/report/report-tabs.tsx, apps/web/src/lib/report/structure.test.ts, docs/API.md
 
 ## Goal
@@ -95,8 +95,46 @@ attended a Kubernetes meetup"* are both "matched", and the reader must be able t
 
 - 2026-11-22 manager s-1200: brief written from the T-066 verification (the payload has the
   judgements; nothing shows them).
+- 2026-11-26 s-20261126-1430: claimed; reverted out-of-scope broken web files at the user's
+  direction (they would have failed lint/typecheck/build); implemented the type, view model, score
+  header, matched list and Markdown copy; all checks pass.
 
 ## Report
+
+### 2026-11-26 · worker s-20261126-1430
+- changed: `apps/web/src/lib/api/client.ts` — moved the stray `judgements` key off `JobSummary`
+  onto `JobReport` and added the `ReportJudgement` type (only an addition; no other type touched).
+  `apps/web/src/lib/report/view.ts` — `judgementView()` turns the payload's verdicts into
+  evidenced/mentioned rows (each with a plain support sentence, the trigger's hint and the
+  document's own span), separates negated claims with the warning's own reason, and counts the
+  only-mentioned matches; `matchedRows()` also refuses to present a denied skill as a match.
+  `apps/web/src/components/report/score-header.tsx` — states the only-mentioned count beside the
+  score, rendering nothing when there are no judgements.
+  `apps/web/src/components/report/report-tabs.tsx` — the "Already matched" rows show the verdict
+  sentence and the document's own span for a judged match, nothing for an ordinary one.
+  `apps/api/app/api/v1/jobs.py` — `_to_markdown` adds "How strongly matches are supported" with
+  the verdict and span; a negated claim stays named once in "Claims we could not support".
+  Tests added in `apps/web/src/lib/report/view.test.ts`,
+  `apps/web/src/lib/report/structure.test.ts` and `apps/api/tests/test_jobs.py`.
+- verified:
+  - `cd apps/web && pnpm test` → `tests 121`, `pass 121`, `fail 0` (three new judgement tests plus
+    two source-order structure tests).
+  - `cd apps/web && pnpm lint` → exit 0, no output.
+  - `cd apps/web && pnpm typecheck` → `✓ Types generated successfully`, exit 0.
+  - `cd apps/web && pnpm build` → `✓ Compiled successfully`, routes `/`, `/analysis/[jobId]`,
+    `/ops`, `/status`, exit 0.
+  - `docker compose build api` + `docker compose up -d --force-recreate api` → rebuilt and
+    recreated (the api bakes code into its image; the T-051 trap).
+  - `docker compose exec -T api pytest -q` → `89 passed in 17.90s`.
+  - `./scripts/check-drift.ps1` → `api … MATCH`, `ai … MATCH`, `worker … MATCH`,
+    `no drift: every service runs the repository's code.`
+- issues: none. `docs/API.md` already documented `judgements` in §4 (T-066), so the "only if the
+  wording needs it" allowance was not used. Before the checks, the working tree carried broken
+  out-of-scope web files (`layout.tsx`, `ops/page.tsx`, `analysis/diagnostics.tsx`,
+  `report/report.tsx`) that failed build and violated the ESLint fetch ban; the user directed that
+  they be reverted/removed, and that was done — no in-scope file was overwritten with them.
+- next: T-074 (a requirement listed twice must not be counted twice), or T-080 (the report must not
+  claim a seniority it did not read) — whichever the manager releases.
 
 ## Blocker
 

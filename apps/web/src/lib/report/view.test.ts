@@ -4,6 +4,7 @@ import test from "node:test";
 import type { JobEvent, JobReport } from "@/lib/api/client";
 
 import { downloadPath } from "../api/client.ts";
+import { splitExclusions } from "./coverage.ts";
 import {
   analyseState,
   applyEvent,
@@ -16,6 +17,7 @@ import {
   gapRows,
   initialProgress,
   jobPhase,
+  judgementView,
   matchedRows,
   planRows,
   reportCounts,
@@ -156,6 +158,82 @@ test("a matched skill carries the JD quote and the document quote", () => {
   assert.equal(row.skill, "python");
   assert.equal(row.jdEvidence, "Python is required.");
   assert.equal(row.docEvidence, "Python engineer with five years.");
+});
+
+test("a judged match says how strongly it is supported, with the document's own span", () => {
+  const report: JobReport = {
+    ...REPORT,
+    judgements: [
+      {
+        skill: "python",
+        strength: "evidenced",
+        trigger: "employer",
+        doc_evidence: "I built Python services at Acme.",
+      },
+      {
+        skill: "rust",
+        strength: "mentioned",
+        trigger: "title",
+        doc_evidence: "Rust Engineer Conference — attendee.",
+      },
+    ],
+  };
+  const view = judgementView(report);
+
+  assert.equal(view.rows.length, 2);
+  assert.equal(view.rows[0].skill, "python");
+  assert.equal(view.rows[0].strength, "evidenced");
+  assert.match(view.rows[0].support, /describes using it/);
+  assert.equal(view.rows[0].docEvidence, "I built Python services at Acme.");
+  assert.equal(view.rows[0].hint, "my employer");
+
+  // A "mentioned" match must not read like a proven one.
+  assert.equal(view.rows[1].strength, "mentioned");
+  assert.match(view.rows[1].support, /only names it/);
+  assert.doesNotMatch(view.rows[1].support, /describes using it/);
+  assert.equal(view.rows[1].docEvidence, "Rust Engineer Conference — attendee.");
+  assert.equal(view.rows[1].hint, "a title word");
+  assert.equal(view.mentionedCount, 1);
+});
+
+test("a negated claim is not a match: it is excluded and named with the warning's reason", () => {
+  const warning =
+    "Excluded 'rust' from skills: the sentence around it denies it (negation).";
+  const report: JobReport = {
+    ...REPORT,
+    // Even a payload that still lists the denied skill must not present it as a match.
+    matched: [...REPORT.matched, { skill: "rust", jd_evidence: "Rust.", doc_evidence: null }],
+    judgements: [
+      {
+        skill: "rust",
+        strength: "negated",
+        trigger: "negation",
+        doc_evidence: "I have never used Rust.",
+      },
+    ],
+    warnings: [warning],
+  };
+  const view = judgementView(report);
+
+  assert.deepEqual(view.rows, []);
+  assert.equal(view.mentionedCount, 0);
+  assert.deepEqual(matchedRows(report).map((row) => row.skill), ["python"]);
+  assert.equal(view.excluded.length, 1);
+  assert.equal(view.excluded[0].skill, "rust");
+  assert.equal(view.excluded[0].reason, "the sentence around it denies it (negation)");
+  assert.equal(view.excluded[0].hint, "never used");
+  // The reason is the payload's warning's reason — the page names it once, there.
+  assert.ok(warning.includes(view.excluded[0].reason));
+  assert.deepEqual(splitExclusions(report).resume, ["rust"]);
+});
+
+test("a report with no judgements has no verdicts, no exclusions and no reserved space", () => {
+  const view = judgementView(REPORT);
+
+  assert.deepEqual(view.rows, []);
+  assert.deepEqual(view.excluded, []);
+  assert.equal(view.mentionedCount, 0);
+  assert.deepEqual(matchedRows(REPORT).map((row) => row.skill), ["python"]);
 });
 
 test("the plan keeps its order and its hours; a gap with no course is honest", () => {

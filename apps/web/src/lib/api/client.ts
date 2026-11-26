@@ -242,6 +242,17 @@ export interface ReportPlanStep {
   free: boolean;
 }
 
+/**
+ * A matched skill is not always a proven one (T-066). Only spans a rule could not read carry one of
+ * these; `doc_evidence` is the document's own span, so the reader can check the verdict themselves.
+ */
+export interface ReportJudgement {
+  skill: string;
+  strength: "evidenced" | "mentioned" | "negated";
+  trigger: string;
+  doc_evidence: string;
+}
+
 export interface JobReport {
   job_id: string;
   score: number;
@@ -259,6 +270,8 @@ export interface JobReport {
   fit_summary: string;
   /** The claims a chain could not evidence, so they are not in the report (T-047/T-050). */
   warnings?: string[];
+  /** Verdicts on the spans a rule could not read; an ordinary match has none (T-066). */
+  judgements?: ReportJudgement[];
   /** How many skills the catalogue holds, so the page never hard-codes it (T-048). */
   catalogue_rows?: number;
   low_confidence: boolean;

@@ -4,6 +4,7 @@ import {
   bandLabel,
   confidenceState,
   factorRows,
+  judgementView,
   reportCounts,
   scoreLabel,
 } from "@/lib/report/view";
@@ -22,6 +23,7 @@ function Count({ label, value }: Readonly<{ label: string; value: number }>) {
 export function ScoreHeader({ report }: Readonly<{ report: JobReport }>) {
   const counts = reportCounts(report);
   const confidence = confidenceState(report);
+  const mentioned = judgementView(report).mentionedCount;
 
   return (
     <section className="rounded-2xl border border-(--line) bg-white/60 p-6">
@@ -39,6 +41,13 @@ export function ScoreHeader({ report }: Readonly<{ report: JobReport }>) {
           <p className="mt-2 text-sm font-medium text-(--ink)">{bandLabel(report.band)}</p>
           {/* T-048: the score is computed over what the catalogue could resolve — say so. */}
           <p className="mt-1 text-xs text-(--muted)">{coverageNotes(report).denominator}</p>
+          {/* T-073: "matched" is not "proven". The count is stated with the score it qualifies. */}
+          {mentioned > 0 ? (
+            <p className="mt-1 text-xs text-(--muted)">
+              {mentioned} {mentioned === 1 ? "matched skill was" : "matched skills were"} only
+              mentioned in your document — not shown to be used.
+            </p>
+          ) : null}
         </div>
 
         <dl className="grid grid-cols-3 gap-2">

@@ -112,12 +112,97 @@ export interface MatchedRow {
 
 /** The skills the candidate already has — both quotes are in the payload. */
 export function matchedRows(report: JobReport): MatchedRow[] {
-  return report.matched.map((row) => ({
-    skill: row.skill,
-    requirement: row.requirement ?? row.skill,
-    jdEvidence: row.jd_evidence,
-    docEvidence: row.doc_evidence,
-  }));
+  // A negated judgement is a denial, never a match. The ai excludes it before it reaches the
+  // payload; filtering here too means an older or hand-built report cannot present it as one.
+  const denied = new Set(
+    (report.judgements ?? [])
+      .filter((entry) => entry.strength === "negated")
+      .map((entry) => entry.skill),
+  );
+  return report.matched
+    .filter((row) => !denied.has(row.skill))
+    .map((row) => ({
+      skill: row.skill,
+      requirement: row.requirement ?? row.skill,
+      jdEvidence: row.jd_evidence,
+      docEvidence: row.doc_evidence,
+    }));
+}
+
+/** How strongly a judged match is supported — the payload's two kept verdicts. */
+export type JudgedStrength = "evidenced" | "mentioned";
+
+export interface JudgedRow {
+  skill: string;
+  strength: JudgedStrength;
+  /** The page's own sentence, so a "mentioned" match never reads like a proven one. */
+  support: string;
+  /** The rule that made the span ambiguous, in the payload's words. */
+  trigger: string;
+  /** A plain gloss of the trigger: "never used", "my employer", a title word. */
+  hint: string;
+  /** The document's own span — the reader checks the verdict against it. */
+  docEvidence: string;
+}
+
+export interface JudgementExclusion {
+  skill: string;
+  /** The same reason the payload's warning carries, so the two surfaces cannot drift. */
+  reason: string;
+  hint: string;
+}
+
+export interface JudgementView {
+  rows: JudgedRow[];
+  excluded: JudgementExclusion[];
+  /** How many judged matches were only mentioned — shown where the score is stated. */
+  mentionedCount: number;
+}
+
+const TRIGGER_HINTS: Record<string, string> = {
+  negation: "never used",
+  employer: "my employer",
+  title: "a title word",
+};
+
+function supportSentence(strength: JudgedStrength): string {
+  return strength === "evidenced"
+    ? "Evidenced — your document describes using it."
+    : "Mentioned — your document only names it; this does not prove you used it.";
+}
+
+/**
+ * The verdicts on the spans a rule could not read. An ordinary match has no judgement and is not
+ * invented here. A negated claim is **excluded** from the judged list — it is named, with the
+ * trigger that made the span ambiguous, in `warnings`, which the page renders as an exclusion.
+ */
+export function judgementView(report: JobReport): JudgementView {
+  const rows: JudgedRow[] = [];
+  const excluded: JudgementExclusion[] = [];
+  for (const entry of report.judgements ?? []) {
+    const hint = TRIGGER_HINTS[entry.trigger] ?? entry.trigger;
+    if (entry.strength === "negated") {
+      excluded.push({
+        skill: entry.skill,
+        reason: `the sentence around it denies it (${entry.trigger})`,
+        hint,
+      });
+      continue;
+    }
+    rows.push({
+      skill: entry.skill,
+      strength: entry.strength,
+      support: supportSentence(entry.strength),
+      trigger: entry.trigger,
+      hint,
+      docEvidence: entry.doc_evidence,
+    });
+  }
+  return {
+    rows,
+    excluded,
+    mentionedCount: rows.filter((row) => row.strength === "mentioned").length,
+  };
 }
 
 export interface GapRow {

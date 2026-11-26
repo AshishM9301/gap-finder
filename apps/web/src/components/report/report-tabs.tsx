@@ -3,7 +3,7 @@
 import { useState } from "react";
 
 import type { JobReport } from "@/lib/api/client";
-import { certRows, gapRows, matchedRows, planRows } from "@/lib/report/view";
+import { certRows, gapRows, judgementView, matchedRows, planRows } from "@/lib/report/view";
 import { Evidence } from "./evidence";
 
 const TABS = [
@@ -18,6 +18,8 @@ type TabId = (typeof TABS)[number]["id"];
 function Gaps({ report }: Readonly<{ report: JobReport }>) {
   const gaps = gapRows(report);
   const matched = matchedRows(report);
+  // T-073: a judged match says how strongly the document supports it, with the span to check.
+  const judged = new Map(judgementView(report).rows.map((row) => [row.skill, row]));
 
   return (
     <div className="space-y-6">
@@ -84,12 +86,21 @@ function Gaps({ report }: Readonly<{ report: JobReport }>) {
             Already matched
           </h3>
           <ul className="mt-2 space-y-3">
-            {matched.map((row) => (
-              <li key={row.skill} className="text-sm">
-                <span className="font-medium text-(--ink)">{row.skill}</span>
-                <Evidence jd={row.jdEvidence} doc={row.docEvidence} />
-              </li>
-            ))}
+            {matched.map((row) => {
+              const verdict = judged.get(row.skill);
+              return (
+                <li key={row.skill} className="text-sm">
+                  <span className="font-medium text-(--ink)">{row.skill}</span>
+                  {verdict ? (
+                    <p className="mt-1 text-xs text-(--muted)">
+                      <span className="font-medium text-(--ink)">{verdict.support}</span> Your
+                      document says &ldquo;{verdict.docEvidence}&rdquo; ({verdict.hint}).
+                    </p>
+                  ) : null}
+                  <Evidence jd={row.jdEvidence} doc={row.docEvidence} />
+                </li>
+              );
+            })}
           </ul>
         </section>
       ) : null}

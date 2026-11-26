@@ -320,6 +320,20 @@ def _to_markdown(report: dict[str, Any]) -> str:
             ]
         )
 
+    # T-073: "matched" is not "proven". A judged match carries the verdict and the document's own
+    # span, so the file reads like the page. A negated claim is a denial, not a match: it is named
+    # with its trigger in "Claims we could not support" below, and is not repeated here.
+    judgements = report.get("judgements") or []
+    supported = [entry for entry in judgements if entry.get("strength") != "negated"]
+    if supported:
+        lines.extend(["", "## How strongly matches are supported", ""])
+        for entry in supported:
+            verb = "Evidenced" if entry.get("strength") == "evidenced" else "Mentioned"
+            lines.append(
+                f"- **{entry.get('skill', '')}** — {verb}: your document says "
+                f"\u201c{entry.get('doc_evidence', '')}\u201d ({entry.get('trigger', '')})"
+            )
+
     missing = report.get("missing") or []
     lines.extend(["", f"## Gaps ({len(missing)})", ""])
     for entry in missing:

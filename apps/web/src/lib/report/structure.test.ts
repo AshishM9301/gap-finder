@@ -21,6 +21,7 @@ const panel = read("../../components/report/new-jd-panel.tsx");
 const progress = read("../../components/report/progress.tsx");
 const skeleton = read("../../components/report/skeleton.tsx");
 const tabs = read("../../components/report/report-tabs.tsx");
+const scoreHeader = read("../../components/report/score-header.tsx");
 const list = read("../../components/previous-analyses.tsx");
 const coverageNote = read("../../components/report/coverage-note.tsx");
 
@@ -135,4 +136,25 @@ test("the unread note is its own quiet section, not an item in the exclusions li
 
   // A document read in full raises no warning, so no space is reserved for the note.
   assert.match(coverageNote, /if \(lines\.length === 0 && unread\.length === 0\) \{/);
+});
+
+// --- T-073: "matched" is not the same thing as "evidenced" ----------------------------------------
+
+test("the score header says how many matched skills were only mentioned, and reserves no space", () => {
+  assert.match(scoreHeader, /const mentioned = judgementView\(report\)\.mentionedCount/);
+  assert.match(scoreHeader, /\{mentioned > 0 \? \(/);
+  assert.match(scoreHeader, /only\s+mentioned in your document/);
+
+  const stated = scoreHeader.slice(scoreHeader.indexOf("coverageNotes(report).denominator"));
+  assert.ok(stated.indexOf("mentioned") > stated.indexOf("denominator"));
+});
+
+test("the matched list shows the verdict and the document's own span beside a judged match", () => {
+  assert.match(tabs, /judgementView\(report\)\.rows\.map\(\(row\) => \[row\.skill, row\]\)/);
+  assert.match(tabs, /const verdict = judged\.get\(row\.skill\)/);
+  assert.match(tabs, /\{verdict\.support\}/);
+  assert.match(tabs, /\{verdict\.docEvidence\}/);
+  assert.match(tabs, /\{verdict\.hint\}/);
+  // A verdict is only shown when one exists — an ordinary match renders exactly as before.
+  assert.match(tabs, /\{verdict \? \(/);
 });

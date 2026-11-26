@@ -538,6 +538,53 @@ async def test_the_markdown_download_carries_what_was_not_read(
     assert "1 whole section of the job description was not read (CERTIFICATIONS)" in markdown.text
 
 
+async def test_the_markdown_download_carries_the_judgements(
+    client: httpx.AsyncClient, dispatch: FakeDispatch
+) -> None:
+    """T-073: the file says how strongly a match is supported, with the span to check."""
+    report = dict(
+        FULL_REPORT,
+        judgements=[
+            {
+                "skill": "python",
+                "strength": "evidenced",
+                "trigger": "employer",
+                "doc_evidence": "I built Python services at Acme.",
+            },
+            {
+                "skill": "rust",
+                "strength": "mentioned",
+                "trigger": "title",
+                "doc_evidence": "Rust Conference — attendee.",
+            },
+            {
+                "skill": "go",
+                "strength": "negated",
+                "trigger": "negation",
+                "doc_evidence": "I have never used Go.",
+            },
+        ],
+        warnings=[
+            "Excluded 'go' from skills: the sentence around it denies it (negation)."
+        ],
+    )
+    session_id, _ = await _session_with_document(client)
+    job_id = dispatch.add_job(session_id=session_id, status="done", result=report)
+
+    markdown = await client.get(f"/api/v1/jobs/{job_id}/download?format=md")
+
+    assert markdown.status_code == 200
+    assert "How strongly matches are supported" in markdown.text
+    assert "**python** — Evidenced: your document says" in markdown.text
+    assert "I built Python services at Acme." in markdown.text
+    assert "**rust** — Mentioned: your document says" in markdown.text
+    assert "Rust Conference — attendee." in markdown.text
+    # A denial is not a match: it is named once, with its trigger, in the warnings section.
+    assert "**go** —" not in markdown.text
+    assert "I have never used Go." not in markdown.text
+    assert "Excluded 'go' from skills: the sentence around it denies it (negation)." in markdown.text
+
+
 async def test_the_report_carries_the_unmapped_items_and_warnings(
     client: httpx.AsyncClient, dispatch: FakeDispatch
 ) -> None:
