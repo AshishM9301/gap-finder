@@ -1,4 +1,4 @@
-# Q7 · The local path
+﻿# Q7 · The local path
 
 - **status:** open (2026-11-26 — opened so the product can run with a **local** model (Ollama, any
   OpenAI-compatible endpoint) and no paid provider; the LLM work stays untouched on
@@ -37,7 +37,7 @@ the "not read" honesty of Q5/Q6.
 
 | ID | Task | Status | Depends |
 |---|---|---|---|
-| T-081 | The switchover: the live path uses the deterministic scan | ready | none (Q6 done) |
+| T-081 | The switchover: the live path uses the deterministic scan | done | none (Q6 done) |
 | T-082 | The provider layer speaks to a local OpenAI-compatible endpoint | ready | T-081 |
 | T-083 | The late polish must not hold the worker | ready | T-071, T-082 |
 
@@ -70,3 +70,4 @@ the "not read" honesty of Q5/Q6.
   `/ops` says *"unknown (no price table)"*; a local reasoning model is **slow**.
 - The provider layer already re-attaches `reasoning_content` (T-027) — what a local backend sends
   under that name, or instead, is T-082's subject.
+

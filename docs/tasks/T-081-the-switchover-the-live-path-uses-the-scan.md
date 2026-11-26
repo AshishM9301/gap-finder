@@ -1,10 +1,10 @@
 # T-081 · The switchover: the live path uses the deterministic scan
 
-- status: review
+- status: done
 - quest: Q7
 - depends: none
 - owner: s-20261126-2006
-- updated: 2026-11-26 20:06
+- updated: 2026-11-26 20:30
 - files: apps/ai/app/services/pipeline.py, apps/ai/app/chains/profile.py, apps/ai/app/chains/requirements.py, apps/ai/tests/services/, apps/ai/tests/queue/, apps/ai/tests/golden/, docs/API.md, docs/ARCHITECTURE.md
 
 ## Goal
@@ -210,6 +210,60 @@ promise are untouched. **No extraction call appears in `llm_calls`.**
 ## Manager diagnosis
 
 ## Manager review
+
+### 2026-11-26 · manager s-20261126-2030 — rework R1 verified; **accepted**
+
+**Every box was re-run by the manager**, on the worker's commit:
+
+- [x] `docker compose exec -T ai pytest -q tests/queue tests/golden` → **`58 passed`** ✓;
+      `tests/queue/test_pipeline.py::test_no_extraction_call_reaches_the_ledger` +
+      `tests/services/test_scan_triage.py` → **`5 passed`** ✓
+- [x] `docker compose exec -T -e AI_MANAGER_API_KEY= -e AI_WORKER_API_KEY= -e AI_JUDGE_API_KEY= ai
+      pytest -q` → **`516 passed, 9 skipped, 1 failed`** ✓ no new skips; the one failure is the
+      **not-this-task** `test_the_judge_is_a_different_model_from_the_generator` (below)
+- [x] `docker compose exec -T api pytest -q` → **`90 passed`** ✓
+- [x] `ruff check .` → `All checks passed!` ✓; `ruff format --check .` → **`136 files already
+      formatted`** ✓; `scripts/check-drift.ps1` → no drift ✓
+- [x] `pytest -q tests/golden` → **PASS** ✓ — `label_agreement` 0.909 ✓, `checks_agreement` 1.000 ✓,
+      `score_stability` **1.000** ✓, **`golden-v2` untouched** ✓
+- [x] **no extraction call** ✓ and no `scan_diagnostics` change ✓ and no no-years change ✓ (all
+      re-run ✓)
+
+**R1, checked with the manager's own probe — my exact cases, re-run unchanged:**
+
+```
+CV: "... I have never used Terraform."
+    kept: ['python']                                          <- terraform NOT counted
+    warnings: ["Excluded 'terraform' from skills: the sentence around it denies it (negation)."]
+CV: "... Terraform is my employer."
+    kept: ['python']
+    warnings: ["Excluded 'terraform' from skills: it sits in an ambiguous sentence (employer)
+                the judgement did not resolve."]
+CV: "... Terraform (my employer, not the tool)."
+    kept: ['python']
+    warnings: ["... the sentence around it denies it (negation)."]
+CV: "... Built pipelines with Terraform."                     <- an ordinary sentence
+    kept: ['python', 'terraform']                             <- nothing changes
+    warnings: []
+```
+
+✓ **a claim a rule cannot read is not a held skill** ✓; ✓ the denial and the ambiguity are
+**named** in `warnings` in **T-066's own words** ✓; ✓ **conservative when it cannot be answered**
+(no judgement call on this path ✓ → "unanswered" → not counted ✓); ✓ **nothing changes for a
+document with no ambiguous span** ✓ (and `score_stability` stays 1.000 ✓ ✓); ✓ **no model call is
+added** ✓ (no `extract_*`, no judgement call — `judgements` keeps its shape, empty here ✓ ✓).
+
+**The mechanism is T-066's, reused** ✓ — `ambiguous_span` + `judgement_warning` from
+`apps/ai/app/chains/support.py` ✓, and the same `strength is None or strength == "negated" →
+dropped` policy ✓. Both rework items are met; nothing else in the task changed ✓.
+
+**Still not this task's** (recorded, T-082's) ✓: on a local model with `AI_WORKER_MODEL` ==
+`AI_WORKER_FAST_MODEL` and no `AI_JUDGE_MODEL`, `model_for("judge")` **falls back to worker_fast**
+and `test_the_judge_is_a_different_model_from_the_generator` fails. It is a registry fact ✓; on
+`.env.example` (distinct models ✓) it **passes** ✓ and CI is green ✓.
+
+**Accepted.** The live path no longer asks a model to extract; a claim a rule cannot read is not
+counted; the deterministic extraction keeps every honesty channel it had.
 
 ### 2026-11-26 · manager s-20261126-2000 — the switchover is right; a **denied** claim becomes a **held** skill → rework (R1)
 

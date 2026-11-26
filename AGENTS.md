@@ -753,8 +753,12 @@ gap-finder/
   `feature/q7-local-model`**, cut from the Q6 HEAD) — **the product answers with no paid provider**.
   The user's local-model work lives here; **`feature/q6-exact-and-fast` is untouched and can be
   switched back to** (`git switch feature/q6-exact-and-fast`). **Q6's last acceptance line is Q7's
-  first task.** Tasks: **T-081** (the switchover — the live path uses the deterministic scan, no
-  extraction call, Q6's *"no extraction call"* + *"under a minute"* landing here), **T-082** (the
+  first task.** Tasks: **T-081** (**done** 2026-11-26 after one rework: the live path uses the
+  deterministic scan — no `extract_profile`/`extract_requirements` in `llm_calls`, no model is
+  asked to extract, nothing is silently guessed; **and T-081 R1 reuses T-066**: a claim a rule
+  cannot read — a negation word, an employer, a title word — is **not counted as held** and is
+  named in the payload's `warnings`, conservative when no judgement can answer, no model call
+  added, `golden-v2` still passes), **T-082** (the
   provider layer speaks to a local OpenAI-compatible endpoint — nothing sent the backend does not
   understand, the reasoning channel read in whatever shape it arrives, no key needed, an absent
   model is a smaller report never a wrong one, `.env.example` + `SETUP.md`, PII redaction
