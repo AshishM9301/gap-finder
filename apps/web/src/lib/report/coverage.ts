@@ -17,6 +17,17 @@ export interface CoverageLine {
   items: string[];
 }
 
+export interface UnreadNote {
+  /** A plain sentence: how much was not read, and the chain's own sentence naming what it was. */
+  line: string;
+  /** The chain's `document_unread:` sentences, verbatim — the page never re-words them (T-072). */
+  kinds: string[];
+  /** Characters the chain did not read, from its machine-readable line. */
+  droppedChars: number | null;
+  /** Which document the chain was reading, taken from its own sentence. */
+  document: "your resume" | "the job description" | "the document";
+}
+
 export interface CoverageNotes {
   /** The score's own denominator, in words. */
   denominator: string;
@@ -28,6 +39,8 @@ export interface CoverageNotes {
   resumeExclusions: CoverageLine | null;
   /** Claims the JD chain could not evidence (they are not counted as requirements). */
   jobExclusions: CoverageLine | null;
+  /** What the analysis did not read (T-072) — a different fact from an exclusion. */
+  unread: UnreadNote[];
 }
 
 const RESUME_KINDS = ["skills", "roles", "education", "certifications"];
@@ -57,6 +70,50 @@ export function splitExclusions(report: JobReport): { resume: string[]; job: str
 
 function exclusionLine(count: number, where: string): string {
   return `We could not support ${count} ${plural(count, "claim", "claims")} in ${where}, so ${plural(count, "it is", "they are")} not in the report.`;
+}
+
+/**
+ * The chain's truncation warnings (T-063), kept apart from the exclusions (T-072).
+ *
+ * `document_truncated:<n>` says how much was not read; `document_unread:…` says what kind of thing
+ * it was, in the chain's own words. Each amount starts a note, so a CV and a JD that were both cut
+ * cannot be folded into one sentence about one document.
+ */
+export function unreadNotes(report: JobReport): UnreadNote[] {
+  const found: { amount: number | null; kinds: string[] }[] = [];
+  for (const warning of report.warnings ?? []) {
+    const truncated = /^document_truncated:(\d+)$/.exec(warning);
+    if (truncated) {
+      found.push({ amount: Number(truncated[1]), kinds: [] });
+      continue;
+    }
+    const unread = /^document_unread:(.+)$/.exec(warning);
+    if (!unread) {
+      continue;
+    }
+    const current = found[found.length - 1];
+    if (current) {
+      current.kinds.push(unread[1]);
+    } else {
+      found.push({ amount: null, kinds: [unread[1]] });
+    }
+  }
+
+  return found.map(({ amount, kinds }) => {
+    const both = kinds.join(" ");
+    const document: UnreadNote["document"] = /your resume|\bresume\b/.test(both)
+      ? "your resume"
+      : /job description/.test(both)
+        ? "the job description"
+        : "the document";
+    const line =
+      amount === null
+        ? `We did not read part of ${document}: ${both}`
+        : kinds.length === 0
+          ? `We did not read ${amount} characters of ${document}.`
+          : `We did not read ${amount} characters of ${document}: ${both}`;
+    return { line, kinds, droppedChars: amount, document };
+  });
 }
 
 export function coverageNotes(report: JobReport): CoverageNotes {
@@ -108,5 +165,6 @@ export function coverageNotes(report: JobReport): CoverageNotes {
             line: exclusionLine(jobExcluded.length, "this job description"),
             items: jobExcluded,
           },
+    unread: unreadNotes(report),
   };
 }

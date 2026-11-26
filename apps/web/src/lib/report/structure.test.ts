@@ -22,6 +22,7 @@ const progress = read("../../components/report/progress.tsx");
 const skeleton = read("../../components/report/skeleton.tsx");
 const tabs = read("../../components/report/report-tabs.tsx");
 const list = read("../../components/previous-analyses.tsx");
+const coverageNote = read("../../components/report/coverage-note.tsx");
 
 /** The page builds `body` first and renders it at the end; only the return block is the layout. */
 const view = page.slice(page.lastIndexOf("return ("));
@@ -105,4 +106,33 @@ test("the analyses list shows a skeleton row while it loads, not a word", () => 
   assert.match(list, /motion-safe:animate-pulse/);
   assert.match(list, /sr-only/);
   assert.doesNotMatch(list, /Loading…/);
+});
+
+// --- T-072: the page must say what was not read --------------------------------------------------
+
+test("the unread note is rendered under the report, between the score and the tabs", () => {
+  const done = page.slice(
+    page.indexOf('phase === "done" && report'),
+    page.indexOf('phase === "done")'),
+  );
+
+  assert.match(done, /<ScoreHeader report=\{report\} \/>/);
+  assert.match(done, /<CoverageNote report=\{report\} \/>/);
+  assert.match(done, /<ReportTabs report=\{report\} \/>/);
+  assert.ok(done.indexOf("<CoverageNote") > done.indexOf("<ScoreHeader"));
+  assert.ok(done.indexOf("<CoverageNote") < done.indexOf("<ReportTabs"));
+});
+
+test("the unread note is its own quiet section, not an item in the exclusions list", () => {
+  assert.match(coverageNote, /aria-label="What was not read"/);
+  assert.match(coverageNote, /\{unread\.map\(\(note\) => \(/);
+  assert.match(coverageNote, /aria-live="polite"/);
+
+  const unread = coverageNote.indexOf('aria-label="What was not read"');
+  const exclusions = coverageNote.indexOf('<ul className="mt-3 space-y-2 text-sm">');
+  assert.ok(unread >= 0 && exclusions >= 0);
+  assert.ok(unread < exclusions, "it is rendered outside — before — the exclusions list");
+
+  // A document read in full raises no warning, so no space is reserved for the note.
+  assert.match(coverageNote, /if \(lines\.length === 0 && unread\.length === 0\) \{/);
 });

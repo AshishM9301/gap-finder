@@ -514,6 +514,30 @@ async def test_the_downloads_are_the_report(
     assert "redis" in body
 
 
+async def test_the_markdown_download_carries_what_was_not_read(
+    client: httpx.AsyncClient, dispatch: FakeDispatch
+) -> None:
+    """T-072: the file says what the page says — a truncated document is never silent."""
+    report = dict(
+        FULL_REPORT,
+        warnings=[
+            "document_truncated:1200",
+            "document_unread:the end of the section 'Skills' in your resume was not read",
+            "document_unread:1 whole section of the job description was not read (CERTIFICATIONS)",
+        ],
+    )
+    session_id, _ = await _session_with_document(client)
+    job_id = dispatch.add_job(session_id=session_id, status="done", result=report)
+
+    markdown = await client.get(f"/api/v1/jobs/{job_id}/download?format=md")
+
+    assert markdown.status_code == 200
+    assert "Claims we could not support" in markdown.text
+    assert "document_truncated:1200" in markdown.text
+    assert "the end of the section 'Skills' in your resume was not read" in markdown.text
+    assert "1 whole section of the job description was not read (CERTIFICATIONS)" in markdown.text
+
+
 async def test_the_report_carries_the_unmapped_items_and_warnings(
     client: httpx.AsyncClient, dispatch: FakeDispatch
 ) -> None:

@@ -1,10 +1,10 @@
 # T-072 · The page must say what was not read
 
-- status: ready
+- status: review
 - quest: Q6
 - depends: T-063
-- owner: -
-- updated: 2026-11-19
+- owner: s-20261126-1007
+- updated: 2026-11-26 10:07
 - files: apps/web/src/lib/report/coverage.ts, apps/web/src/lib/report/coverage.test.ts, apps/web/src/components/report/coverage-note.tsx, apps/web/src/components/report/report-page.tsx, apps/web/src/lib/report/structure.test.ts
 
 ## Goal
@@ -37,22 +37,22 @@ most people read the report, drops the warning on the floor.
 
 ## Done when
 
-- [ ] the view model surfaces the **unread** warnings separately from the exclusions, with a plain
+- [x] the view model surfaces the **unread** warnings separately from the exclusions, with a plain
       sentence and the **kind** named →
       `cd apps/web && pnpm test` → the new test passes: a report whose `warnings` carry
       `document_truncated:1200` and `document_unread:the end of the section 'Skills' in your resume
       was not read` produces a note that says **how much** and **what**, and the *exclusion* count
       is unchanged (the two are not mixed)
-- [ ] a report with **no** unread warning produces **no** such note (the common case stays clean) →
+- [x] a report with **no** unread warning produces **no** such note (the common case stays clean) →
       same command
-- [ ] the note says which **document** it is about — the resume or the job description (the chains
+- [x] the note says which **document** it is about — the resume or the job description (the chains
       use `document="the job description"` for the JD side) → same command
-- [ ] the **page renders it** under the report — a source-order test asserts the component renders
+- [x] the **page renders it** under the report — a source-order test asserts the component renders
       the unread note and that it is **not** inside the exclusions list → same command
-- [ ] the **Markdown** download already carries it (the api's `_to_markdown`) — assert it, so the
+- [x] the **Markdown** download already carries it (the api's `_to_markdown`) — assert it, so the
       two surfaces cannot drift → `docker compose exec -T api pytest -q` → the test passes
-- [ ] `cd apps/web && pnpm lint && pnpm typecheck && pnpm build` → all **0**
-- [ ] `cd apps/web && pnpm test` → all pass, and the count is printed in the report
+- [x] `cd apps/web && pnpm lint && pnpm typecheck && pnpm build` → all **0**
+- [x] `cd apps/web && pnpm test` → all pass, and the count is printed in the report
 
 ## Files you may touch
 
@@ -94,8 +94,36 @@ most people read the report, drops the warning on the floor.
 ## Work log
 
 - 2026-11-19 manager s-0900: brief written from the T-063 verification.
+- 2026-11-26 s-1007: claimed after the drift check; added `unreadNotes` to the pure view model, a
+  quiet own section in `CoverageNote`, source-order guards, and an api Markdown assertion. Rebuilt
+  the api image before running its suite (the source is baked into the image).
 
 ## Report
+
+### 2026-11-26 · worker s-20261126-1007
+
+- changed:
+  - `apps/web/src/lib/report/coverage.ts` — `UnreadNote` and `unreadNotes()` parse the chain's
+    `document_truncated:<n>` / `document_unread:…` warnings into plain sentences, grouped per
+    document, with the chain's own words kept verbatim; `coverageNotes()` carries them in `unread`
+    and never folds them into the exclusion counts.
+  - `apps/web/src/components/report/coverage-note.tsx` — a separate, quiet "What we did not read"
+    section with `aria-live="polite"`, rendered **outside** the exclusions `<ul>`; no note reserves
+    space in the common case.
+  - `apps/web/src/lib/report/coverage.test.ts` / `structure.test.ts` — the amount, the kind, the
+    document, the unchanged exclusion count, the common clean case, and the render order.
+  - `apps/api/tests/test_jobs.py` — asserts the Markdown download still prints both warning kinds
+    under *"Claims we could not support"* (the api app was not touched).
+- verified:
+  - `cd apps/web && pnpm test` → `tests 116 / pass 116 / fail 0`.
+  - `cd apps/web && pnpm lint && pnpm typecheck && pnpm build` → all exit 0; `✓ Compiled
+    successfully`, `Finished TypeScript`, 5 static pages.
+  - `docker compose build api && docker compose up -d --force-recreate api` then `docker compose
+    exec -T api pytest -q` → `88 passed in 17.18s`.
+  - `./scripts/check-drift.ps1` → `no drift: every service runs the repository's code` (run both
+    before and after the rebuild — the T-051 trap).
+- issues: none.
+- next: T-073 (show the judgement strength) or T-074 (a requirement listed twice) — both ready.
 
 ## Blocker
 
