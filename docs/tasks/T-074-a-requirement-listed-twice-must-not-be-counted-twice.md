@@ -1,10 +1,10 @@
 # T-074 · A requirement listed twice must not be counted twice
 
-- status: ready
+- status: review
 - quest: Q6
 - depends: T-065
-- owner: -
-- updated: 2026-11-24
+- owner: s-20261126-1456
+- updated: 2026-11-26 14:56
 - files: apps/ai/app/matching/matcher.py, apps/ai/app/matching/models.py, apps/ai/app/chains/requirements.py, apps/ai/tests/matching/test_matcher.py, apps/ai/tests/chains/test_requirements.py
 
 ## Goal
@@ -92,8 +92,57 @@ not the model's repetitions.
 
 - 2026-11-24 manager s-1500: brief written from the T-068 verification (the manager's measurement
   surfaced it).
+- 2026-11-26 s-20261126-1456: claimed; de-duplication implemented in the matcher (first row wins,
+  by canonical name) with the warning owned by the JD chain; matcher/chains tests added; the
+  rebuild + no-key gate + golden gate pass.
 
 ## Report
+
+### 2026-11-26 · worker s-20261126-1456
+- changed: `apps/ai/app/matching/matcher.py` — added `requirement_key()` (canonical skill, or the
+  JD wording when the catalogue cannot name it) and `deduplicate_requirements()` (first row and
+  first span win; the repetition is named); `build_match_table()` now de-duplicates silently as a
+  safety net so a direct caller also gets one row and no second warning.
+  `apps/ai/app/chains/requirements.py` — the chain de-duplicates **with** the warning, which is the
+  only route to the report (`pipeline.py` reads `requirements.warnings`), with a guard so a replayed
+  attempt cannot emit it twice. Tests added in `tests/matching/test_matcher.py` (5) and
+  `tests/chains/test_requirements.py` (1). `models.py` was not needed.
+- verified:
+  - `docker compose exec -T ai pytest -q tests/matching` → `105 passed in 2.64s`.
+  - `docker compose exec -T ai pytest -q tests/chains/test_requirements.py` → `30 passed` plus one
+    live test that failed for an external reason (below).
+  - `docker compose exec -T ai pytest -q tests/golden` → **PASS**, six metrics unchanged
+    (`label_agreement 0.909`, the rest `1.000`), baseline `golden-v2` untouched, `21 passed`.
+  - `docker compose exec -T -e AI_WORKER_API_KEY= -e AI_MANAGER_API_KEY= ai pytest -q` →
+    `506 passed, 9 skipped in 57.09s` — no new skips, golden gate PASS.
+  - `docker compose exec -T ai ruff check app/matching/matcher.py app/chains/requirements.py
+    tests/matching/test_matcher.py tests/chains/test_requirements.py` → `All checks passed!`
+  - `docker compose exec -T ai ruff format --check <the same four files>` → `4 files already formatted`.
+  - `./scripts/check-drift.ps1` → `no drift: every service runs the repository's code.` (the ai and
+    worker images were rebuilt and recreated).
+  - the manager's case, probed against the built image (real output):
+    ```
+    unique: ['Python', 'Docker']
+    warnings: ["Listed 'Python' twice in the job description; counted it once.", "Listed 'Docker' twice in the job description; counted it once."]
+    matched: ['python'] missing: ['docker'] requirement_count: 2
+    ```
+- issues: two checks could not be reported as clean, both outside this task's files:
+  (1) `docker compose exec -T ai pytest -q` **with keys** → `7 failed, 506 passed, 2 skipped`.
+  Six are live-provider tests (two profile, one requirements, one provider-layer MiniMax, one
+  DeepSeek, one reasoning spike); the failures happen at the model call **before** this task's code.
+  A direct probe of `model_for("worker")` returned `APIStatusError: Error code: 402 - This request
+  requires more credits, or fewer max_tokens` from OpenRouter — an account/billing issue, not a
+  code defect. The seventh, `tests/queue/test_worker.py::test_a_long_handler_keeps_its_lease`, is a
+  timing flake: it failed once in the full run and passed on re-run (`1 passed, 7 deselected`).
+  (2) `docker compose exec -T ai ruff check .` → 4 errors, all in files this task did not touch
+  (`app/queue/processor.py` I001, `tests/analysis/test_wiring.py` I001 + E501,
+  `tests/evaluation/test_gate.py` E501). They are present at HEAD; fixing them would widen the
+  task's scope, so they are left for the manager. `ruff format --check` on the four touched files
+  is clean.
+- next: T-080 (the report must not claim a seniority it did not read), or a manager task for the
+  pre-existing ruff errors / the exhausted OpenRouter credits.
+
+## Blocker
 
 ## Blocker
 

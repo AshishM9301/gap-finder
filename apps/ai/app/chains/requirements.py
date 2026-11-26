@@ -48,6 +48,7 @@ from app.core.config import get_settings
 from app.llm.pii import redact_text
 from app.llm.registry import Role, model_for
 from app.matching.canonicalise import Canonicaliser, load_canonicaliser, scan_document
+from app.matching.matcher import deduplicate_requirements
 from app.matching.models import ScanResult, flag_override_warning
 from app.parsers.base import Section, detect_sections
 from app.prompts.requirements import REQUIREMENTS_PROMPT_VERSION, requirements_messages
@@ -456,6 +457,14 @@ async def _attempt(
             sections=sections,
             warnings=warnings,
         )
+
+        # T-074: a model that lists a requirement twice still yields one requirement. The chain
+        # owns the warning — `warnings` is the route to the report — and the guard keeps it once
+        # even if a later attempt replays the same list.
+        skills, repeated = deduplicate_requirements(skills, canonicaliser)
+        for note in repeated:
+            if note not in warnings:
+                warnings.append(note)
 
         certifications: list[CertificationRequirement] = []
         for item in llm_requirements.certifications:

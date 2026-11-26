@@ -217,6 +217,27 @@ async def test_a_valid_extraction_resolves_every_span(
     )
 
 
+async def test_a_requirement_listed_twice_is_counted_once_and_named(
+    db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
+) -> None:
+    """T-074: the chain owns the warning — it is the route to the report — and emits it once."""
+    requirements = _valid_requirements()
+    requirements.skills.append(LLMSkillRequirement(name="Docker", required=False, line=10))
+
+    result = await extract_requirements(
+        db,
+        job_id=job_id,
+        documents=[_document()],
+        model=FakeModel(requirements),
+        canonicaliser=NO_CATALOGUE,
+    )
+
+    assert [skill.name for skill in result.skills].count("Docker") == 1
+    repeated = [note for note in result.warnings if "Docker" in note and "twice" in note]
+    assert len(repeated) == 1
+    assert "'Docker'" in repeated[0] and "once" in repeated[0]
+
+
 async def test_a_nice_to_have_requirement_stays_not_required(
     db: AsyncSession, job_id: uuid.UUID, migrated_schema: None
 ) -> None:

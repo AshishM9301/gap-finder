@@ -16,7 +16,12 @@ from app.chains.support import pages_from_documents
 from app.db.models import LLMCall
 from app.db.session import async_session_factory
 from app.matching.canonicalise import Canonicaliser, scan_document
-from app.matching.matcher import build_match_table, wording_search_terms, write_match_table
+from app.matching.matcher import (
+    build_match_table,
+    deduplicate_requirements,
+    wording_search_terms,
+    write_match_table,
+)
 from app.matching.models import MatchTable, RequirementRow
 from app.schemas.profile import (
     CandidateProfile,
@@ -102,6 +107,97 @@ async def test_every_requirement_appears_exactly_once(
     assert table.requirement_count == 4
     assert len(set(requirement_texts + unmapped)) == 4
     assert not ({row.canonical for row in table.matched} & {row.canonical for row in table.missing})
+
+
+# --- T-074: a requirement listed twice is one requirement ----------------------------------------
+
+
+async def test_a_requirement_listed_twice_yields_one_row_and_one_warning(
+    canonicaliser: Canonicaliser,
+) -> None:
+    first = _requirement("Docker", start=0, end=6)
+    second = _requirement("Docker", start=10, end=16)
+    unique, warnings = deduplicate_requirements([first, second], canonicaliser)
+
+    assert unique == [first]  # the first row — and its span — wins
+    assert len(warnings) == 1
+    assert "'Docker'" in warnings[0]
+    assert "twice" in warnings[0] and "once" in warnings[0]
+
+    table = build_match_table(
+        profile=_profile("Python"),
+        requirements=Requirements(skills=unique),
+        canonicaliser=canonicaliser,
+    )
+    assert len(table.missing) == 1
+    assert table.missing[0].jd_evidence == first.evidence
+    assert table.requirement_count == 1
+
+
+async def test_duplicated_requirements_do_not_double_the_counts(
+    canonicaliser: Canonicaliser,
+) -> None:
+    """One skill against Python, Docker, Python, Docker is matched 1 / missing 1 (not 2 / 2)."""
+    skills = [
+        _requirement("Python"),
+        _requirement("Docker"),
+        _requirement("Python"),
+        _requirement("Docker"),
+    ]
+    unique, warnings = deduplicate_requirements(skills, canonicaliser)
+    table = build_match_table(
+        profile=_profile("Python"),
+        requirements=Requirements(skills=unique),
+        canonicaliser=canonicaliser,
+    )
+
+    assert len(table.matched) == 1 and len(table.missing) == 1
+    assert {row.canonical for row in table.matched} == {"python"}
+    assert {row.canonical for row in table.missing} == {"docker"}
+    assert len(warnings) == 2
+    # The four buckets stay a partition.
+    unmapped_requirements = [row for row in table.unmapped if row.side == "requirement"]
+    assert table.requirement_count == len(table.matched) + len(table.missing) + len(
+        unmapped_requirements
+    )
+
+
+def test_de_duplication_is_by_canonical_not_spelling(canonicaliser: Canonicaliser) -> None:
+    unique, warnings = deduplicate_requirements(
+        [_requirement("K8s"), _requirement("Kubernetes")], canonicaliser
+    )
+
+    assert [item.name for item in unique] == ["K8s"]
+    assert len(warnings) == 1
+
+
+def test_two_names_the_catalogue_cannot_resolve_stay_two_questions(
+    canonicaliser: Canonicaliser,
+) -> None:
+    assert canonicaliser.canonicalise("Quantum Basket Weaving") is None
+    assert canonicaliser.canonicalise("Underwater Origami") is None
+
+    unique, warnings = deduplicate_requirements(
+        [_requirement("Quantum Basket Weaving"), _requirement("Underwater Origami")],
+        canonicaliser,
+    )
+
+    assert len(unique) == 2
+    assert warnings == []
+
+
+async def test_the_matcher_also_refuses_a_duplicated_requirement(
+    canonicaliser: Canonicaliser,
+) -> None:
+    """The silent safety net: a direct caller still gets one row, with no second warning."""
+    table = build_match_table(
+        profile=_profile("Python"),
+        requirements=_requirements("Docker", "Docker"),
+        canonicaliser=canonicaliser,
+    )
+
+    assert len(table.missing) == 1
+    assert table.requirement_count == 1
 
 
 async def test_a_match_carries_evidence_on_both_sides(

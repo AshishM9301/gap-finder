@@ -18,12 +18,13 @@ is missing, so it is a question, not a gap.
 """
 
 import uuid
+from collections.abc import Sequence
 from pathlib import Path
 
 from app.matching.canonicalise import CanonicalHit, Canonicaliser, search_key
 from app.matching.models import ExcessSkill, MatchTable, RequirementRow, UnmappedText
 from app.schemas.profile import CandidateProfile, Skill
-from app.schemas.requirements import Requirements
+from app.schemas.requirements import Requirements, SkillRequirement
 from app.services.artifacts import ArtifactWriter, WrittenArtifact
 
 
@@ -100,6 +101,54 @@ def _profile_hits(
     return [(skill, canonicaliser.canonicalise(skill.name)) for skill in profile.skills]
 
 
+# --- one requirement, however many times the model listed it (T-074) -----------------------------
+
+
+def requirement_key(name: str, canonicaliser: Canonicaliser) -> str:
+    """A requirement's identity: its canonical skill, or its wording when unresolvable.
+
+    "K8s" and "Kubernetes" are one requirement because the canonicaliser resolves both. A name the
+    catalogue cannot place is identified by its own wording, so two *different* questions stay two
+    questions — a de-duplication must never merge them (T-074).
+    """
+    hit = canonicaliser.canonicalise(name)
+    return hit.skill if hit is not None else (search_key(name) or name.casefold())
+
+
+def deduplicate_requirements(
+    skills: Sequence[SkillRequirement], canonicaliser: Canonicaliser
+) -> tuple[list[SkillRequirement], list[str]]:
+    """One row per requirement: the **first** row wins, like the profile side (T-074).
+
+    The repetition is named in the warnings rather than silently corrected — the report says the
+    model listed it twice. The chain emits these warnings (they are the only route to the report);
+    the matcher calls this too as a silent safety net, so a report built from a duplicated list
+    still has one row and one warning, never two.
+    """
+    unique: list[SkillRequirement] = []
+    counts: dict[str, int] = {}
+    keys: list[str] = []
+    seen: set[str] = set()
+    for item in skills:
+        key = requirement_key(item.name, canonicaliser)
+        counts[key] = counts.get(key, 0) + 1
+        if key in seen:
+            continue
+        seen.add(key)
+        keys.append(key)
+        unique.append(item)
+
+    warnings: list[str] = []
+    for item, key in zip(unique, keys, strict=True):
+        count = counts[key]
+        if count > 1:
+            times = "twice" if count == 2 else f"{count} times"
+            warnings.append(
+                f"Listed {item.name!r} {times} in the job description; counted it once."
+            )
+    return unique, warnings
+
+
 def build_match_table(
     *,
     profile: CandidateProfile,
@@ -107,6 +156,12 @@ def build_match_table(
     canonicaliser: Canonicaliser,
 ) -> MatchTable:
     """Build the table. Input order is preserved, so the output is byte-for-byte repeatable."""
+    # T-074: one requirement per canonical name. The chain de-duplicates **with** a warning (the
+    # only route to the report); this pass is the silent safety net for a direct caller, so the row
+    # list and the coverage check agree on the same unique list. No second warning is emitted here.
+    skills, _ = deduplicate_requirements(requirements.skills, canonicaliser)
+    requirements = requirements.model_copy(update={"skills": skills})
+
     hits = _profile_hits(profile, canonicaliser)
     by_canonical: dict[str, tuple[Skill, CanonicalHit]] = {}
     profile_names: dict[str, Skill] = {}
