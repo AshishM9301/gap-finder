@@ -51,7 +51,7 @@ def _evidence(text: str, needle: str, artifact: str) -> Evidence:
     )
 
 
-async def _fake_profile(db, *, job_id, documents, **kwargs) -> CandidateProfile:
+def _fake_profile(**kwargs) -> CandidateProfile:
     return CandidateProfile(
         skills=[
             Skill(name="Python", evidence=_evidence(CV, "Python", "cv.txt")),
@@ -63,7 +63,7 @@ async def _fake_profile(db, *, job_id, documents, **kwargs) -> CandidateProfile:
     )
 
 
-async def _fake_requirements(db, *, job_id, documents, **kwargs) -> Requirements:
+def _fake_requirements(**kwargs) -> Requirements:
     return Requirements(
         skills=[
             SkillRequirement(
@@ -77,6 +77,15 @@ async def _fake_requirements(db, *, job_id, documents, **kwargs) -> Requirements
         certifications=[],
         prompt_versions={"requirements": "p1"},
     )
+
+
+def _scan_fake(requirements: Requirements | None = None, *, level: int | None = None):
+    """Hand the pipeline the same shapes the deterministic scan would, without a model call."""
+
+    def _build(**kwargs):
+        return _fake_profile(), requirements or _fake_requirements(), level, []
+
+    return _build
 
 
 class _NarrativeModel:
@@ -135,8 +144,7 @@ async def test_the_pipeline_writes_the_match_table_and_the_report(
     async with async_session_factory() as session:
         await seed_catalog(session)
 
-    monkeypatch.setattr("app.services.pipeline.extract_profile", _fake_profile)
-    monkeypatch.setattr("app.services.pipeline.extract_requirements", _fake_requirements)
+    monkeypatch.setattr("app.services.pipeline._scan_inputs", _scan_fake())
 
     await process_job(
         pipeline_job.id,
@@ -209,8 +217,7 @@ async def test_the_pipeline_refuses_an_empty_catalogue(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A deployment fault (an unseeded catalogue) must never become a report."""
-    monkeypatch.setattr("app.services.pipeline.extract_profile", _fake_profile)
-    monkeypatch.setattr("app.services.pipeline.extract_requirements", _fake_requirements)
+    monkeypatch.setattr("app.services.pipeline._scan_inputs", _scan_fake())
 
     async with async_session_factory() as session:
         await session.execute(delete(SkillCatalog))
@@ -252,7 +259,7 @@ async def test_a_jd_whose_requirements_all_fail_to_resolve_is_not_a_report(
     async with async_session_factory() as session:
         await seed_catalog(session)
 
-    async def _unmappable_requirements(db, *, job_id, documents, **kwargs) -> Requirements:
+    def _unmappable_requirements(**kwargs) -> Requirements:
         return Requirements(
             skills=[
                 SkillRequirement(
@@ -266,8 +273,9 @@ async def test_a_jd_whose_requirements_all_fail_to_resolve_is_not_a_report(
             prompt_versions={"requirements": "p1"},
         )
 
-    monkeypatch.setattr("app.services.pipeline.extract_profile", _fake_profile)
-    monkeypatch.setattr("app.services.pipeline.extract_requirements", _unmappable_requirements)
+    monkeypatch.setattr(
+        "app.services.pipeline._scan_inputs", _scan_fake(_unmappable_requirements())
+    )
 
     await process_job(
         pipeline_job.id,
@@ -299,8 +307,7 @@ async def test_a_second_run_leaves_one_report_row(
     async with async_session_factory() as session:
         await seed_catalog(session)
 
-    monkeypatch.setattr("app.services.pipeline.extract_profile", _fake_profile)
-    monkeypatch.setattr("app.services.pipeline.extract_requirements", _fake_requirements)
+    monkeypatch.setattr("app.services.pipeline._scan_inputs", _scan_fake())
 
     handler = partial(run_analysis_pipeline, data_dir=tmp_path, narrative_model=_NarrativeModel())
     await process_job(pipeline_job.id, handler=handler)
@@ -346,8 +353,7 @@ async def test_the_report_ships_without_a_narrative_call(
     async with async_session_factory() as session:
         await seed_catalog(session)
 
-    monkeypatch.setattr("app.services.pipeline.extract_profile", _fake_profile)
-    monkeypatch.setattr("app.services.pipeline.extract_requirements", _fake_requirements)
+    monkeypatch.setattr("app.services.pipeline._scan_inputs", _scan_fake())
     forbidden = _ForbiddenNarrativeModel()
     await process_job(
         pipeline_job.id,
@@ -387,7 +393,7 @@ async def test_a_pathological_jd_is_refused_before_the_match(
 
     limit = get_settings().ai_max_work_items_per_job
 
-    async def _too_many(db, *, job_id, documents, **kwargs) -> Requirements:
+    def _too_many(**kwargs) -> Requirements:
         return Requirements(
             skills=[
                 SkillRequirement(
@@ -400,8 +406,7 @@ async def test_a_pathological_jd_is_refused_before_the_match(
             prompt_versions={"requirements": "p1"},
         )
 
-    monkeypatch.setattr("app.services.pipeline.extract_profile", _fake_profile)
-    monkeypatch.setattr("app.services.pipeline.extract_requirements", _too_many)
+    monkeypatch.setattr("app.services.pipeline._scan_inputs", _scan_fake(_too_many()))
 
     await process_job(
         pipeline_job.id,

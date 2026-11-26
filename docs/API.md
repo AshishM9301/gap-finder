@@ -190,7 +190,7 @@ Each message is a `job_events` row:
 ```
 event: progress
 id: 42
-data: {"job_id":"…","seq":42,"step":"extract_requirements","status":"ok","message":"Requirements extracted","payload":{"skills":18}}
+data: {"job_id":"…","seq":42,"step":"extract_requirements","status":"ok","message":"Requirements read","payload":{"skills":18}}
 ```
 
 | event | when |

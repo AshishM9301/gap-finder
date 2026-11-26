@@ -35,11 +35,11 @@ from app.analysis import (
     seniority_delta,
     write_analysis,
 )
+from app.analysis.certs import catalogue_cert_terms
 from app.analysis.narrative import fallback_narrative, polish_narrative
 from app.catalog.models import SkillCatalog
-from app.chains.profile import extract_profile
-from app.chains.requirements import extract_requirements
-from app.chains.support import pages_from_documents
+from app.chains.requirements import flag_signal
+from app.chains.support import Page, pages_from_documents, read_window
 from app.core.config import get_settings
 from app.db.models import Analysis, LLMCall, Task
 from app.db.models import TaskReport as TaskReportRow
@@ -48,6 +48,7 @@ from app.evaluation import GateContext, critique, repair_catalogue, run_gate
 from app.evaluation.gate import apply_critic
 from app.llm.registry import model_for
 from app.matching import Canonicaliser, build_match_table
+from app.matching.canonicalise import ScanError, profile_from_scan, scan_document
 from app.observability.usage import record_scan_diagnostics
 from app.parsers import (
     DOCX_MIME,
@@ -55,7 +56,15 @@ from app.parsers import (
     ParserError,
     parse_document,
 )
+from app.parsers.base import detect_sections
 from app.queue.models import Job
+from app.schemas.profile import CandidateProfile
+from app.schemas.requirements import (
+    CertificationRequirement,
+    MinimumYears,
+    Requirements,
+    SkillRequirement,
+)
 from app.scoring import ScoringError, score_match_table
 from app.services.artifacts import ArtifactWriter
 
@@ -108,6 +117,85 @@ def _pasted_jd(text: str) -> list[Document]:
             },
         )
     ]
+
+
+def _scan_inputs(
+    *,
+    cv_text: str,
+    cv_pages: list[Page],
+    jd_text: str,
+    jd_pages: list[Page],
+    canonicaliser: Canonicaliser,
+    catalogue_rows: list[dict[str, Any]],
+) -> tuple[CandidateProfile, Requirements, int | None, list[str]]:
+    """The live path's deterministic profile + requirements, built by the scan (T-081).
+
+    This is the golden gate's verified fixture (`golden_gate.py::_fixture`) with the section budget
+    applied: the same `scan_document` / `profile_from_scan` / `flag_signal` calls, the same spans,
+    the same wording rules. The CV's level rides separately as a hint to `seniority_delta`, because
+    the profile shape deliberately has no level field (T-064/T-079). The scan sees only the window
+    the old chains read, and the cut is named in the warnings (T-063).
+
+    A CV with no stated years is an honest **failure**, not a guessed 0: `profile_from_scan` refuses
+    it, and the pipeline turns that into a fixed, user-safe sentence with no report. There is no
+    model left to infer years from context, and guessing would put a claim in the user's name.
+    """
+    settings = get_settings()
+    warnings: list[str] = []
+    cv_window = read_window(cv_text, settings.profile_max_chars)
+    warnings.extend(cv_window.warnings(document="your resume"))
+    jd_window = read_window(jd_text, settings.requirements_max_chars)
+    warnings.extend(jd_window.warnings(document="the job description"))
+
+    certificates = catalogue_cert_terms(catalogue_rows)
+    cv_scan = scan_document(
+        cv_window.text, canonicaliser, pages=cv_pages, certificates=certificates
+    )
+    jd_scan = scan_document(
+        jd_window.text,
+        canonicaliser,
+        pages=jd_pages,
+        certificates=certificates,
+        suppress_issuer_skills=True,
+    )
+    try:
+        profile = profile_from_scan(cv_scan)
+    except ScanError as error:
+        raise PipelineError(str(error)) from None
+    profile = profile.model_copy(update={"prompt_versions": {"profile": "scan"}})
+
+    sections = detect_sections(jd_window.text)
+    skills: list[SkillRequirement] = []
+    for item in jd_scan.skills:
+        signal = flag_signal(jd_window.text, item.evidence, sections)
+        skills.append(
+            SkillRequirement(
+                name=item.term,
+                required=signal.required if signal is not None else True,
+                evidence=item.evidence,
+            )
+        )
+    certifications: list[CertificationRequirement] = []
+    for item in jd_scan.certifications:
+        signal = flag_signal(jd_window.text, item.evidence, sections)
+        certifications.append(
+            CertificationRequirement(
+                name=item.name,
+                required=signal.required if signal is not None else True,
+                evidence=item.evidence,
+            )
+        )
+    requirements = Requirements(
+        skills=skills,
+        min_years=(
+            MinimumYears(value=jd_scan.years.value, evidence=jd_scan.years.evidence)
+            if jd_scan.years is not None
+            else None
+        ),
+        certifications=certifications,
+        prompt_versions={"requirements": "scan"},
+    )
+    return profile, requirements, cv_scan.level, warnings
 
 
 async def _progress(context: Any, *, step: str, percent: int) -> None:
@@ -179,68 +267,8 @@ async def run_analysis_pipeline(
     else:
         raise PipelineError("The job has no job description.")
 
-    await context.emit(
-        step="extract_profile",
-        status="started",
-        message="Extracting the candidate profile.",
-        payload={},
-    )
-    await _progress(context, step="extract_profile", percent=35)
-    profile = await extract_profile(
-        context.db,
-        job_id=job.id,
-        documents=parsed.documents,
-        model=profile_model,
-    )
-    profile_artifact = writer.write(
-        job.id,
-        kind="extracted-profile",
-        name="extracted-profile",
-        attempt=attempt,
-        payload=profile.model_dump(mode="json"),
-    )
-    await context.emit(
-        step="extract_profile",
-        status="ok",
-        message="Profile extracted.",
-        payload={"skills": len(profile.skills), "roles": len(profile.roles)},
-    )
-
-    await context.emit(
-        step="extract_requirements",
-        status="started",
-        message="Extracting the job requirements.",
-        payload={},
-    )
-    await _progress(context, step="extract_requirements", percent=65)
-    requirements = await extract_requirements(
-        context.db,
-        job_id=job.id,
-        documents=jd_documents,
-        model=requirements_model,
-    )
-    # The model-call budget guards a runaway retry loop; deterministic work needs its own cap,
-    # or a JD with 500 requirements asks for 500 scans without ever spending a token (T-071).
-    if len(requirements.skills) > settings.ai_max_work_items_per_job:
-        raise PipelineError(TOO_MANY_REQUIREMENTS)
-    requirements_artifact = writer.write(
-        job.id,
-        kind="extracted-requirements",
-        name="extracted-requirements",
-        attempt=attempt,
-        payload=requirements.model_dump(mode="json"),
-    )
-    await context.emit(
-        step="extract_requirements",
-        status="ok",
-        message="Requirements extracted.",
-        payload={"skills": len(requirements.skills)},
-    )
-
-    # --- match (T-031) -----------------------------------------------------------------
-    await context.emit(step="match", status="started", message="Matching the skills.", payload={})
-    await _progress(context, step="match", percent=75)
-
+    # The catalogue is the scan's vocabulary (T-064): it must be loaded before either document is
+    # read. A deployment fault (an unseeded catalogue) must never become a report.
     catalogue_rows = [
         {
             "skill": row.skill,
@@ -254,13 +282,76 @@ async def run_analysis_pipeline(
         for row in await context.db.scalars(select(SkillCatalog).order_by(SkillCatalog.skill))
     ]
     if not catalogue_rows:
-        # A deployment fault (an unseeded catalogue) must never become a report.
         raise PipelineError("The skill catalogue is empty; the analysis cannot run.")
+    canonicaliser = Canonicaliser(catalogue_rows)
+    cv_pages, cv_text = pages_from_documents(parsed.documents)
+    jd_pages, jd_text = pages_from_documents(jd_documents)
+
+    # T-081: the live path no longer asks a model to extract. These event names are kept because
+    # the loader's six stages (T-049/T-070) and the failure line depend on them — but the work is
+    # the deterministic scan the golden gate already verifies.
+    await context.emit(
+        step="extract_profile",
+        status="started",
+        message="Reading the candidate's experience.",
+        payload={},
+    )
+    await _progress(context, step="extract_profile", percent=35)
+    profile, requirements, scan_level, scan_warnings = _scan_inputs(
+        cv_text=cv_text,
+        cv_pages=cv_pages,
+        jd_text=jd_text,
+        jd_pages=jd_pages,
+        canonicaliser=canonicaliser,
+        catalogue_rows=catalogue_rows,
+    )
+    profile_artifact = writer.write(
+        job.id,
+        kind="extracted-profile",
+        name="extracted-profile",
+        attempt=attempt,
+        payload=profile.model_dump(mode="json"),
+    )
+    await context.emit(
+        step="extract_profile",
+        status="ok",
+        message="Experience read.",
+        payload={"skills": len(profile.skills), "roles": len(profile.roles)},
+    )
+
+    await context.emit(
+        step="extract_requirements",
+        status="started",
+        message="Reading the job requirements.",
+        payload={},
+    )
+    await _progress(context, step="extract_requirements", percent=65)
+    # Deterministic work needs its own cap: a JD with 500 requirements would ask for 500 scans
+    # without ever spending a token (T-071).
+    if len(requirements.skills) > settings.ai_max_work_items_per_job:
+        raise PipelineError(TOO_MANY_REQUIREMENTS)
+    requirements_artifact = writer.write(
+        job.id,
+        kind="extracted-requirements",
+        name="extracted-requirements",
+        attempt=attempt,
+        payload=requirements.model_dump(mode="json"),
+    )
+    await context.emit(
+        step="extract_requirements",
+        status="ok",
+        message="Requirements read.",
+        payload={"skills": len(requirements.skills)},
+    )
+
+    # --- match (T-031) -----------------------------------------------------------------
+    await context.emit(step="match", status="started", message="Matching the skills.", payload={})
+    await _progress(context, step="match", percent=75)
 
     match_table = build_match_table(
         profile=profile,
         requirements=requirements,
-        canonicaliser=Canonicaliser(catalogue_rows),
+        canonicaliser=canonicaliser,
     )
     match_artifact = writer.write(
         job.id,
@@ -308,7 +399,9 @@ async def run_analysis_pipeline(
             match_table,
             years_required=requirements.min_years.value if requirements.min_years else None,
             years_evidence=profile.years.value,
-            seniority_delta=seniority_delta(jd_text, profile),
+            # T-079/T-081: the scan reads a level word without inventing a role, so pass the hint
+            # instead of letting an empty `roles` list degrade to the worst case.
+            seniority_delta=seniority_delta(jd_text, profile, level=scan_level),
             required_certifications=[
                 cert.name for cert in requirements.certifications if cert.required
             ],
@@ -343,7 +436,8 @@ async def run_analysis_pipeline(
         plan=plan,
         # The claims the chains could not evidence (T-047/T-050) reach the user here, not only an
         # artefact: a silent drop is the same sin as a silent gap.
-        warnings=[*profile.warnings, *requirements.warnings],
+        # The scan's section-budget notes travel with the report: a cut is never silent (T-063).
+        warnings=[*scan_warnings, *profile.warnings, *requirements.warnings],
     )
 
     # The self-check gate: six checks, one repair, then the doubt made visible (T-035). The critic

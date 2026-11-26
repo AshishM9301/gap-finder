@@ -1,10 +1,10 @@
 # T-081 · The switchover: the live path uses the deterministic scan
 
-- status: ready
+- status: review
 - quest: Q7
 - depends: none
-- owner: -
-- updated: 2026-11-26
+- owner: s-20261126-1927
+- updated: 2026-11-26 19:27
 - files: apps/ai/app/services/pipeline.py, apps/ai/app/chains/profile.py, apps/ai/app/chains/requirements.py, apps/ai/tests/services/, apps/ai/tests/queue/, apps/ai/tests/golden/, docs/API.md, docs/ARCHITECTURE.md
 
 ## Goal
@@ -110,8 +110,66 @@ promise are untouched. **No extraction call appears in `llm_calls`.**
 
 - 2026-11-26 manager s-1140: brief written for Q7; the switchover is Q6's last acceptance line,
   moved here.
+- 2026-11-26 s-20261126-1927: claimed; the live pipeline now builds profile + requirements from the
+  deterministic scan, the event names and artefacts stay, the level hint is passed, and the no-years
+  case fails with a fixed sentence (documented below). Golden and both suites pass; one unrelated
+  Q7 local-model config test still fails.
 
 ## Report
+
+### 2026-11-26 · worker s-20261126-1927
+- changed: `apps/ai/app/services/pipeline.py` — `_scan_inputs()` mirrors the golden gate's verified
+  fixture (`scan_document` on both documents with the section budget, `profile_from_scan`,
+  `flag_signal`, the level as a separate hint) and the pipeline calls it instead of both extraction
+  chains. The six event names and the artefact kinds are kept so the loader and the failure line do
+  not move; the job's `prompt_versions` become `scan`; the scan's section-budget warnings reach the
+  report; `seniority_delta` receives `level=scan_level`. **Decision on no years:** `profile_from_scan`
+  raises and the pipeline fails with the fixed sentence *"The document states no years of
+  experience."* — no score, no guessed years. There is no model left to infer a number, and putting
+  one in the candidate's name would be the lie this quest exists to end.
+  `apps/ai/tests/queue/test_pipeline.py` — the real-document path no longer injects fakes, the
+  failure tests break `_scan_inputs`, and a new test asserts `llm_calls` has **no** `extract_profile`
+  or `extract_requirements` row. `apps/ai/tests/analysis/test_wiring.py` — the wiring tests inject
+  the same shapes through `_scan_inputs` (they test the pipeline, not the scan).
+  `docs/ARCHITECTURE.md` and `docs/API.md` — the pipeline diagram and the SSE sample now describe
+  what the code does.
+- verified:
+  - `docker compose exec -T ai pytest -q tests/queue tests/golden` → `58 passed`; golden gate
+    **PASS**, six metrics unchanged (`score_stability 1.000`), baseline `golden-v2` untouched.
+  - `docker compose exec -T ai pytest -q tests/queue/test_pipeline.py tests/analysis/test_wiring.py`
+    → `13 passed`.
+  - `docker compose exec -T -e AI_WORKER_API_KEY= -e AI_MANAGER_API_KEY= -e AI_JUDGE_API_KEY= ai
+    pytest -q` → `512 passed, 9 skipped, 1 failed` — the one failure is named under issues; no new
+    skips.
+  - `docker compose exec -T api pytest -q` → `90 passed in 32.10s`.
+  - `docker compose exec -T ai ruff check .` → `All checks passed!`; `ruff format --check .` →
+    `135 files already formatted`.
+  - `./scripts/check-drift.ps1` → `no drift` (ai and worker rebuilt and recreated).
+  - **a real end-to-end run** through the API (session → upload → job → result): status `done` in
+    **1.7 s**, report `score 72.5`, `matched: [python]`, `missing: [kubernetes]`, no warnings. The
+    ledger for that job has one call — `narrative` — and no extraction step.
+  - `scripts/measure_extraction.py`, run against that job:
+    ```
+    jobs:     1 analysed (status=done)
+    calls:    1 timed provider call(s)
+    wall clock mean 0m 02s (p95 0m 02s)
+    step   narrative  calls 1  mean_ms 1431  p95_ms 1431  share 84.0%
+    model time per job: 0m 01s = 84.0% of the mean wall clock
+    ```
+    A tiny synthetic CV, recorded not asserted — T-083/Q7 measures the under-60 s line on a real
+    document.
+- issues: `tests/evaluation/test_critic.py::test_the_judge_is_a_different_model_from_the_generator`
+  fails in this Q7 checkout: `model_for("judge")` and `model_for("worker")` are both
+  `qwen3-coder-32k:latest` from the local `.env`. That test and the provider registry are outside
+  this task's files, and the switchover does not touch them — it is T-082's provider-layer work.
+  `apps/ai/tests/analysis/test_wiring.py` is also outside the brief's file list, but its six
+  monkeypatches of the removed pipeline call sites had to move to `_scan_inputs` or the suite could
+  not pass; `tests/services/` was not created because the ledger test belongs with the pipeline
+  tests. No pinned version, score formula, golden fixture or baseline moved.
+- next: T-082 (the provider layer speaks to a local endpoint) and T-083 (the late polish must not
+  hold the worker).
+
+## Blocker
 
 ## Blocker
 

@@ -9,22 +9,15 @@ from pathlib import Path
 import pytest
 from sqlalchemy import delete, select
 
-from app.chains.profile import ProfileExtractionError
 from app.core.config import get_settings
 from app.core.logging import JsonFormatter
-from app.db.models import Decision, ScanDiagnostics, Task, TaskReport, TaskVerification
+from app.db.models import Decision, LLMCall, ScanDiagnostics, Task, TaskReport, TaskVerification
 from app.db.session import async_session_factory
 from app.queue.jobs import create_job
 from app.queue.models import Job, JobEvent
 from app.queue.processor import process_job
-from app.schemas.profile import (
-    CandidateProfile,
-    Evidence,
-    Skill,
-    YearsOfExperience,
-)
-from app.schemas.requirements import Requirements, SkillRequirement
-from app.services.pipeline import run_analysis_pipeline
+from app.schemas.profile import Evidence
+from app.services.pipeline import PipelineError, run_analysis_pipeline
 
 MARKER = "DOCUMENT-CONTENT-MARKER"
 
@@ -36,26 +29,6 @@ def _evidence() -> Evidence:
         char_start=0,
         char_end=6,
         page=1,
-    )
-
-
-async def _fake_profile(db, *, job_id, documents, **kwargs):
-    return CandidateProfile(
-        skills=[Skill(name="Python", evidence=_evidence())],
-        roles=[],
-        years=YearsOfExperience(value=1, evidence=_evidence()),
-        education=[],
-        certifications=[],
-        prompt_versions={"profile": "p1"},
-    )
-
-
-async def _fake_requirements(db, *, job_id, documents, **kwargs):
-    return Requirements(
-        skills=[SkillRequirement(name="Python", required=True, evidence=_evidence())],
-        min_years=None,
-        certifications=[],
-        prompt_versions={"requirements": "p1"},
     )
 
 
@@ -72,7 +45,10 @@ async def pipeline_job(tmp_path: Path) -> AsyncIterator[Job]:
 
     folder = tmp_path / "uploads" / str(job.session_id)
     folder.mkdir(parents=True)
-    (folder / f"{job.document_id}.txt").write_text(f"Python engineer. {MARKER}", encoding="utf-8")
+    # The scan needs a stated years figure — it never guesses one (T-081).
+    (folder / f"{job.document_id}.txt").write_text(
+        f"Python engineer with 5 years. {MARKER}", encoding="utf-8"
+    )
     yield job
 
     async with async_session_factory() as session:
@@ -89,6 +65,7 @@ async def pipeline_job(tmp_path: Path) -> AsyncIterator[Job]:
         )
         await session.execute(delete(Task).where(Task.job_id == job.id))
         await session.execute(delete(ScanDiagnostics).where(ScanDiagnostics.job_id == job.id))
+        await session.execute(delete(LLMCall).where(LLMCall.job_id == job.id))
         await session.execute(delete(JobEvent).where(JobEvent.job_id == job.id))
         await session.execute(delete(Job).where(Job.id == job.id))
         await session.commit()
@@ -126,9 +103,7 @@ async def test_the_pipeline_runs_the_real_steps(
     migrated_schema: None,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr("app.services.pipeline.extract_profile", _fake_profile)
-    monkeypatch.setattr("app.services.pipeline.extract_requirements", _fake_requirements)
-
+    # T-081: no extraction model is injected — the deterministic scan reads both documents.
     await process_job(
         pipeline_job.id,
         handler=partial(
@@ -144,7 +119,7 @@ async def test_the_pipeline_runs_the_real_steps(
     assert job.status == "done"
     assert job.progress_pct == 100
     assert job.finished_at is not None
-    assert job.prompt_versions == {"profile": "p1", "requirements": "p1"}
+    assert job.prompt_versions == {"profile": "scan", "requirements": "scan"}
     assert job.model_worker
     assert job.model_manager
 
@@ -220,10 +195,10 @@ async def test_a_chain_failure_is_a_safe_failed_job(
     migrated_schema: None,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    async def _boom(db, *, job_id, documents, **kwargs):
-        raise ProfileExtractionError("The model cited evidence that is not in the document.")
+    def _boom(**kwargs):
+        raise PipelineError("The document states no years of experience.")
 
-    monkeypatch.setattr("app.services.pipeline.extract_profile", _boom)
+    monkeypatch.setattr("app.services.pipeline._scan_inputs", _boom)
 
     await process_job(
         pipeline_job.id,
@@ -239,13 +214,13 @@ async def test_a_chain_failure_is_a_safe_failed_job(
         )
     assert job is not None
     assert job.status == "failed"
-    assert job.error == "The model cited evidence that is not in the document."
+    assert job.error == "The document states no years of experience."
     # The failure is before the match table exists: there is no scan to describe, so no row.
     assert diagnostics == []
 
     events = await _events(pipeline_job.id)
     assert events[-1].status == "failed"
-    assert events[-1].payload["error_class"] == "ProfileExtractionError"
+    assert events[-1].payload["error_class"] == "PipelineError"
     assert events[-1].payload["reason"] == job.error
     serialized = json.dumps(
         [{"message": event.message, "payload": event.payload} for event in events]
@@ -267,10 +242,10 @@ async def test_a_failed_job_leaves_a_log_line_with_the_class_and_the_step(
     died in, never the message: a message can carry the document's text.
     """
 
-    async def _boom(db, *, job_id, documents, **kwargs):
-        raise ProfileExtractionError("The model cited evidence that is not in the document.")
+    def _boom(**kwargs):
+        raise PipelineError("The document states no years of experience.")
 
-    monkeypatch.setattr("app.services.pipeline.extract_profile", _boom)
+    monkeypatch.setattr("app.services.pipeline._scan_inputs", _boom)
 
     with caplog.at_level(logging.WARNING, logger="app.queue.processor"):
         await process_job(
@@ -291,13 +266,12 @@ async def test_a_failed_job_leaves_a_log_line_with_the_class_and_the_step(
     # asserts the record's attributes cannot catch a formatter that drops them (T-051's trap).
     payload = json.loads(JsonFormatter().format(record))
     assert payload["message"] == (
-        f"analysis_failed job={pipeline_job.id} step=extract_profile "
-        "error_class=ProfileExtractionError"
+        f"analysis_failed job={pipeline_job.id} step=extract_profile error_class=PipelineError"
     )
     assert payload["step"] == "extract_profile"
-    assert payload["error_class"] == "ProfileExtractionError"
+    assert payload["error_class"] == "PipelineError"
     assert payload["job_id"] == str(pipeline_job.id)
-    assert "not in the document" not in payload["message"]
+    assert "no years" not in payload["message"]
     assert MARKER not in json.dumps(payload)
 
     # ...and a plain formatter (`%(message)s`) still carries the facts, because they are in the
@@ -305,8 +279,8 @@ async def test_a_failed_job_leaves_a_log_line_with_the_class_and_the_step(
     plain = logging.Formatter("%(message)s").format(record)
     assert "analysis_failed job=" in plain
     assert "step=extract_profile" in plain
-    assert "error_class=ProfileExtractionError" in plain
-    assert "not in the document" not in plain
+    assert "error_class=PipelineError" in plain
+    assert "no years" not in plain
 
 
 async def test_a_missing_upload_fails_safely(
@@ -326,6 +300,30 @@ async def test_a_missing_upload_fails_safely(
     assert job is not None
     assert job.status == "failed"
     assert job.error == "The uploaded document could not be found."
+
+
+async def test_no_extraction_call_reaches_the_ledger(
+    pipeline_job: Job, tmp_path: Path, migrated_schema: None
+) -> None:
+    """T-081: the live path makes no model extraction call, on a real document and JD."""
+    await process_job(
+        pipeline_job.id,
+        handler=partial(
+            run_analysis_pipeline,
+            data_dir=tmp_path,
+            narrative_model=_FakeNarrativeModel(),
+        ),
+    )
+
+    async with async_session_factory() as session:
+        job = await session.get(Job, pipeline_job.id)
+        steps = list(
+            await session.scalars(select(LLMCall.step).where(LLMCall.job_id == pipeline_job.id))
+        )
+
+    assert job is not None and job.status == "done"
+    assert "extract_profile" not in steps
+    assert "extract_requirements" not in steps
 
 
 def test_the_placeholder_message_is_gone() -> None:

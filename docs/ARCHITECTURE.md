@@ -48,7 +48,7 @@ already requires.
 |---|---|---|
 | `apps/web` | All UI, routing, client state. Talks only to `apps/api`. | any Node host |
 | `apps/api` | The public API: sessions, uploads, job creation, SSE progress, delete-on-leave, the janitor. | any container host |
-| `apps/ai` | All AI work: parsing, extraction, matching, scoring, recommendations, the manager/worker protocol, the self-check gate, usage logging. | any container host, independently |
+| `apps/ai` | All AI work: parsing, the deterministic scan, matching, scoring, recommendations, the manager/worker protocol, the self-check gate, usage logging. | any container host, independently |
 
 **Why the AI service is separate:** PDF parsing and multi-step LLM calls take minutes, cost money and
 can crash. They must never run inside a request handler, and a failure in them must never take the
@@ -117,7 +117,7 @@ apps/ai/
     worker.py               arq worker entrypoint
     core/                   config, logging, cost accounting
     llm/                    provider factory (MiniMax + DeepSeek), model registry
-    chains/                 LCEL chains: parse, extract_profile, extract_requirements, narrative
+    chains/                 the model extraction chains (opt-in only) + narrative support
     agents/                 manager agent, worker agent, briefs, tools, middleware stack
     parsers/                pdf (PyMuPDF), docx, text, OCR fallback
     retrieval/              chunking, embeddings, VectorStore (pgvector)
@@ -138,9 +138,9 @@ wraps the outside world behind an interface so it can be swapped by env var.
 ```
 parse_document (code)              PyMuPDF / python-docx / text, OCR fallback
       ↓
-extract_profile (chain, worker)    document → Profile{skills, roles, years, education, certs}
+scan_document + profile_from_scan   document → Profile{skills, years, certs} — deterministic (T-081)
       ↓
-extract_requirements (chain)       JD → Requirements{skills, min_years, required?, certs}
+scan_document (JD side)             JD → Requirements{skills, min_years, required?, certs}
       ↓
 canonicalize_skills (code)         alias table + catalogue → canonical skills
       ↓
