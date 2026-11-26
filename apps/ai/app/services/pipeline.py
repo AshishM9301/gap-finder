@@ -45,6 +45,7 @@ from app.db.models import TaskReport as TaskReportRow
 from app.evaluation import GateContext, critique, repair_catalogue, run_gate
 from app.llm.registry import model_for
 from app.matching import Canonicaliser, build_match_table
+from app.observability.usage import record_scan_diagnostics
 from app.parsers import (
     DOCX_MIME,
     PDF_MIME,
@@ -262,6 +263,12 @@ async def run_analysis_pipeline(
             "unmapped": sum(1 for row in match_table.unmapped if row.side == "requirement"),
         },
     )
+
+    # The scan's own quality, as counts (T-070). One row from the **complete** table, written in a
+    # single insert — no term, span or sentence. A failure before the table exists leaves no row; a
+    # failure after it leaves the scan's complete counts, exactly as the ledger keeps the calls of
+    # an attempt, and the purge deletes both with the session.
+    await record_scan_diagnostics(context.db, job_id=job.id, table=match_table)
 
     # --- score (T-032) -----------------------------------------------------------------
     await context.emit(step="score", status="started", message="Scoring the match.", payload={})

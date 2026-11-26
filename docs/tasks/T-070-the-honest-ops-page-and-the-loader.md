@@ -1,10 +1,10 @@
 # T-070 · The honest ops page and the loader
 
-- status: ready
+- status: review
 - quest: Q6
 - depends: T-064
-- owner: -
-- updated: 2026-11-25 17:30
+- owner: s-20261125-1720
+- updated: 2026-11-26 09:05
 - files: apps/ai/app/api/v1/admin.py, apps/ai/app/observability/usage.py, apps/ai/app/db/models.py, apps/ai/app/services/pipeline.py, apps/ai/app/services/session_endpoints.py, apps/ai/alembic/versions/, apps/api/app/api/v1/ops.py, apps/web/src/components/ops/ops-page.tsx, apps/web/src/lib/ops/view.ts, apps/web/src/lib/report/progress.ts, apps/web/src/components/report/progress.tsx, apps/web/src/components/report/skeleton.tsx, apps/web/src/components/report/report-page.tsx, apps/web/src/lib/report/structure.test.ts, apps/api/tests/test_ops.py
 
 ## Goal
@@ -105,6 +105,9 @@ match the pipeline that is actually running.
   builder + the writer (nothing wired into the pipeline — that is the switchover task), added the
   `scan` block to `/admin/usage`, typed it through the API relay and the web client, rendered it on
   `/ops`, and re-timed the loader against the measured job.
+- 2026-11-26 s-1720: rework R1 — wired the writer into the pipeline after the match table, made the
+  purge delete the new rows, added the two tests, and proved it live (a completed analysis moved
+  `scans` from 0 to 1; `DELETE /session` took it back to 0 and the row with it).
 
 ## Report
 
@@ -187,6 +190,59 @@ match the pipeline that is actually running.
   that call the `/ops` section stops being empty. **T-080**'s finding (the page still states a
   seniority delta the analysis cannot back, and the web does not render the warnings) is untouched
   and still open.
+
+### 2026-11-26 · worker s-20261125-1720 — rework R1
+
+- changed:
+  - `apps/ai/app/services/pipeline.py` — **the writer now has its production caller**, one line after
+    the match table is built and the `match` step is emitted: `record_scan_diagnostics(context.db,
+    job_id=job.id, table=match_table)`. The table is complete at that point, so the row is one
+    atomic insert of six counts — never partial. A failure **before** the match (the common one: a
+    chain cannot evidence a claim) leaves **no** row; a failure **after** it leaves the scan's
+    complete counts, exactly as the ledger keeps the calls of an attempt, and the purge removes
+    both. The pipeline test pins both sides: the success run stores `(1, 1, 1, 0, 1, 0)`, the
+    chain-failure run stores nothing.
+  - `apps/ai/app/services/session_endpoints.py` — `purge_session_data` deletes `ScanDiagnostics`
+    beside `LLMCall`, so the counters empty with their session. The comment names the promise.
+  - `apps/ai/tests/queue/test_pipeline.py` — the success test asserts exactly one row with the
+    table's own counts; the chain-failure test asserts no row; the fixture deletes the row.
+  - `apps/ai/tests/session_endpoints/test_session_endpoints.py` — `_seed` writes one diagnostics
+    row, `_counts` counts it, the purge's `rows_deleted` is `9`, and a new test
+    (`test_purge_removes_the_scans_diagnostics`) proves the first session's row is gone and the
+    second session's row survives.
+- verified:
+  - the live proof the manager asked for, on the running stack (the provider balance is still the
+    known 402, so the two extraction entry points and the narrative were faked; the parser, the
+    real matcher, the scorer, the report builder, the gate, the task/report rows and the purge are
+    the product's own code):
+    - before: `/admin/usage` and `/api/v1/ops/usage` → `scans: 0`;
+    - after a completed analysis (real session + upload + job row, `process_job` with the real
+      pipeline): both endpoints →
+      `{"scans":1,"requirements":1,"catalogue_hits":1,"matched":1,"ambiguous":0,"tokens":1,"unmatched_tokens":0,"catalogue_hit_rate":1.0,"ambiguity_rate":0.0,"unmatched_token_rate":0.0}`;
+    - after `DELETE /api/v1/session` (`{"deleted":true,"documents_deleted":1}`): both endpoints →
+      `scans: 0`; `select count(*) from scan_diagnostics where job_id = …` → **0**; the job row →
+      **0**; the uploads and artefacts folders → **absent**.
+  - `docker compose exec -T ai pytest -q` (keys emptied) → **`484 passed, 9 skipped in 46.82s`**.
+  - `docker compose exec -T api pytest -q` → **`87 passed in 20.55s`**.
+  - `docker compose exec -T ai ruff check .` → `All checks passed!`; `ruff format --check .` →
+    **`133 files already formatted`**.
+  - `cd apps/web && pnpm lint && pnpm typecheck && pnpm test && pnpm build` →
+    **`lint=0 typecheck=0 test=0 build=0`**, `tests 110 / pass 110 / fail 0`.
+  - migration cycle, serially: `0007 (head)` → `downgrade 0006` → `upgrade head` → **`0007 (head)`**.
+  - `scripts/check-drift.ps1` → `api … MATCH`, `ai … MATCH`, `worker … MATCH`,
+    `no drift: every service runs the repository's code.` (exit 0).
+- issues:
+  - The one semantic the manager's sentence left open, stated so it can be judged: a **post-match**
+    failure keeps a complete row (the scan did happen and its counts are true); a **pre-match**
+    failure keeps none. The ledger behaves the same way for a failed attempt, and the purge deletes
+    both. If the intent was "no row for any failed analysis", the call moves to the success path
+    and the test's second assertion flips — one line, no schema change.
+  - No file outside the manager's amended scope was touched this round: `pipeline.py`,
+    `session_endpoints.py`, the two test files, the task file and the board. The migration, the
+    endpoint, the relay, the web client and the loader are unchanged since the manager accepted
+    them.
+- next: **T-071** (the fast path). The `/ops` scan section is no longer empty after an analysis, and
+  it empties when the user leaves.
 
 ## Blocker
 

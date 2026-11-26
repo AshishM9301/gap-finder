@@ -13,7 +13,14 @@ from uuid import UUID
 from sqlalchemy import delete, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import Decision, LLMCall, Task, TaskReport, TaskVerification
+from app.db.models import (
+    Decision,
+    LLMCall,
+    ScanDiagnostics,
+    Task,
+    TaskReport,
+    TaskVerification,
+)
 from app.queue.models import Job, JobEvent
 from app.retrieval.models import Chunk
 
@@ -40,6 +47,9 @@ async def purge_session_data(
             delete(JobEvent).where(JobEvent.job_id.in_(job_ids)),
             delete(Chunk).where(Chunk.job_id.in_(job_ids)),
             delete(LLMCall).where(LLMCall.job_id.in_(job_ids)),
+            # The scan's counters are derived from the session's document (T-070): they go with it
+            # for the same reason the ledger does — "nothing is kept" is the promise.
+            delete(ScanDiagnostics).where(ScanDiagnostics.job_id.in_(job_ids)),
         ]
         for statement in deletes:
             result = await db.execute(statement)

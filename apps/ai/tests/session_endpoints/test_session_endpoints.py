@@ -9,7 +9,15 @@ import pytest
 from sqlalchemy import func, select
 
 from app.api.v1.sessions_internal import artifacts_root
-from app.db.models import Analysis, Decision, LLMCall, Task, TaskReport, TaskVerification
+from app.db.models import (
+    Analysis,
+    Decision,
+    LLMCall,
+    ScanDiagnostics,
+    Task,
+    TaskReport,
+    TaskVerification,
+)
 from app.db.session import async_session_factory
 from app.main import app
 from app.queue.jobs import create_job
@@ -135,6 +143,16 @@ async def _seed(
                     latency_ms=1,
                     ok=True,
                 ),
+                # T-070: one row per analysis, session-derived like the ledger.
+                ScanDiagnostics(
+                    job_id=job.id,
+                    requirements=5,
+                    catalogue_hits=3,
+                    matched=3,
+                    ambiguous=1,
+                    tokens=5,
+                    unmatched_tokens=1,
+                ),
             ]
         )
         await db.commit()
@@ -203,6 +221,14 @@ async def _counts(job_ids: list[uuid.UUID]) -> dict[str, int]:
                 )
                 or 0
             ),
+            "scan_diagnostics": int(
+                await db.scalar(
+                    select(func.count())
+                    .select_from(ScanDiagnostics)
+                    .where(ScanDiagnostics.job_id.in_(job_ids))
+                )
+                or 0
+            ),
         }
 
 
@@ -219,7 +245,7 @@ async def test_purge_removes_every_row_and_the_artifacts(
 
     assert response.status_code == 200
     body = response.json()
-    assert body["rows_deleted"] == 8
+    assert body["rows_deleted"] == 9
     assert body["files_deleted"] == 2
 
     assert await _counts([first_job]) == {
@@ -231,11 +257,43 @@ async def test_purge_removes_every_row_and_the_artifacts(
         "decisions": 0,
         "chunks": 0,
         "llm_calls": 0,
+        "scan_diagnostics": 0,
     }
     assert all(value > 0 for value in (await _counts([second_job])).values())
 
     assert not (tmp_path / str(first_job)).exists()
     assert (tmp_path / str(second_job) / "out.json").exists()
+
+
+async def test_purge_removes_the_scans_diagnostics(
+    client: httpx.AsyncClient, sessions: tuple[uuid.UUID, uuid.UUID], tmp_path: Path
+) -> None:
+    """T-070: the counters are session-derived, so a hard delete takes them with the ledger."""
+    first, second = sessions
+    first_job = await _seed(first, tmp_path)
+    second_job = await _seed(second, tmp_path)
+
+    async with async_session_factory() as db:
+        assert (
+            await db.scalar(
+                select(func.count())
+                .select_from(ScanDiagnostics)
+                .where(ScanDiagnostics.job_id == first_job)
+            )
+            == 1
+        )
+
+    assert (await client.post(f"/internal/sessions/{first}/purge")).status_code == 200
+
+    async with async_session_factory() as db:
+        first_rows = list(
+            await db.scalars(select(ScanDiagnostics).where(ScanDiagnostics.job_id == first_job))
+        )
+        second_rows = list(
+            await db.scalars(select(ScanDiagnostics).where(ScanDiagnostics.job_id == second_job))
+        )
+    assert first_rows == []
+    assert len(second_rows) == 1
 
 
 async def test_purge_is_idempotent_and_unknown_sessions_are_zero(
@@ -245,7 +303,7 @@ async def test_purge_is_idempotent_and_unknown_sessions_are_zero(
     await _seed(first, tmp_path)
 
     assert (await client.post(f"/internal/sessions/{first}/purge")).json() == {
-        "rows_deleted": 8,
+        "rows_deleted": 9,
         "files_deleted": 2,
     }
     assert (await client.post(f"/internal/sessions/{first}/purge")).json() == {

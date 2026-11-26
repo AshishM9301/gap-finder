@@ -12,7 +12,7 @@ from sqlalchemy import delete, select
 from app.chains.profile import ProfileExtractionError
 from app.core.config import get_settings
 from app.core.logging import JsonFormatter
-from app.db.models import Decision, Task, TaskReport, TaskVerification
+from app.db.models import Decision, ScanDiagnostics, Task, TaskReport, TaskVerification
 from app.db.session import async_session_factory
 from app.queue.jobs import create_job
 from app.queue.models import Job, JobEvent
@@ -88,6 +88,7 @@ async def pipeline_job(tmp_path: Path) -> AsyncIterator[Job]:
             )
         )
         await session.execute(delete(Task).where(Task.job_id == job.id))
+        await session.execute(delete(ScanDiagnostics).where(ScanDiagnostics.job_id == job.id))
         await session.execute(delete(JobEvent).where(JobEvent.job_id == job.id))
         await session.execute(delete(Job).where(Job.id == job.id))
         await session.commit()
@@ -184,6 +185,26 @@ async def test_the_pipeline_runs_the_real_steps(
 
     assert task is not None and task.status == "done"
     assert report is not None
+
+    # T-070: the scan's diagnostics are written by the pipeline itself, from the complete table —
+    # one row, six counts, no text. This is the production caller the manager's rework asked for.
+    async with async_session_factory() as session:
+        diagnostics = list(
+            await session.scalars(
+                select(ScanDiagnostics).where(ScanDiagnostics.job_id == pipeline_job.id)
+            )
+        )
+    assert len(diagnostics) == 1
+    stored_counts = diagnostics[0]
+    assert (
+        stored_counts.requirements,
+        stored_counts.catalogue_hits,
+        stored_counts.matched,
+        stored_counts.ambiguous,
+        stored_counts.tokens,
+        stored_counts.unmatched_tokens,
+    ) == (1, 1, 1, 0, 1, 0)
+
     assert len(report.artifacts) == 4
     stored = {artifact["kind"]: artifact["sha256"] for artifact in report.artifacts}
     for path in (parsed, profile, requirements, match):
@@ -211,9 +232,16 @@ async def test_a_chain_failure_is_a_safe_failed_job(
 
     async with async_session_factory() as session:
         job = await session.get(Job, pipeline_job.id)
+        diagnostics = list(
+            await session.scalars(
+                select(ScanDiagnostics).where(ScanDiagnostics.job_id == pipeline_job.id)
+            )
+        )
     assert job is not None
     assert job.status == "failed"
     assert job.error == "The model cited evidence that is not in the document."
+    # The failure is before the match table exists: there is no scan to describe, so no row.
+    assert diagnostics == []
 
     events = await _events(pipeline_job.id)
     assert events[-1].status == "failed"
