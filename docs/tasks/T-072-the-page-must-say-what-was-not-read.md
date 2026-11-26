@@ -1,10 +1,10 @@
 # T-072 · The page must say what was not read
 
-- status: review
+- status: done
 - quest: Q6
 - depends: T-063
 - owner: s-20261126-1007
-- updated: 2026-11-26 10:07
+- updated: 2026-11-26 11:15
 - files: apps/web/src/lib/report/coverage.ts, apps/web/src/lib/report/coverage.test.ts, apps/web/src/components/report/coverage-note.tsx, apps/web/src/components/report/report-page.tsx, apps/web/src/lib/report/structure.test.ts
 
 ## Goal
@@ -130,3 +130,63 @@ most people read the report, drops the warning on the floor.
 ## Manager diagnosis
 
 ## Manager review
+
+### 2026-11-26 · manager s-20261126-1115 — verified; **accepted** (one pre-existing wart filed)
+
+**Every Done-when box was re-run by the manager**, on the worker's commit:
+
+- [x] `cd apps/web && pnpm test` → **`tests 116 / pass 116 / fail 0`** ✓
+- [x] `cd apps/web && pnpm lint` → **exit 0** ✓; `pnpm typecheck` → **exit 0** ✓; `pnpm build` →
+      **exit 0** (5 static pages) ✓
+- [x] `docker compose exec -T api pytest -q` → **`88 passed in 15.26s`** ✓ (the new test asserts the
+      Markdown still carries both warning kinds ✓)
+- [x] `scripts/check-drift.ps1` → `no drift: every service runs the repository's code` ✓ (the worker
+      rebuilt the api and re-ran the check before and after ✓ — the T-051 trap, avoided this time ✓)
+
+**The manager's own probe — the page's parser against the chain's *own* sentences** (read out of
+`apps/ai/app/chains/support.py::ReadWindow.warnings`, not the worker's fixtures):
+
+```
+the resume's cut
+   We did not read 1200 characters of your resume: the end of the section 'Skills' in your resume was not read
+   doc: your resume
+the job description's cut
+   We did not read 800 characters of the job description: 1 whole section of the job description was not read (REQUIREMENTS)
+   doc: the job description
+both documents cut  -> two notes, one per document (not folded together)
+the common case     -> 0 notes
+an amount with no kind -> "We did not read 42 characters of the document."
+the exclusions      -> still counted on their own (1 resume, 1 job); the unread notes are a separate list
+```
+
+✓ the view model surfaces them **separately** ✓, with a plain sentence and the **kind** named ✓; the
+chain's own sentence is quoted **verbatim** (the page does not paraphrase it — the payload's
+`warnings` are the contract, `docs/API.md` §4) ✓; the note says **which document** ✓; and the
+exclusions are **not** folded in ✓ — *"We could not support 1 claim in this resume"* and *"We did not
+read 1200 characters of your resume"* are two different facts ✓.
+
+- [x] the page renders it **under the report** ✓ — the source-order test asserts it sits between the
+      score header and the tabs ✓, that it is **not** inside the exclusions list ✓, and that a
+      document read in full reserves **no space** for it ✓ (`lines.length === 0 && unread.length === 0`
+      ✓).
+
+**One pre-existing wart, filed rather than fixed here** — the **download** (the api's Markdown)
+carries the same fact ✓ but in the raw machine shape under the heading *"Claims we could not
+support"* ✓ — which is the wrong heading for a cut document and is not a plain sentence. The
+manager's own read of the api's builder:
+
+```
+## Claims we could not support
+
+- Excluded 'Amazon Web Services' from skills: the catalogue could not name it
+- document_truncated:1200
+- document_unread:the end of the section 'Skills' in your resume was not read
+```
+
+It is **not silent** ✓ (the brief's box ✓) and it is **pre-existing** ✓ — but the brief's own "Do
+not touch `apps/api/app/**` — the Markdown is correct" was the **manager's** ruling, and it was made
+without reading the builder ✗. It is now a **backlog line**, not a rework of this task: the page's
+separation is this task's work ✓, and the download's shape is the api's ✗.
+
+**Accepted.** The page says what the analysis did not read, in its own quiet voice, and says which
+document it was — and it is not silent in the common case ✓.

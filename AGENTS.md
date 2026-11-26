@@ -654,6 +654,16 @@ gap-finder/
   drift check caught it, the manager rebuilt (`docker compose build` + `up -d --force-recreate`), and
   the real number is **500 passed, 9 skipped** ✓ — **run the drift check before believing any number
   a worker reports** (the T-051 trap again).
+  **T-072** is **done** (accepted 2026-11-26): the report page now says **what the analysis did not
+  read** — a quiet, separate section ("What we did not read") that is **not** an item in the
+  exclusions list ✓, names **which document** it was (the resume or the job description) ✓, quotes
+  the chain's own sentence **verbatim** (the payload's `warnings` are the contract) ✓ and reserves **no
+  space** in the common case ✓. The manager's own probe, against the chain's own sentences (not the
+  worker's fixtures): *"We did not read 1200 characters of your resume: the end of the section
+  'Skills' in your resume was not read"* ✓; two documents cut → **two** notes ✓; the exclusions are
+  still counted on their own ✓. One pre-existing wart is filed in the backlog: the **download** prints
+  the same lines raw under *"Claims we could not support"* — the brief's "the Markdown is correct"
+  was the manager's ruling, made without reading the builder.
 - **Q3 · Matching & score is complete** (`docs/quests/Q3-matching-and-score.md`): **T-030** (the
   skill catalogue) → **T-030b** (the course and certification coverage) → **T-030c** (the missing
   common skills) → **T-031** (canonicalisation + the matcher) → **T-032** (the score) → **T-033**

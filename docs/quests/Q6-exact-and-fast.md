@@ -67,7 +67,7 @@ scorer, the bands or the gate's six checks.
 | T-069 | The re-recorded golden dataset and the baseline | done | T-075…T-079 |
 | T-070 | The honest ops page and the loader | done | T-064 |
 | T-071 | The fast path: the narrative, `manager_fast`, the critique | done | T-068 |
-| T-072 | The page must say what was not read | ready | T-063 |
+| T-072 | The page must say what was not read | done | T-063 |
 
 ## Acceptance
 

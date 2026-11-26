@@ -89,6 +89,13 @@ Raw ideas. **The manager** owns this file. A one-liner here is not a task — a 
       is **unreachable today** (`CandidateProfile.years` is required, and the scan refuses a document
       that states no years), so it is only a trap for the day it becomes reachable (found during
       T-079's verification, 2026-11-25).
+- [ ] **The Markdown download prints the truncation lines raw, under the wrong heading** — the api's
+      `_to_markdown` lists **every** warning under *"Claims we could not support"*, so a cut document
+      reads as `document_truncated:1200` under a heading about claims. The **page** now separates the
+      two facts and says them in plain words (T-072); the **file** does not, and the two surfaces
+      drift in wording even though they carry the same fact. The api's app code was out of T-072's
+      scope by the manager's own ruling, made without reading the builder (found during T-072's
+      verification, 2026-11-26).
 - [ ] **The generated api types are stale** — `apps/web/src/lib/api/types.ts` comes from
       `pnpm api:types` (the live OpenAPI spec) but was last generated before the jobs endpoints
       existed: it knows neither `/api/v1/jobs` nor the report endpoints, so the web hand-writes
