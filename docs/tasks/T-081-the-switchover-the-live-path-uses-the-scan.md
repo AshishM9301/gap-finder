@@ -1,10 +1,10 @@
 # T-081 · The switchover: the live path uses the deterministic scan
 
-- status: review
+- status: ready
 - quest: Q7
 - depends: none
-- owner: s-20261126-1927
-- updated: 2026-11-26 19:27
+- owner: -
+- updated: 2026-11-26 20:00
 - files: apps/ai/app/services/pipeline.py, apps/ai/app/chains/profile.py, apps/ai/app/chains/requirements.py, apps/ai/tests/services/, apps/ai/tests/queue/, apps/ai/tests/golden/, docs/API.md, docs/ARCHITECTURE.md
 
 ## Goal
@@ -176,3 +176,88 @@ promise are untouched. **No extraction call appears in `llm_calls`.**
 ## Manager diagnosis
 
 ## Manager review
+
+### 2026-11-26 · manager s-20261126-2000 — the switchover is right; a **denied** claim becomes a **held** skill → rework (R1)
+
+**Every box was re-run by the manager**, on the worker's commit:
+
+- [x] `docker compose exec -T ai pytest -q tests/queue tests/golden` → **`58 passed`** ✓; golden gate
+      **PASS** ✓; `docker compose exec -T api pytest -q` → **`90 passed`** ✓
+- [x] `docker compose exec -T -e AI_MANAGER_API_KEY= -e AI_WORKER_API_KEY= -e AI_JUDGE_API_KEY= ai
+      pytest -q` → **`512 passed, 9 skipped, 1 failed`** ✓ no new skips; the one failure is
+      `tests/evaluation/test_critic.py::test_the_judge_is_a_different_model_from_the_generator`
+      (see below) ✓
+- [x] `ruff check .` → `All checks passed!` ✓; `ruff format --check .` → `135 files already formatted`
+      ✓; `scripts/check-drift.ps1` → no drift ✓
+- [x] **no extraction call** ✓ — `test_no_extraction_call_reaches_the_ledger` (a real document + JD,
+      only a narrative model injected): `extract_profile` and `extract_requirements` are **not** in
+      `llm_calls`, the job is `done`, `prompt_versions == {"profile": "scan", "requirements":
+      "scan"}` ✓. The **worker's own real end-to-end run** through the API: `done` in **1.7 s**, one
+      `narrative` call and nothing else, `scripts/measure_extraction.py` → `wall clock mean 0m 02s`,
+      `narrative` 84 % ✓
+- [x] **the report is the same** ✓ — the golden gate is `golden-v2`, **PASS**, `label_agreement`
+      0.909 ✓, `checks_agreement` 1.000 ✓, `score_stability` **1.000** ✓, no baseline or fixture
+      moved ✓; `AD-006`, `docs/PLAN.md` §5 untouched ✓
+- [x] `scan_diagnostics` (T-070) is still recorded from the scan-built table ✓, and a **pre-match**
+      failure leaves no row ✓ (`diagnostics == []` ✓)
+- [x] **the no-years decision is written down** ✓ — `profile_from_scan` refuses, the pipeline fails
+      with the **fixed** sentence *"The document states no years of experience."* ✓ (not user
+      content ✓, no report ✓, no guessed 0 ✓); the **log line** carries `step` + `error_class` only
+      ✓ and nothing renders the message into the log ✓
+- [x] **nothing else moved**: the six event names, the `unmapped` bucket, `warnings`,
+      `document_unread`, `document_truncated`, `certs_required`, the scan's own hint ✓; the
+      section budget still applies and its cuts are named ✓
+
+### The defect the manager's own probe found
+
+**The brief said "a scan-sourced profile simply stops producing model-dropped claims, which were a
+`warnings` entry" — and it is not quite true.** Before this task, `apps/ai/app/chains/profile.py`
+ran **T-066**: a deterministic **ambiguity triage** (`apps/ai/app/chains/support.py` —
+`_ambiguous_spans`, `NEGATION_TRIGGER`, `EMPLOYER_TRIGGER`, `TITLE_TRIGGER`, the false friends
+*"not only"*, *"not just"*, *"not sure"*, *"notable"*, *"note"*, *"my employer"*, a title word) plus
+**one small judgement call**, and a claim that was **denied**, **not by the technology**, or
+**unanswered** was **dropped** and named (`judgement_warning`, `strength is None or strength ==
+"negated" → dropped` ✓). T-081 replaces the model path with the scan **and stops calling that**.
+
+The manager's own probe, on the pure-scan path (no provider called at all):
+
+```
+CV: "Python engineer with five years of experience. I have never used Terraform."
+    the scan's skills : [('python','Python'), ('terraform','Terraform')]
+    the profile       : python + terraform                          <- counted as HELD
+CV: "Python engineer with five years of experience. Terraform is my employer."
+    ... -> a held terraform skill
+CV: "Python engineer with five years of experience. Terraform (my employer, not the tool)."
+    ... -> a held terraform skill
+```
+
+✗ So the candidate is **credited with a skill they explicitly said they have not used** — the
+score is **inflated**, which contradicts Q6's own ruling that *a gap report may understate
+readiness; it may not overstate it* ✓ — and it **silently** ends **T-066** and silently empties
+**T-073's** `judgements` channel ✗ (nothing is dropped, nothing is named, nothing is warned about
+✓). **And the golden gate cannot see it**: no pair in the 22 has an ambiguous span, so it still
+passes ✓ — a limit of the fixture set, not proof.
+
+### Rework (R1) — the fix list, and nothing else changes
+
+1. **A claim a rule cannot read must not become a held skill when the sentence denies it.** A
+   phrase inside a sentence with a **negation word**, or an **employer**, or a **title word** ✓
+   (T-066's `_ambiguous_spans` + the three triggers + the false friends ✓) is not evidence. The
+   scan itself has no triage ✗; **reuse T-066** rather than re-invent it.
+2. **The outcome, fixed:** a denied claim is **not** counted ✓; a claim the analysis **cannot
+   read** is **not** silently counted as held ✓ (the conservative direction — T-066's
+   `strength is None → dropped` ✓ already does exactly this when no judgement can answer); it is
+   **named** in `warnings` ✓ and, where it applies, in `judgements` ✓. **No number moves for a
+   document with no ambiguous span** ✓, and `golden-v2` must still pass ✓.
+3. **No extraction call is added.** If T-066's one **judgement** call is reused, it is not
+   `extract_profile`/`extract_requirements` and the box still holds ✓; if the mechanism is
+   drop-and-name with no model call, that also satisfies it ✓. The choice is the worker's.
+4. Re-run every box above ✓.
+
+**The separate finding, and it is NOT this task's.** On this Q7 checkout
+`test_the_judge_is_a_different_model_from_the_generator` fails because `model_for("judge")` falls
+back to **worker_fast** (T-004) and, with a local model, `AI_WORKER_MODEL` == `AI_WORKER_FAST_MODEL`
+== `AI_JUDGE_MODEL`-empty → `qwen3-coder-32k:latest` == `qwen3-coder-32k:latest` ✗. On
+`.env.example` (distinct models ✓) it **passes** ✓ and CI is green ✓. It is a **registry fact**, not
+a T-081 regression ✓, and the worker correctly left it alone ✓ — **it is T-082's** (the provider
+layer on a local backend), and Q7's note should say it.
