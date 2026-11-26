@@ -630,6 +630,16 @@ gap-finder/
   with its session exactly as `llm_calls` does (`AGENTS.md` §2.7). The brief's file list was the
   manager's defect (the third time): `services/pipeline.py` and `services/session_endpoints.py`
   are now in scope.
+  **T-070** is **done** (accepted 2026-11-26 after one rework): the writer now has its production
+  caller (one call in `services/pipeline.py` after the match table is built) and the purge takes the
+  rows with the session (a session-derived row must not outlive the document it describes,
+  `AGENTS.md` §2.7). The manager's own live proof: the product's writer stores a row, `/admin/usage`
+  and the api's relay show it **identically**, the purge leaves **0** rows for that job and the
+  endpoints fall back to their previous counts. The counts are **counts only** — a zero denominator
+  reads `null`, and every column of the table is an integer with the ordering as a CHECK
+  constraint. A **pre-match** failure keeps no row (there is no scan to describe) and a
+  **post-match** failure keeps a complete one (the scan happened; the ledger keeps a failed
+  attempt's calls the same way).
 - **Q3 · Matching & score is complete** (`docs/quests/Q3-matching-and-score.md`): **T-030** (the
   skill catalogue) → **T-030b** (the course and certification coverage) → **T-030c** (the missing
   common skills) → **T-031** (canonicalisation + the matcher) → **T-032** (the score) → **T-033**

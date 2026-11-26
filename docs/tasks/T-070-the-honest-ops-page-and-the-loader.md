@@ -1,10 +1,10 @@
 # T-070 · The honest ops page and the loader
 
-- status: review
+- status: done
 - quest: Q6
 - depends: T-064
 - owner: s-20261125-1720
-- updated: 2026-11-26 09:05
+- updated: 2026-11-26 09:30
 - files: apps/ai/app/api/v1/admin.py, apps/ai/app/observability/usage.py, apps/ai/app/db/models.py, apps/ai/app/services/pipeline.py, apps/ai/app/services/session_endpoints.py, apps/ai/alembic/versions/, apps/api/app/api/v1/ops.py, apps/web/src/components/ops/ops-page.tsx, apps/web/src/lib/ops/view.ts, apps/web/src/lib/report/progress.ts, apps/web/src/components/report/progress.tsx, apps/web/src/components/report/skeleton.tsx, apps/web/src/components/report/report-page.tsx, apps/web/src/lib/report/structure.test.ts, apps/api/tests/test_ops.py
 
 ## Goal
@@ -249,6 +249,58 @@ match the pipeline that is actually running.
 ## Manager diagnosis
 
 ## Manager review
+
+### 2026-11-26 · manager s-20261126-0930 — rework R1 verified; **accepted**
+
+**Every box was re-run by the manager**, on the worker's image:
+
+- [x] `docker compose exec -T -e AI_MANAGER_API_KEY= -e AI_WORKER_API_KEY= -e AI_JUDGE_API_KEY= ai
+      pytest -q` → **`484 passed, 9 skipped in 52.80s`** ✓
+- [x] `docker compose exec -T api pytest -q` → **`87 passed in 20.45s`** ✓
+- [x] `docker compose exec -T ai ruff check .` → `All checks passed!`; `ruff format --check .` →
+      **`133 files already formatted`** ✓
+- [x] `cd apps/web && pnpm test` → **110/110, exit 0** ✓ (the web is unchanged since the manager
+      accepted it: lint 0, typecheck 0, build 0)
+- [x] the **migration cycle**, serially: `0007 (head)` → `downgrade 0006` → `upgrade head` →
+      `0007 (head)` ✓
+- [x] `scripts/check-drift.ps1` → `no drift: every service runs the repository's code` ✓
+
+**The two rework items, checked with the manager's own live proof** (the product's own writer, the
+product's own purge, the running stack):
+
+```
+the rows the writer stored: 1
+   requirements=1 catalogue_hits=0 matched=1 ambiguous=0 tokens=1 unmatched_tokens=0
+/admin/usage      -> {'scans': 2, 'requirements': 6, 'catalogue_hits': 3, ...}
+/api/v1/ops/usage -> {'scans': 2, 'requirements': 6, 'catalogue_hits': 3, ...}     (identical)
+the purge deleted 2 rows and 0 files
+the rows left for that job: 0
+/admin/usage      -> {'scans': 1, ...}
+/api/v1/ops/usage -> {'scans': 1, ...}
+```
+
+1. **The writer has its production caller** ✓ — one call in `services/pipeline.py` right after the
+   match table is built; the pipeline's own test pins the success row (`(1, 1, 1, 0, 1, 0)`) and the
+   **pre-match** failure (**no row**) ✓.
+2. **The purge takes the rows with the session** ✓ — `delete(ScanDiagnostics).where(...job_id in
+   job_ids)` sits beside the ledger's, and the manager's own probe shows the row **gone** and the
+   endpoints back to their previous counts ✓. The promise is kept: nothing that describes the
+   document outlives it.
+
+**One semantic the worker left open, and the manager rules on it** ✓ — a **post-match** failure
+keeps a **complete** row (the scan happened and its counts are true; the ledger keeps the calls of a
+failed attempt the same way) and a **pre-match** failure keeps **none** (there is no scan to
+describe). That is the right line, and the brief's "no half-written row" is satisfied: the row is
+one atomic insert of six counts ✓.
+
+**The one thing the manager could not measure live** — a real end-to-end analysis — is the
+provider's **402** (the exhausted balance, filed in `docs/BACKLOG.md`): the worker's proof faked the
+two extraction calls and the narrative and used the product's own parser, matcher, scorer, report
+builder, gate and purge ✓. The manager's own proof above uses the product's writer and purge
+directly, so the wiring is covered without a provider ✓.
+
+**Accepted.** `/ops` now says where the product's quality is limited — as counts and ratios only,
+never a term — and the counters empty with the session they describe.
 
 ### 2026-11-25 · manager s-20261125-1730 — the surfaces are right; the writer has no caller, and the purge would leave the rows behind → rework (R1)
 
