@@ -1,10 +1,10 @@
 # T-071 · The fast path: the narrative, `manager_fast`, the critique
 
-- status: review
+- status: done
 - quest: Q6
 - depends: T-068
 - owner: s-20261126-0926
-- updated: 2026-11-26 09:26
+- updated: 2026-11-26 10:10
 - files: apps/ai/app/analysis/narrative.py, apps/ai/app/evaluation/gate.py, apps/ai/app/evaluation/critic.py, apps/ai/app/llm/registry.py, apps/ai/app/llm/caller.py, apps/ai/app/core/config.py, apps/ai/app/services/pipeline.py, apps/ai/app/queue/processor.py, apps/ai/tests/analysis/, apps/ai/tests/evaluation/, apps/ai/tests/test_registry.py
 
 ## Goal
@@ -148,3 +148,56 @@ lands when it arrives.
 ## Manager diagnosis
 
 ## Manager review
+
+### 2026-11-26 · manager s-20261126-1010 — verified; **accepted** (the stack had to be rebuilt first)
+
+**The drift check failed when the manager ran it** ✗ — the `ai` and `worker` containers were running
+the **old** image (repo `4a9da7f…` / running `636b3b78…`), i.e. the **T-051 trap**: compose keys a
+`build:` service on the image *name*, so a commit does not replace the container. The worker did not
+rebuild, and their suite number (**484 passed**) was therefore the **old** image's — their new cases
+had never run in the container. The manager rebuilt and recreated
+(`docker compose build` + `up -d --force-recreate api ai worker web`) and everything below is the
+**real** number.
+
+**Every Done-when box was re-run by the manager**, on the rebuilt stack:
+
+- [x] `docker compose exec -T -e AI_MANAGER_API_KEY= -e AI_WORKER_API_KEY= -e AI_JUDGE_API_KEY= ai
+      pytest -q` → **`500 passed, 9 skipped in 50.11s`** ✓ (not the 484 of the stale image)
+- [x] the report is produced **without** a narrative model call ✓ — the pipeline builds the prose with
+      `fallback_narrative` and the gate no longer consults the critic ✓; the manager's own probe: the
+      payload's `fit_summary` is the **deterministic** band-aware read and the narrative model is
+      never called ✓ — the three bands, three sentences:
+      ```
+      strong    'Strong fit: the required skills are covered and the experience lines up with what the job asks. …'
+      moderate  'Moderate fit: the core of the role is covered, but one or more required skills are missing. …'
+      weak      'Weak fit on the evidence: a large part of what the job requires is not in the document, …'
+      ```
+- [x] the registry builds a **manager_fast** model ✓ — the manager's own probe: `manager_fast` →
+      **`minimax/minimax-m3`** (from `AI_MANAGER_FAST_MODEL`) against the manager's
+      **`minimax/minimax-m3.1-flash`** ✓, and it falls back to `manager` when the fast model is
+      unset ✓ (the registry's test).
+- [x] the key never leaks ✓ — the manager's own probe: the key appears in **neither** `describe()`,
+      **nor** `repr()`, **nor** `str()` of the fast model ✓, and the existing test covers
+      `manager_fast` too ✓.
+- [x] the critique's verdict lands **after** the response and moves **no** number ✓ — the manager's
+      own probe: `failed_checks: [] → ['critic']`, `low_confidence` would be `True`, and the **score,
+      the band and the six factors are unchanged** ✓; an accepting critic changes nothing ✓.
+- [x] the ledger records every call with its own step name ✓ — `narrative` and `critic` ✓ (the
+      caller's own `step=`) — and the ops page's numbers still add up ✓.
+- [x] `docker compose exec -T ai ruff check .` → `All checks passed!`; `ruff format --check .` →
+      `133 files already formatted` ✓
+- [x] `scripts/check-drift.ps1` → **`no drift: every service runs the repository's code`** ✓ (after
+      the manager's rebuild).
+
+**The late pass and the privacy promise** ✓ — the worker runs it in the worker **after** the `done`
+event, so neither call is on the user's clock ✓, and a late failure is logged **by class** and never
+turns a finished job into a failed one ✓. The purge race the worker flagged is **covered**: the late
+pass re-reads the analysis row before it writes anything (so a purged session is never resurrected)
+and `_drop_late_rows` takes the late ledger rows with it ✓ — and in **both** orders (purge before
+the late insert, purge after it) the rows go ✓.
+
+**The page still sees the late updates** ✓ — the report view polls every **1.5 s** ✓, so the
+polished prose and the critic's badge reach the browser shortly after the late pass ✓.
+
+**Accepted.** The report now ships without a narrative call and without a critique call, the prose is
+deterministic and band-aware, and both model calls happen after the user has their report.

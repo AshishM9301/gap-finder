@@ -640,6 +640,20 @@ gap-finder/
   constraint. A **pre-match** failure keeps no row (there is no scan to describe) and a
   **post-match** failure keeps a complete one (the scan happened; the ledger keeps a failed
   attempt's calls the same way).
+  **T-071** is **done** (accepted 2026-11-26): the report ships with **no** narrative call — the
+  deterministic, band-aware prose (`fallback_narrative`) — and with **no** critique call; the model's
+  prose is a late polish on the new **`manager_fast`** role (`minimax/minimax-m3`, the fast MiniMax
+  that `.env` configured and the registry never built), and the critic's verdict lands **after** the
+  response and moves **no** number (the score, the band and the six factors are byte-identical; only
+  `failed_checks` and `low_confidence` change ✓). Both late calls run in the worker **after** the
+  `done` event, a late failure is logged **by class** and never fails a finished job, and the purge
+  race is covered (the late pass never resurrects a purged report and takes its own ledger rows with
+  it) ✓. The page sees the late updates — the report view polls every **1.5 s** ✓.
+  **The stack was stale when T-071 arrived**: the worker committed without rebuilding, so the `ai`
+  and `worker` containers ran the **old** image and its reported "484 passed" was the old suite. The
+  drift check caught it, the manager rebuilt (`docker compose build` + `up -d --force-recreate`), and
+  the real number is **500 passed, 9 skipped** ✓ — **run the drift check before believing any number
+  a worker reports** (the T-051 trap again).
 - **Q3 · Matching & score is complete** (`docs/quests/Q3-matching-and-score.md`): **T-030** (the
   skill catalogue) → **T-030b** (the course and certification coverage) → **T-030c** (the missing
   common skills) → **T-031** (canonicalisation + the matcher) → **T-032** (the score) → **T-033**

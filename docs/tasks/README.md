@@ -104,7 +104,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 | T-068 | One structured JD call: the complete requirement list | [x] | - | T-064 | [T-068](T-068-one-structured-jd-call.md) |
 | T-069 | The re-recorded golden dataset and the baseline | [x] | - | T-075, T-076, T-077, T-078, T-079 | [T-069](T-069-the-re-recorded-golden-dataset.md) |
 | T-070 | The honest ops page and the loader | [x] | - | T-064 | [T-070](T-070-the-honest-ops-page-and-the-loader.md) |
-| T-071 | The fast path: the narrative, `manager_fast`, the critique | [>] | s-20261126-0926 | T-068 | [T-071](T-071-the-fast-path.md) |
+| T-071 | The fast path: the narrative, `manager_fast`, the critique | [x] | - | T-068 | [T-071](T-071-the-fast-path.md) |
 | T-072 | The page must say what was not read | [ ] | - | T-063 | [T-072](T-072-the-page-must-say-what-was-not-read.md) |
 | T-073 | The report says how strongly a match is supported | [ ] | - | T-066 | [T-073](T-073-the-report-says-how-strongly-a-match-is-supported.md) |
 | T-074 | A requirement listed twice must not be counted twice | [ ] | - | T-065 | [T-074](T-074-a-requirement-listed-twice-must-not-be-counted-twice.md) |
@@ -2274,6 +2274,29 @@ counted as held** (T-077), and **an input the analysis does not have may never r
 
 **T-069 is reissued** (`status: ready`, `depends: T-075…T-079`) — the layout work is mechanical
 once the scan is right. The five fix briefs are on the board, all `ready`.
+
+### 2026-11-26 · manager s-20261126-1010 — T-069, T-070 and T-071 verified; and a stale stack caught
+
+**T-069** is **done** (the re-record: the gate measures the scan's own output now, five metrics at
+`1.000` and `label_agreement` **0.909** on the known `unmapped` limit, the three label corrections
+named in the decision block and proven to be the only ones). **T-070** is **done** after one rework
+(the writer has its production caller and the purge takes the counters with the session). **T-071** is
+**done**: the report ships the deterministic band-aware prose with no narrative call, `manager_fast` is
+the fast MiniMax (`minimax/minimax-m3`) and never exposes the key, and the critic's verdict lands
+after the response and moves **no** number.
+
+**The stack was stale, and the drift check caught it.** The worker committed T-071 and ran its
+suite **without rebuilding**: the `ai` and `worker` containers were still the **old** image (repo
+`4a9da7f…` / running `636b3b78…`), so its reported "484 passed" was the **old** suite — the new
+cases had never run. The manager rebuilt and recreated (`docker compose build` + `up -d
+--force-recreate api ai worker web`) and the real number is **500 passed, 9 skipped** ✓. This is the
+**T-051 trap** again (compose keys a `build:` service on the image *name*, so a commit never replaces
+a container) — the drift check is what catches it, and it is the **first** thing to run before
+believing any number a worker reports.
+
+**Two brief defects were the manager's own** (the file lists, twice more): T-070's `services/
+pipeline.py` and `services/session_endpoints.py`, and T-077's `services/pipeline.py` — a brief that
+names the surfaces but not the line that makes them alive is a brief that cannot be finished.
 
 ## Error log
 
