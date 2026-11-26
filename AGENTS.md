@@ -675,6 +675,15 @@ gap-finder/
   is told *"We could not support 1 claim in your resume"* ✗, which is **false** for a claim the
   document **refuted** ✓. The view model's `excluded` list is dead code too: nothing renders it and
   the payload never carries a negated judgement (the ai drops the claim before it can match).
+  **T-073** is **done** (accepted 2026-11-26 after one rework): the report says **how strongly** a
+  match is supported ✓ (*evidenced* / *mentioned* are two different sentences ✓, with the
+  document's own span ✓, the only-mentioned count beside the score ✓, a report with no judgements
+  unchanged ✓, the Markdown carries it ✓) **and why a claim is not in it** ✓ — the chain's **own**
+  reason is kept and shown ✓ ("the sentence around it denies it (negation) — never used" ✓), a
+  **denied** claim gets its **own** line (*"Your own words rule out 1 claim in your resume — we did
+  not count it as a match."* ✓) and is never called one we "could not support" ✓, and the dead
+  `excluded` list is **gone** ✓ (the payload never fills it — the ai drops a negated claim before it
+  can match) ✓.
 - **Q3 · Matching & score is complete** (`docs/quests/Q3-matching-and-score.md`): **T-030** (the
   skill catalogue) → **T-030b** (the course and certification coverage) → **T-030c** (the missing
   common skills) → **T-031** (canonicalisation + the matcher) → **T-032** (the score) → **T-033**

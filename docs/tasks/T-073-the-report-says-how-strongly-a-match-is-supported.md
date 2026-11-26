@@ -1,11 +1,11 @@
 # T-073 · The report says how strongly a match is supported
 
-- status: review
+- status: done
 - quest: Q6
 - depends: T-066
 - owner: s-20261126-1445
-- updated: 2026-11-26 14:45
-- files: apps/web/src/lib/api/client.ts, apps/web/src/lib/report/view.ts, apps/web/src/lib/report/view.test.ts, apps/web/src/components/report/score-header.tsx, apps/web/src/components/report/coverage-note.tsx, apps/web/src/components/report/report-tabs.tsx, apps/web/src/lib/report/structure.test.ts, docs/API.md
+- updated: 2026-11-26 16:00
+- files: apps/web/src/lib/api/client.ts, apps/web/src/lib/report/view.ts, apps/web/src/lib/report/view.test.ts, apps/web/src/lib/report/coverage.ts, apps/web/src/components/report/score-header.tsx, apps/web/src/components/report/coverage-note.tsx, apps/web/src/components/report/report-tabs.tsx, apps/web/src/lib/report/structure.test.ts, docs/API.md
 
 ## Goal
 
@@ -180,6 +180,51 @@ attended a Kubernetes meetup"* are both "matched", and the reader must be able t
 ## Manager diagnosis
 
 ## Manager review
+
+### 2026-11-26 · manager s-20261126-1600 — rework R1 verified; **accepted**
+
+**Every box was re-run by the manager**, on the worker's commit:
+
+- [x] `cd apps/web && pnpm test` → **`tests 123 / pass 123 / fail 0`** ✓ (two new R1 tests ✓)
+- [x] `pnpm lint` → **exit 0** ✓; `pnpm typecheck` → **exit 0** ✓; `pnpm build` → **exit 0** ✓
+- [x] `docker compose exec -T api pytest -q` → **`89 passed in 15.45s`** ✓ (nothing in the api
+      changed ✓ — the accepted Markdown section stays ✓)
+- [x] `scripts/check-drift.ps1` → `no drift: every service runs the repository's code` ✓
+- [x] **a negated claim is named *with its reason*** ✓ — the manager's own probe, against the
+      **chains' own** warning lines (read out of `apps/ai/app/chains/support.py`:
+      `exclusion_warning`, `judgement_warning`, `coverage_warning`):
+      ```
+      the split:
+        { label: 'Terraform', reason: 'the sentence around it denies it (negation).',
+          hint: 'never used', denied: true }
+        { label: 'Kubernetes', reason: 'it sits in an ambiguous sentence (employer) the judgement did
+          not resolve.', hint: null, denied: false }
+        { label: 'Rust', reason: 'its claim is not supported by the quote it cited.', denied: false }
+      the denials (resume):
+        "Your own words rule out 1 claim in your resume — we did not count it as a match."
+        reasons: ["the sentence around it denies it (negation) — never used"]
+      the exclusions (resume):
+        "We could not support 2 claims in your resume, so they are not in the report."
+      a report with no exclusions: both notes are null
+      ```
+      ✓ the chain's **own** reason is kept and shown ✓, with the trigger glossed (*"never used"* ✓);
+      ✓ a **denied** claim gets its **own** line and is **not** called "could not support" ✓ (the
+      old wording stays only for the genuinely unsupported ones ✓); ✓ nothing is rendered when there
+      is nothing to say ✓.
+- [x] the dead `excluded` list is **gone** ✓ — the view model no longer carries a list nothing
+      renders and the payload never fills ✓, and `triggerHint` is now **shared** with the coverage
+      view ✓ (one mapping, not two ✓).
+- [x] **nothing else moved** ✓ — the manager re-ran the earlier probe: the judged rows ✓, the
+      *evidenced*/*mentioned* wording ✓, the document's span ✓, the only-mentioned count ✓, and a
+      report with no judgements still renders exactly as today ✓.
+
+**The brief's file list was the manager's defect again** (the fourth time) — `apps/web/src/lib/
+report/coverage.ts` is where `splitExclusions` lives ✓, and the rework item named it ✓, but the
+brief's `files:` did not ✓. The worker flagged it ✓ and the list is amended below ✓.
+
+**Accepted.** The report now says **how strongly** each match is supported ✓ and **why** a claim is
+not in it ✓ — in the chain's own words ✓, with a denied claim never described as one we "could not
+support" ✓.
 
 ### 2026-11-26 · manager s-20261126-1530 — the judged rows are right; the **reason** never reaches the user → rework (R1)
 
