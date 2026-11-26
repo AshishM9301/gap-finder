@@ -4,7 +4,7 @@ import test from "node:test";
 import type { JobEvent, JobReport } from "@/lib/api/client";
 
 import { downloadPath } from "../api/client.ts";
-import { splitExclusions } from "./coverage.ts";
+import { coverageNotes, splitExclusions } from "./coverage.ts";
 import {
   analyseState,
   applyEvent,
@@ -196,42 +196,69 @@ test("a judged match says how strongly it is supported, with the document's own 
   assert.equal(view.mentionedCount, 1);
 });
 
-test("a negated claim is not a match: it is excluded and named with the warning's reason", () => {
-  const warning =
-    "Excluded 'rust' from skills: the sentence around it denies it (negation).";
+test("a negated claim is not a match, and the reason is read from the chain's warning", () => {
   const report: JobReport = {
     ...REPORT,
     // Even a payload that still lists the denied skill must not present it as a match.
-    matched: [...REPORT.matched, { skill: "rust", jd_evidence: "Rust.", doc_evidence: null }],
+    matched: [
+      ...REPORT.matched,
+      { skill: "terraform", jd_evidence: "Terraform.", doc_evidence: null },
+    ],
     judgements: [
       {
-        skill: "rust",
+        skill: "terraform",
         strength: "negated",
         trigger: "negation",
-        doc_evidence: "I have never used Rust.",
+        doc_evidence: "I have never used Terraform.",
       },
     ],
-    warnings: [warning],
+    warnings: [
+      "Excluded 'Terraform' from skills: the sentence around it denies it (negation).",
+    ],
   };
   const view = judgementView(report);
 
   assert.deepEqual(view.rows, []);
   assert.equal(view.mentionedCount, 0);
   assert.deepEqual(matchedRows(report).map((row) => row.skill), ["python"]);
-  assert.equal(view.excluded.length, 1);
-  assert.equal(view.excluded[0].skill, "rust");
-  assert.equal(view.excluded[0].reason, "the sentence around it denies it (negation)");
-  assert.equal(view.excluded[0].hint, "never used");
-  // The reason is the payload's warning's reason — the page names it once, there.
-  assert.ok(warning.includes(view.excluded[0].reason));
-  assert.deepEqual(splitExclusions(report).resume, ["rust"]);
+
+  // The reachable source is the warning, not the judgements (the ai drops a denial before it can
+  // match). The reason and its plain-language gloss survive the parser.
+  const [entry] = splitExclusions(report).resume;
+  assert.equal(entry.label, "Terraform");
+  assert.equal(entry.reason, "the sentence around it denies it (negation).");
+  assert.equal(entry.hint, "never used");
+  assert.equal(entry.denied, true);
 });
 
-test("a report with no judgements has no verdicts, no exclusions and no reserved space", () => {
+test("a claim the document refuted is not called 'could not support' — the reason is shown", () => {
+  const report: JobReport = {
+    ...REPORT,
+    warnings: [
+      "Excluded 'Terraform' from skills: the sentence around it denies it (negation).",
+      "Excluded 'Application Developer' from skills: its claim is not supported by the quote it cited.",
+    ],
+  };
+  const notes = coverageNotes(report);
+
+  assert.equal(notes.resumeDenials?.count, 1);
+  assert.match(notes.resumeDenials!.line, /rule out/);
+  assert.doesNotMatch(notes.resumeDenials!.line, /could not support/);
+  assert.deepEqual(notes.resumeDenials!.items, ["Terraform"]);
+  assert.deepEqual(notes.resumeDenials!.reasons, [
+    "the sentence around it denies it (negation) — never used",
+  ]);
+
+  // A genuinely unsupported claim keeps the old wording, kept apart from the denial.
+  assert.equal(notes.resumeExclusions?.count, 1);
+  assert.deepEqual(notes.resumeExclusions!.items, ["Application Developer"]);
+  assert.match(notes.resumeExclusions!.line, /could not support/);
+});
+
+test("a report with no judgements has no verdicts and no reserved space", () => {
   const view = judgementView(REPORT);
 
   assert.deepEqual(view.rows, []);
-  assert.deepEqual(view.excluded, []);
   assert.equal(view.mentionedCount, 0);
   assert.deepEqual(matchedRows(REPORT).map((row) => row.skill), ["python"]);
 });

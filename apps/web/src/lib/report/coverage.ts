@@ -1,4 +1,5 @@
 import type { JobReport } from "@/lib/api/client";
+import { triggerHint } from "./view.ts";
 
 /**
  * What the report can and cannot say (T-048).
@@ -15,6 +16,21 @@ export interface CoverageLine {
   line: string;
   /** The names, so the user can see exactly what we could not place. */
   items: string[];
+  /** The chain's own reason per claim, plain-language trigger gloss included (T-073 R1). */
+  reasons?: string[];
+}
+
+/**
+ * A claim a chain left out. The chain's own reason is kept, verbatim, because a claim the document
+ * **refutes** is not one we "could not support" — the page must not say a thing it does not know.
+ */
+export interface ExclusionEntry {
+  label: string;
+  reason: string;
+  /** A plain gloss of the trigger when the reason names one: "never used", "my employer", …. */
+  hint: string | null;
+  /** True when the document denies the claim — our "could not support" wording would be false. */
+  denied: boolean;
 }
 
 export interface UnreadNote {
@@ -39,6 +55,9 @@ export interface CoverageNotes {
   resumeExclusions: CoverageLine | null;
   /** Claims the JD chain could not evidence (they are not counted as requirements). */
   jobExclusions: CoverageLine | null;
+  /** Claims the document itself ruled out — never described as "we could not support". */
+  resumeDenials: CoverageLine | null;
+  jobDenials: CoverageLine | null;
   /** What the analysis did not read (T-072) — a different fact from an exclusion. */
   unread: UnreadNote[];
 }
@@ -49,20 +68,34 @@ function plural(count: number, one: string, many: string): string {
   return count === 1 ? one : many;
 }
 
-/** The chains' exclusions, split by side: the JD chain writes "from job …" (T-050). */
-export function splitExclusions(report: JobReport): { resume: string[]; job: string[] } {
-  const resume: string[] = [];
-  const job: string[] = [];
+/**
+ * The chains' exclusions, split by side: the JD chain writes "from job …" (T-050). The chain's own
+ * reason after the colon is kept — it is the only place the page can learn that a claim was
+ * **denied** by the document rather than merely unsupported by us (T-073 R1).
+ */
+export function splitExclusions(report: JobReport): {
+  resume: ExclusionEntry[];
+  job: ExclusionEntry[];
+} {
+  const resume: ExclusionEntry[] = [];
+  const job: ExclusionEntry[] = [];
   for (const warning of report.warnings ?? []) {
-    const match = /^Excluded '(.+)' from ([^:]+):/.exec(warning);
+    const match = /^Excluded '(.+)' from ([^:]+): (.+)$/.exec(warning);
     if (!match) {
       continue;
     }
-    const [, label, kind] = match;
+    const [, label, kind, reason] = match;
+    const trigger = /\((negation|employer|title)\)\.?$/.exec(reason)?.[1] ?? null;
+    const entry: ExclusionEntry = {
+      label,
+      reason,
+      hint: trigger ? triggerHint(trigger) : null,
+      denied: /denies it/.test(reason),
+    };
     if (kind.startsWith("job")) {
-      job.push(label);
+      job.push(entry);
     } else if (RESUME_KINDS.includes(kind)) {
-      resume.push(label);
+      resume.push(entry);
     }
   }
   return { resume, job };
@@ -70,6 +103,22 @@ export function splitExclusions(report: JobReport): { resume: string[]; job: str
 
 function exclusionLine(count: number, where: string): string {
   return `We could not support ${count} ${plural(count, "claim", "claims")} in ${where}, so ${plural(count, "it is", "they are")} not in the report.`;
+}
+
+/** A denial is the document's own verdict — never call it "we could not support". */
+function denialLine(entries: ExclusionEntry[], where: string): CoverageLine | null {
+  if (entries.length === 0) {
+    return null;
+  }
+  const count = entries.length;
+  return {
+    count,
+    line: `Your own words rule out ${count} ${plural(count, "claim", "claims")} in ${where} — we did not count ${plural(count, "it", "them")} as ${plural(count, "a match", "matches")}.`,
+    items: entries.map((entry) => entry.label),
+    reasons: entries.map((entry) =>
+      entry.hint ? `${entry.reason.replace(/\.$/, "")} — ${entry.hint}` : entry.reason,
+    ),
+  };
 }
 
 /**
@@ -130,6 +179,8 @@ export function coverageNotes(report: JobReport): CoverageNotes {
   const catalogue = report.catalogue_rows ? ` of ${report.catalogue_rows} skills` : "";
 
   const { resume: resumeExcluded, job: jobExcluded } = splitExclusions(report);
+  const resumeUnsupported = resumeExcluded.filter((entry) => !entry.denied);
+  const jobUnsupported = jobExcluded.filter((entry) => !entry.denied);
 
   return {
     denominator,
@@ -150,21 +201,29 @@ export function coverageNotes(report: JobReport): CoverageNotes {
             items: jobRequirements.map((entry) => entry.text),
           },
     resumeExclusions:
-      resumeExcluded.length === 0
+      resumeUnsupported.length === 0
         ? null
         : {
-            count: resumeExcluded.length,
-            line: exclusionLine(resumeExcluded.length, "your resume"),
-            items: resumeExcluded,
+            count: resumeUnsupported.length,
+            line: exclusionLine(resumeUnsupported.length, "your resume"),
+            items: resumeUnsupported.map((entry) => entry.label),
           },
     jobExclusions:
-      jobExcluded.length === 0
+      jobUnsupported.length === 0
         ? null
         : {
-            count: jobExcluded.length,
-            line: exclusionLine(jobExcluded.length, "this job description"),
-            items: jobExcluded,
+            count: jobUnsupported.length,
+            line: exclusionLine(jobUnsupported.length, "this job description"),
+            items: jobUnsupported.map((entry) => entry.label),
           },
+    resumeDenials: denialLine(
+      resumeExcluded.filter((entry) => entry.denied),
+      "your resume",
+    ),
+    jobDenials: denialLine(
+      jobExcluded.filter((entry) => entry.denied),
+      "this job description",
+    ),
     unread: unreadNotes(report),
   };
 }

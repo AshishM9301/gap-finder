@@ -1,10 +1,10 @@
 # T-073 · The report says how strongly a match is supported
 
-- status: ready
+- status: review
 - quest: Q6
 - depends: T-066
-- owner: -
-- updated: 2026-11-26 15:30
+- owner: s-20261126-1445
+- updated: 2026-11-26 14:45
 - files: apps/web/src/lib/api/client.ts, apps/web/src/lib/report/view.ts, apps/web/src/lib/report/view.test.ts, apps/web/src/components/report/score-header.tsx, apps/web/src/components/report/coverage-note.tsx, apps/web/src/components/report/report-tabs.tsx, apps/web/src/lib/report/structure.test.ts, docs/API.md
 
 ## Goal
@@ -135,6 +135,45 @@ attended a Kubernetes meetup"* are both "matched", and the reader must be able t
   they be reverted/removed, and that was done — no in-scope file was overwritten with them.
 - next: T-074 (a requirement listed twice must not be counted twice), or T-080 (the report must not
   claim a seniority it did not read) — whichever the manager releases.
+
+### 2026-11-26 · worker s-20261126-1445 — R1 rework (the reason reaches the user)
+- changed: `apps/web/src/lib/report/coverage.ts` — `splitExclusions` now keeps the chain's own
+  reason after the colon, a plain trigger gloss via the shared `triggerHint`, and a `denied` flag;
+  denials are grouped into new `resumeDenials` / `jobDenials` lines with per-claim `reasons`, while
+  genuinely unsupported claims keep the old "could not support" wording.
+  `apps/web/src/lib/report/view.ts` — the unreachable `excluded` list is **gone**; a negated
+  judgement is still skipped (never presented as a match), and `triggerHint` is exported for the
+  coverage view. `apps/web/src/components/report/coverage-note.tsx` — renders the denial lines and
+  the chain's reason per claim. Tests updated/added in `view.test.ts` and `structure.test.ts`.
+  Nothing in the api changed: the accepted Markdown section stays as it was.
+- verified:
+  - `cd apps/web && pnpm test` → `tests 123`, `pass 123`, `fail 0` (two new R1 tests).
+  - `cd apps/web && pnpm lint` → exit 0, no output.
+  - `cd apps/web && pnpm typecheck` → `✓ Types generated successfully`, exit 0.
+  - `cd apps/web && pnpm build` → `✓ Compiled successfully`, exit 0.
+  - `docker compose exec -T api pytest -q` → `89 passed in 15.74s`.
+  - `./scripts/check-drift.ps1` → `no drift: every service runs the repository's code.`
+  - the manager's exact warning, probed against `coverageNotes` (real output):
+    ```
+    denial line:  Your own words rule out 1 claim in your resume — we did not count it as a match.
+    denial why:   the sentence around it denies it (negation) — never used
+    could-not-support line: (none)
+    ```
+    and with a denial + a genuine miss together:
+    ```
+    denials: Your own words rule out 2 claims in your resume — we did not count them as matches.
+      the sentence around it denies it (negation) — never used
+      the sentence around it denies it (employer) — my employer
+    unsupported: We could not support 1 claim in your resume, so it is not in the report.
+    ```
+- issues: `apps/web/src/lib/report/coverage.ts` is **not** in the task's `files:` list, but R1 fix
+  item 1 explicitly names `splitExclusions` as the place that throws the reason away, so it was
+  necessary; the manager should add it to the list. `apps/web/src/lib/report/coverage.test.ts` was
+  left untouched — its existing assertions still pass unchanged — and the new R1 tests live in
+  the in-scope `view.test.ts`. The first test run failed (the chain's reason ends in a period, so
+  the trigger regex missed it); both the regex and the worker's expectation were corrected, and
+  the reason is now kept verbatim with the gloss appended.
+- next: the same as before — T-074 or T-080, whichever the manager releases.
 
 ## Blocker
 

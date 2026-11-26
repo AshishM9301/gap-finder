@@ -12,6 +12,16 @@ function Note({ note }: Readonly<{ note: CoverageLine }>) {
           </span>
         ))}
       </p>
+      {/* T-073 R1: the chain's own reason per claim — never a blanket "we could not support". */}
+      {note.reasons?.length ? (
+        <ul className="mt-2 space-y-1 text-xs text-(--muted)">
+          {note.reasons.map((reason) => (
+            <li key={reason} className="italic">
+              {reason}
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </li>
   );
 }
@@ -40,13 +50,19 @@ function Unread({ note }: Readonly<{ note: UnreadNote }>) {
 /**
  * "Outside our catalogue" (T-048). It is about **our** 350-skill limit, not the person: a skill the
  * catalogue cannot name is never a gap and never an "extra", and a claim the chain could not
- * evidence is not silently dropped — it is said here, once, quietly.
+ * evidence is not silently dropped — it is said here, once, quietly. A claim the **document
+ * refuted** gets its own line and the chain's reason (T-073 R1): it is not one we could not support.
  */
 export function CoverageNote({ report }: Readonly<{ report: JobReport }>) {
   const notes = coverageNotes(report);
-  const lines = [notes.resume, notes.job, notes.resumeExclusions, notes.jobExclusions].filter(
-    (note): note is CoverageLine => note !== null,
-  );
+  const lines = [
+    notes.resumeDenials,
+    notes.jobDenials,
+    notes.resumeExclusions,
+    notes.jobExclusions,
+    notes.resume,
+    notes.job,
+  ].filter((note): note is CoverageLine => note !== null);
   const unread = unreadNotes(report);
 
   if (lines.length === 0 && unread.length === 0) {

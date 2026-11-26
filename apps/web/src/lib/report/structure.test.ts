@@ -158,3 +158,10 @@ test("the matched list shows the verdict and the document's own span beside a ju
   // A verdict is only shown when one exists — an ordinary match renders exactly as before.
   assert.match(tabs, /\{verdict \? \(/);
 });
+
+test("the exclusions show the chain's own reason, and a denial is not 'could not support'", () => {
+  assert.match(coverageNote, /notes\.resumeDenials/);
+  assert.match(coverageNote, /notes\.jobDenials/);
+  assert.match(coverageNote, /\{note\.reasons\?\.length \? \(/);
+  assert.match(coverageNote, /\{note\.reasons\.map\(\(reason\) => \(/);
+});

@@ -145,16 +145,8 @@ export interface JudgedRow {
   docEvidence: string;
 }
 
-export interface JudgementExclusion {
-  skill: string;
-  /** The same reason the payload's warning carries, so the two surfaces cannot drift. */
-  reason: string;
-  hint: string;
-}
-
 export interface JudgementView {
   rows: JudgedRow[];
-  excluded: JudgementExclusion[];
   /** How many judged matches were only mentioned — shown where the score is stated. */
   mentionedCount: number;
 }
@@ -165,6 +157,11 @@ const TRIGGER_HINTS: Record<string, string> = {
   title: "a title word",
 };
 
+/** The rule that made a span ambiguous, in plain words — shared with the exclusion view. */
+export function triggerHint(trigger: string): string {
+  return TRIGGER_HINTS[trigger] ?? trigger;
+}
+
 function supportSentence(strength: JudgedStrength): string {
   return strength === "evidenced"
     ? "Evidenced — your document describes using it."
@@ -173,20 +170,13 @@ function supportSentence(strength: JudgedStrength): string {
 
 /**
  * The verdicts on the spans a rule could not read. An ordinary match has no judgement and is not
- * invented here. A negated claim is **excluded** from the judged list — it is named, with the
- * trigger that made the span ambiguous, in `warnings`, which the page renders as an exclusion.
+ * invented here. A negated claim is never a match; the ai drops it before it can be matched, and
+ * the reason it was dropped is in `warnings`, which the coverage view renders. No dead list here.
  */
 export function judgementView(report: JobReport): JudgementView {
   const rows: JudgedRow[] = [];
-  const excluded: JudgementExclusion[] = [];
   for (const entry of report.judgements ?? []) {
-    const hint = TRIGGER_HINTS[entry.trigger] ?? entry.trigger;
     if (entry.strength === "negated") {
-      excluded.push({
-        skill: entry.skill,
-        reason: `the sentence around it denies it (${entry.trigger})`,
-        hint,
-      });
       continue;
     }
     rows.push({
@@ -194,13 +184,12 @@ export function judgementView(report: JobReport): JudgementView {
       strength: entry.strength,
       support: supportSentence(entry.strength),
       trigger: entry.trigger,
-      hint,
+      hint: triggerHint(entry.trigger),
       docEvidence: entry.doc_evidence,
     });
   }
   return {
     rows,
-    excluded,
     mentionedCount: rows.filter((row) => row.strength === "mentioned").length,
   };
 }
