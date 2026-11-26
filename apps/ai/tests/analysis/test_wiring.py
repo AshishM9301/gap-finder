@@ -14,8 +14,15 @@ from app.analysis.report import REPORT_KEYS
 from app.catalog.models import SkillCatalog
 from app.catalog.seed import seed_catalog
 from app.core.config import get_settings
-from app.db.models import Analysis, Decision, LLMCall, ScanDiagnostics, Task, TaskReport
-from app.db.models import TaskVerification
+from app.db.models import (
+    Analysis,
+    Decision,
+    LLMCall,
+    ScanDiagnostics,
+    Task,
+    TaskReport,
+    TaskVerification,
+)
 from app.db.session import async_session_factory
 from app.queue.jobs import create_job
 from app.queue.models import Job, JobEvent
@@ -398,7 +405,9 @@ async def test_a_pathological_jd_is_refused_before_the_match(
 
     await process_job(
         pipeline_job.id,
-        handler=partial(run_analysis_pipeline, data_dir=tmp_path, narrative_model=_NarrativeModel()),
+        handler=partial(
+            run_analysis_pipeline, data_dir=tmp_path, narrative_model=_NarrativeModel()
+        ),
         late_checks=False,
     )
 

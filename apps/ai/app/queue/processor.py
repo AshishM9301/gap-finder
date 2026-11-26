@@ -25,7 +25,7 @@ from app.db.session import async_session_factory
 from app.events.writer import emit_event
 from app.queue.models import Job
 from app.queue.redis import redis_client
-from app.services.pipeline import PipelineError, run_late_checks, run_analysis_pipeline
+from app.services.pipeline import PipelineError, run_analysis_pipeline, run_late_checks
 
 TERMINAL_STATUSES = frozenset({"done", "failed", "cancelled"})
 

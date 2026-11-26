@@ -120,18 +120,22 @@ def deduplicate_requirements(
 ) -> tuple[list[SkillRequirement], list[str]]:
     """One row per requirement: the **first** row wins, like the profile side (T-074).
 
-    The repetition is named in the warnings rather than silently corrected — the report says the
-    model listed it twice. The chain emits these warnings (they are the only route to the report);
-    the matcher calls this too as a silent safety net, so a report built from a duplicated list
-    still has one row and one warning, never two.
+    The repetition is named in the warnings rather than silently corrected, and the note tells the
+    truth about what the JD wrote: one spelling repeated, or one requirement written two ways. The
+    chain emits these warnings (they are the only route to the report); the matcher calls this too
+    as a silent safety net, so a report built from a duplicated list has one row and one warning.
     """
     unique: list[SkillRequirement] = []
     counts: dict[str, int] = {}
+    spellings: dict[str, list[str]] = {}
     keys: list[str] = []
     seen: set[str] = set()
     for item in skills:
         key = requirement_key(item.name, canonicaliser)
         counts[key] = counts.get(key, 0) + 1
+        names = spellings.setdefault(key, [])
+        if item.name not in names:
+            names.append(item.name)
         if key in seen:
             continue
         seen.add(key)
@@ -141,11 +145,19 @@ def deduplicate_requirements(
     warnings: list[str] = []
     for item, key in zip(unique, keys, strict=True):
         count = counts[key]
-        if count > 1:
+        if count <= 1:
+            continue
+        names = spellings[key]
+        if len(names) == 1:
             times = "twice" if count == 2 else f"{count} times"
-            warnings.append(
-                f"Listed {item.name!r} {times} in the job description; counted it once."
+            note = f"Listed {item.name!r} {times} in the job description; counted it once."
+        else:
+            forms = ", ".join(repr(name) for name in names)
+            note = (
+                f"Listed this requirement more than once in the job description, as {forms}; "
+                "counted it once."
             )
+        warnings.append(note)
     return unique, warnings
 
 

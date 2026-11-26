@@ -163,12 +163,29 @@ async def test_duplicated_requirements_do_not_double_the_counts(
 
 
 def test_de_duplication_is_by_canonical_not_spelling(canonicaliser: Canonicaliser) -> None:
+    """R1: the note says what the JD wrote — two spellings of one requirement, not "twice"."""
     unique, warnings = deduplicate_requirements(
         [_requirement("K8s"), _requirement("Kubernetes")], canonicaliser
     )
 
     assert [item.name for item in unique] == ["K8s"]
     assert len(warnings) == 1
+    assert "more than once" in warnings[0]
+    assert "'K8s'" in warnings[0] and "'Kubernetes'" in warnings[0]
+    assert "twice" not in warnings[0]
+
+
+def test_a_repeated_spelling_and_an_alias_are_named_truthfully(
+    canonicaliser: Canonicaliser,
+) -> None:
+    unique, warnings = deduplicate_requirements(
+        [_requirement("K8s"), _requirement("K8s"), _requirement("Kubernetes")], canonicaliser
+    )
+
+    assert [item.name for item in unique] == ["K8s"]
+    assert len(warnings) == 1
+    assert "more than once" in warnings[0] and "twice" not in warnings[0]
+    assert "'K8s'" in warnings[0] and "'Kubernetes'" in warnings[0]
 
 
 def test_two_names_the_catalogue_cannot_resolve_stay_two_questions(

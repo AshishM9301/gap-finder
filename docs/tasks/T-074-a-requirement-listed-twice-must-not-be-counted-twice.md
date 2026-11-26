@@ -1,10 +1,10 @@
 # T-074 · A requirement listed twice must not be counted twice
 
-- status: ready
+- status: review
 - quest: Q6
 - depends: T-065
-- owner: -
-- updated: 2026-11-26 16:45
+- owner: s-20261126-1514
+- updated: 2026-11-26 15:14
 - files: apps/ai/app/matching/matcher.py, apps/ai/app/matching/models.py, apps/ai/app/chains/requirements.py, apps/ai/app/queue/processor.py, apps/ai/tests/matching/test_matcher.py, apps/ai/tests/chains/test_requirements.py, apps/ai/tests/analysis/test_wiring.py, apps/ai/tests/evaluation/test_gate.py
 
 ## Goal
@@ -95,6 +95,9 @@ not the model's repetitions.
 - 2026-11-26 s-20261126-1456: claimed; de-duplication implemented in the matcher (first row wins,
   by canonical name) with the warning owned by the JD chain; matcher/chains tests added; the
   rebuild + no-key gate + golden gate pass.
+- 2026-11-26 s-20261126-1514: R1 rework — fixed T-071's four CI lint errors (now in scope) and made
+  the repetition warning truthful when the JD spells one requirement two ways; rebuilt and re-ran
+  every box.
 
 ## Report
 
@@ -142,7 +145,37 @@ not the model's repetitions.
 - next: T-080 (the report must not claim a seniority it did not read), or a manager task for the
   pre-existing ruff errors / the exhausted OpenRouter credits.
 
-## Blocker
+### 2026-11-26 · worker s-20261126-1514 — R1 rework (CI lint + an honest warning)
+- changed: `apps/ai/app/matching/matcher.py` — `deduplicate_requirements()` now records every
+  spelling seen for each canonical key; a single spelling repeated keeps the plain *"twice"* note,
+  while two spellings of one requirement say *"listed more than once … as 'K8s', 'Kubernetes'"*.
+  `apps/ai/tests/matching/test_matcher.py` — the alias test now asserts the honest wording, plus a
+  mixed case (one spelling twice and an alias once). The four T-071 CI lint errors are fixed in
+  `app/queue/processor.py` (import order), `tests/analysis/test_wiring.py` (import block + long
+  line) and `tests/evaluation/test_gate.py` (long line + ruff's layout, so both gates agree).
+- verified:
+  - `docker compose exec -T ai pytest -q tests/matching` → `106 passed in 2.70s`.
+  - `docker compose exec -T ai pytest -q tests/golden` → **PASS**, all six metrics unchanged
+    (`label_agreement 0.909`, the rest `1.000`), baseline `golden-v2` untouched, `21 passed`.
+  - `docker compose exec -T -e AI_WORKER_API_KEY= -e AI_MANAGER_API_KEY= -e AI_JUDGE_API_KEY= ai
+    pytest -q` → `507 passed, 9 skipped in 69.75s` — no new skips, golden gate PASS.
+  - `docker compose exec -T ai ruff check .` → `All checks passed!` (the four T-071 errors are gone).
+  - `./scripts/check-drift.ps1` → `no drift: every service runs the repository's code.` (ai and
+    worker rebuilt and recreated).
+  - the manager's alias case, probed against the rebuilt image (real output):
+    ```
+    ['K8s', 'Kubernetes'] -> ['K8s'] | ["Listed this requirement more than once in the job description, as 'K8s', 'Kubernetes'; counted it once."]
+    ['K8s', 'K8s', 'Kubernetes'] -> ['K8s'] | ["Listed this requirement more than once in the job description, as 'K8s', 'Kubernetes'; counted it once."]
+    ['Python', 'Python'] -> ['Python'] | ["Listed 'Python' twice in the job description; counted it once."]
+    ```
+- issues: `docker compose exec -T ai ruff format --check .` still reports **one** pre-existing
+  T-071 formatting block in `apps/ai/app/services/pipeline.py:539` (`1 file would be reformatted,
+  133 files already formatted`). That file is not in the amended `files:` list. Per the user's
+  decision it was left for the manager to re-split or amend; it is pure reflow, no behaviour.
+  The two other R1 issues from the first pass are unchanged: live-provider tests fail with
+  OpenRouter `402 — requires more credits` (verified by a direct probe), and a queue lease timing
+  test passed on re-run.
+- next: T-080, or a manager task for the remaining `pipeline.py` format block / exhausted credits.
 
 ## Blocker
 
