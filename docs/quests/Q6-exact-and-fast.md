@@ -1,7 +1,10 @@
 # Q6 · Exact & fast
 
-- **status:** open (2026-11-18 — opened from the manager's planning pass; **9 tasks done**
-  (T-060 … T-068), **T-069 reissued** after its blocker, five fix briefs in flight)
+- **status:** done for its own goal (2026-11-26) — **provably correct** ✓; **under a minute** ✗ is
+  what Q7 measures. Every task verified. **The last piece is not in this quest any more**: the
+  **switchover** (the live path uses the deterministic scan, no extraction call) and the **under a
+  minute** line are **Q7's** (`docs/quests/Q7-local-model.md`, **T-081**). The quest is on
+  **`feature/q6-exact-and-fast`**; **Q7 is on `feature/q7-local-model`**, cut from this HEAD.
 - **goal:** the report must be **provably correct** and arrive in **under a minute**. Every claim
   carries a span the code found; anything the analysis cannot see must be **said**, never silently
   turned into a gap.
@@ -71,16 +74,18 @@ scorer, the bands or the gate's six checks.
 
 ## Acceptance
 
-- A resume-shaped document — wrapped PDF lines, an em dash, letter-spaced headings, a job title that
-  could be mistaken for a skill, one skill outside the catalogue, and **30 000 characters** of text —
+- A resume-shaped document - wrapped PDF lines, an em dash, letter-spaced headings, a job title that
+  could be mistaken for a skill, one skill outside the catalogue, and **30 000 characters** of text -
   produces a report in which **every claim is inside its own span**, **no requirement is a false
-  gap**, and the run **finished in under 60 seconds**.
+  gap**, and the run **finished in under 60 seconds**. *(The **under-60-seconds** part, and the
+  switchover that makes it provider-free, are Q7's — T-081.)*
 - `llm_calls` for that run shows **no extraction call**, and the measured per-step latency accounts
-  for the whole wall clock.
+  for the whole wall clock. *(The run needs no provider at all once the switchover lands — that
+  switchover, and the timing, are Q7's; see `docs/quests/Q7-local-model.md`.)*
 - The golden gate's six metrics are re-taken against the scan output, and the baseline change is a
   **documented decision** (`docs/EVAL.md` §5), not a silent bump.
 - The catalogue coverage gate is in CI and **fails** when a common CV term stops resolving.
-- The score, its six factors and its three bands are **unchanged** — the same code, the same
+- The score, its six factors and its three bands are **unchanged** - the same code, the same
   weights, the same formula, and `tests/scoring/test_scoring.py` still parses the formula out of
   `docs/PLAN.md` §5 and refuses drift.
 

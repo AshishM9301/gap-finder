@@ -445,8 +445,10 @@ gap-finder/
   sentence (*"The analysis could not start because the queue lost the job."*). **Q5 is closed.**
   **The dev stack is one command**: `copy .env.example .env`, fill the two keys, `./scripts/dev.ps1`
   (build → migrate both trees → seed the catalogue → start → wait).
-- **Q6 · Exact & fast is open** (2026-11-18, `docs/quests/Q6-exact-and-fast.md`) — the quest that
-  makes the report **provably correct** and **under a minute**. It came out of a planning pass, not
+- **Q6 · Exact & fast is open** (2026-11-18, `docs/quests/Q6-exact-and-fast.md`) — **every task
+  is done** (T-060…T-080, every one verified by the manager); what is left is the **switchover** and
+  the **under a minute** line, which are **Q7's** (see below). The quest that makes the report
+  **provably correct** and **under a minute**. It came out of a planning pass, not
   a failure: an analysis takes **~5 minutes** and the time is **decode**. Three findings: (1) the
   document is ~3 000 tokens — about **1 % of a reasoning call** — so chunking or embedding it moves
   nothing; **the number of reasoning calls is the clock**; (2) the chain asks the model to quote the
@@ -747,6 +749,16 @@ gap-finder/
   (the `/ops` page) → **T-043** + **T-043b** (the golden dataset + CI) → **T-044** (the live search —
   *optional, parked*) → **T-045** + **T-045b** (the prod overlay + the runbook + its sharp edges) →
   **T-046** ("New JD").
+- **Q7 · The local path is open** (2026-11-26, `docs/quests/Q7-local-model.md`, **branch
+  `feature/q7-local-model`**, cut from the Q6 HEAD) — **the product answers with no paid provider**.
+  The user's local-model work lives here; **`feature/q6-exact-and-fast` is untouched and can be
+  switched back to** (`git switch feature/q6-exact-and-fast`). **Q6's last acceptance line is Q7's
+  first task.** Tasks: **T-081** (the switchover — the live path uses the deterministic scan, no
+  extraction call, Q6's *"no extraction call"* + *"under a minute"* landing here), **T-082** (the
+  provider layer speaks to a local OpenAI-compatible endpoint — nothing sent the backend does not
+  understand, the reasoning channel read in whatever shape it arrives, no key needed, an absent
+  model is a smaller report never a wrong one, `.env.example` + `SETUP.md`, PII redaction
+  unchanged), **T-083** (the late polish must not hold the worker).
 - **The stack is decided:** Next.js (T3-style) + FastAPI + SQLAlchemy 2 async + Alembic +
   PostgreSQL 17 with **pgvector** + Redis 7 + LangChain v1 (`create_agent`, middleware) + Docker
   Compose. Local disk for files. No S3, no MinIO, no third-party observability.

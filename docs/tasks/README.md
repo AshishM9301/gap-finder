@@ -130,6 +130,23 @@ T-063 (the span budget) ──────────────────�
 
 ---
 
+## Q7 - The local path - *goal: the product answers with no paid provider*
+
+**branch: `feature/q7-local-model`** (cut from the Q6 HEAD; `feature/q6-exact-and-fast` is untouched
+and can be switched back to at any time). **Quest file:** [Q7-local-model.md](../quests/Q7-local-model.md).
+
+| ID | Task | Status | Owner | Depends | Brief |
+|---|---|---|---|---|---|
+| T-081 | The switchover: the live path uses the deterministic scan | [ ] | - | none | [T-081](T-081-the-switchover-the-live-path-uses-the-scan.md) |
+| T-082 | The provider layer speaks to a local OpenAI-compatible endpoint | [ ] | - | T-081 | [T-082](T-082-the-provider-layer-speaks-to-a-local-endpoint.md) |
+| T-083 | The late polish must not hold the worker | [ ] | - | T-071, T-082 | [T-083](T-083-the-late-polish-must-not-hold-the-worker.md) |
+
+**The order that matters:** `T-081` first (no extraction call at all), then `T-082` (point it at a
+local model), then `T-083` (a slow local model must not stall the queue). Q6's *"under a minute"* /
+*"no extraction call"* acceptance line lands here, in Q7.
+
+---
+
 ## Notes
 
 - **Q0, Q1, Q2 and Q3 are done**, and so is **Q4** (T-040 … T-046, every task verified by the
