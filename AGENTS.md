@@ -716,6 +716,18 @@ gap-finder/
   **exactly once** ✓ (the chain owns it ✓, the matcher is a silent safety net ✓), the four buckets
   stay a **partition** ✓, and the tree is **lint-clean and format-clean** again ✓ — so the **CI gate
   is green** ✓ ✓.
+  **T-080** is **verified and sent back for one fix**: the page no longer states a seniority it did
+  not read ✓ — the factor row says **"not read"** ✓ with the payload's own sentence (*"We could not
+  read your title, so the score does not give you the benefit of the doubt."* ✓), the common case is
+  unchanged ✓, the **download** carries the same line ✓ (and never prints the machine flag ✓), and
+  the **narrative** is told the fact ✓ (*"do not call them under-level or invent a reason for
+  experience_fit"* ✓). The flag rides on the **result**, not the factors ✓, so the six factors and
+  the golden contract's fingerprint are **byte-identical** ✓ (the worker found that the hard way ✓
+  — the first attempt put the flag in the factors and the pinned fingerprint failed ✓). What is left:
+  **`docs/API.md` §4 still documents the old contract** ✗ (*"`factors` carries the four scored
+  components plus the two raw deltas"* ✗ — it now carries a third ✓) ✗, and the experience_fit's row
+  should point at the same limitation ✓ instead of leaving the user to work out that the half came
+  from our blindness ✓.
 - **Q3 · Matching & score is complete** (`docs/quests/Q3-matching-and-score.md`): **T-030** (the
   skill catalogue) → **T-030b** (the course and certification coverage) → **T-030c** (the missing
   common skills) → **T-031** (canonicalisation + the matcher) → **T-032** (the score) → **T-033**

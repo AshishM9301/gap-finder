@@ -1,10 +1,10 @@
 # T-080 · The report must not claim a seniority it did not read
 
-- status: review
+- status: ready
 - quest: Q6
 - depends: T-079
-- owner: s-20261126-1538
-- updated: 2026-11-26 15:38
+- owner: -
+- updated: 2026-11-26 17:30
 - files: apps/ai/app/scoring/scorer.py, apps/ai/app/analysis/report.py, apps/ai/app/analysis/narrative.py, apps/ai/app/prompts/, apps/api/app/, apps/api/tests/, apps/web/src/lib/api/client.ts, apps/web/src/lib/report/view.ts, apps/web/src/lib/report/view.test.ts, apps/web/src/components/report/score-header.tsx
 
 ## Goal
@@ -162,3 +162,79 @@ that reason alone.
 ## Manager diagnosis
 
 ## Manager review
+
+### 2026-11-26 · manager s-20261126-1730 — the page is honest now; the **contract** is stale → rework (R1)
+
+**Every box was re-run by the manager**, on the worker's commit:
+
+- [x] `docker compose exec -T -e AI_MANAGER_API_KEY= -e AI_WORKER_API_KEY= -e AI_JUDGE_API_KEY= ai
+      pytest -q` → **`512 passed, 9 skipped in 50.03s`** ✓
+- [x] `docker compose exec -T ai pytest -q tests/golden` → **PASS** ✓ — the six metrics unchanged
+      ✓ (`label_agreement` 0.909 ✓, the rest 1.000 ✓), `score_stability` **1.000** ✓, the baseline
+      `golden-v2` untouched ✓
+- [x] `docker compose exec -T api pytest -q` → **`90 passed in 18.89s`** ✓
+- [x] `docker compose exec -T ai ruff check .` → `All checks passed!` ✓; `ruff format --check .` →
+      `135 files already formatted` ✓
+- [x] `cd apps/web && pnpm test` → **`tests 126 / pass 126 / fail 0`** ✓; `pnpm lint` ✓, `pnpm
+      typecheck` ✓, `pnpm build` ✓ all exit 0 ✓
+- [x] `scripts/check-drift.ps1` → `no drift: every service runs the repository's code` ✓ (the worker
+      rebuilt the ai, api and worker ✓)
+- [x] **the payload says which inputs were not read** ✓ — the manager's own probe:
+      ```
+      the level was read     -> seniority_note: None
+                                 the factors: the six, unchanged
+      the level was NOT read  -> seniority_note: "We could not read your title, so the score does not
+                                 give you the benefit of the doubt."
+                                 the factors: the six + seniority_unread: True
+      ```
+      ✓ and the **six factors and their arithmetic are byte-identical** ✓ — the flag rides on the
+      **result** ✓, so the golden contract's fingerprint does not move ✓ (the worker found this the
+      hard way ✓: the first attempt put the flag in the factors and the pinned fingerprint failed ✓)
+- [x] **the page does not state a level it did not read** ✓ — the manager's own probe of the page's
+      view model:
+      ```
+      the level WAS read:      Seniority delta: +1  -  The title ladder: +1 under the job's level, -1 over it.
+      the level was NOT read:  Seniority delta: not read  -  We could not read your title, so the
+                                score does not give you the benefit of the doubt.
+      ```
+      ✓ — the common case is **unchanged** ✓ ✓
+- [x] the **Markdown** carries the same line ✓ — the manager's own read of the api's builder:
+      ```
+      > We could not read your title, so the score does not give you the benefit of the doubt.
+      ...
+      - seniority delta: not read
+      ```
+      ✓ and the machine flag is **never printed** ✓ ✓
+- [x] the **narrative** is given the fact ✓ — the manager's own probe of the facts:
+      ```
+      seniority input: not read — the candidate's level was not in the document; do not call them
+      under-level or invent a reason for experience_fit
+      ```
+      ✓ — and the line is **absent** when the level was read ✓ ✓
+- [ ] **`docs/API.md` §4 documents the new keys** ✗
+
+**The one box that fails is the contract.** The payload gained a **top-level key** (`seniority_note` ✓)
+and the factors gained a **flag** (`seniority_unread` ✓) — and `docs/API.md` §4 still says
+*"`factors` carries the four scored components plus the two raw deltas `experience_fit` was derived
+from"* ✗ ✗. The contract the api and the web share is **stale** ✓. The worker flagged it honestly
+(*"not in the file list: the new `seniority_note` key should be documented by the manager"*) ✓ — and
+the brief **did** list `docs/API.md` ✓ ("only if the wording needs it" ✓), so the file is in scope ✓
+and the change is one paragraph ✓ ✓.
+
+### Rework (R1) — the fix list, and nothing else changes
+
+1. **`docs/API.md` §4 must document the new keys** ✓ — `seniority_note` (the payload's top level ✓)
+   and `factors.seniority_unread` (the flag ✓) — and the contract line about what `factors` carries
+   must be **true** again ✓ ✓.
+2. **The experience_fit's row must point at the same limitation** ✓ — today it reads *"50 % — 1 when
+   the years and level meet the job; shortfalls cost half each"* ✓ next to the note ✓: the row does
+   not *claim* a shortfall ✓ ✓, but the user has to work out that the half came from **our**
+   blindness ✓ ✗ — the same honesty as the seniority row ✓ ✓ (the narrative was told exactly this ✓
+   — *"do not … invent a reason for experience_fit"* ✓ — and the static row should say the same
+   thing ✓ ✓).
+3. Re-run every box above ✓ — the payload ✓, the page ✓, the download ✓, the narrative ✓, the
+   golden gate ✓, the suites ✓ and the lint gates ✓ all stay as they are ✓ ✓.
+
+**Nothing else in the task changes**: the flag on the **result** ✓, the six factors untouched ✓, the
+one sentence ✓, the page's "not read" ✓, the download's line ✓ and the narrative's instruction ✓
+are accepted as they stand ✓ ✓.
