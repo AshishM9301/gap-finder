@@ -1,10 +1,10 @@
 # T-080 · The report must not claim a seniority it did not read
 
-- status: ready
+- status: review
 - quest: Q6
 - depends: T-079
-- owner: -
-- updated: 2026-11-26 17:30
+- owner: s-20261126-1605
+- updated: 2026-11-26 16:05
 - files: apps/ai/app/scoring/scorer.py, apps/ai/app/analysis/report.py, apps/ai/app/analysis/narrative.py, apps/ai/app/prompts/, apps/api/app/, apps/api/tests/, apps/web/src/lib/api/client.ts, apps/web/src/lib/report/view.ts, apps/web/src/lib/report/view.test.ts, apps/web/src/components/report/score-header.tsx
 
 ## Goal
@@ -109,6 +109,8 @@ that reason alone.
 - 2026-11-26 s-20261126-1538: claimed; the degradation rides on `ScoreResult` (the pinned factor
   fingerprint cannot move), the payload carries one sentence, the page, the Markdown and the model's
   facts all read it; golden, both suites, both linters and the web checks pass.
+- 2026-11-26 s-20261126-1605: R1 — documented `seniority_note` and `factors.seniority_unread` in
+  `docs/API.md` §4, and made the `experience_fit` row point at the same blind spot; re-ran every box.
 
 ## Report
 
@@ -156,6 +158,32 @@ that reason alone.
   file list): the new `seniority_note` key should be documented by the manager. Live-provider tests
   remain blocked by OpenRouter HTTP 402 credits, as in T-074.
 - next: T-080's manager review, then whichever Q6 task the manager releases.
+
+### 2026-11-26 · worker s-20261126-1605 — R1 (the contract and the other factor row)
+- changed: `docs/API.md` §4 — the sample payload now shows `seniority_note`, the `factors` rule says
+  what the flag is (a note about an absent input, not a seventh scored factor) and a new rule quotes
+  the sentence the page and the Markdown share. `apps/web/src/lib/report/view.ts` — the
+  `experience_fit` row now points at the same limitation when the level was not read
+  (*"Half of this comes from the title we could not read — see the seniority row."*); with a read
+  level it keeps the original wording. The web test asserts both cases.
+- verified:
+  - `cd apps/web && pnpm test` → `tests 126 / pass 126 / fail 0`; `pnpm lint`, `pnpm typecheck`,
+    `pnpm build` → all exit 0.
+  - `docker compose exec -T ai pytest -q tests/golden` → **PASS**, six metrics unchanged
+    (`score_stability 1.000`), baseline `golden-v2` untouched, `21 passed`.
+  - `docker compose exec -T -e AI_WORKER_API_KEY= -e AI_MANAGER_API_KEY= -e AI_JUDGE_API_KEY= ai
+    pytest -q` → `512 passed, 9 skipped in 70.25s`.
+  - `docker compose exec -T api pytest -q` → `90 passed in 16.93s`.
+  - `docker compose exec -T ai ruff check .` → `All checks passed!`; `ruff format --check .` →
+    `135 files already formatted`.
+  - `./scripts/check-drift.ps1` → `no drift`.
+  - the two degraded rows, probed against the built view model:
+    ```
+    Experience fit   50%  Half of this comes from the title we could not read — see the seniority row.
+    Seniority delta  not read  We could not read your title, so the score does not give you the benefit of the doubt.
+    ```
+- issues: none. Live-provider tests remain blocked by OpenRouter HTTP 402 credits, unchanged.
+- next: whichever Q6 task the manager releases.
 
 ## Blocker
 

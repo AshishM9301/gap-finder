@@ -144,20 +144,28 @@ test("an unread title is a limitation, not a level claimed about the candidate",
   );
 
   const seniority = rows.find((row) => row.label === "Seniority delta");
+  const experience = rows.find((row) => row.label === "Experience fit");
   assert.equal(rows.length, 6);
   assert.equal(seniority?.value, "not read");
   assert.equal(seniority?.detail, note);
+  // The other half of experience_fit came from the same blind spot (R1).
+  assert.match(experience?.detail ?? "", /title we could not read/);
 });
 
 test("a report whose title was read keeps the same six rows and wording", () => {
   const rows = factorRows(REPORT.factors);
   const seniority = rows.find((row) => row.label === "Seniority delta");
+  const experience = rows.find((row) => row.label === "Experience fit");
 
   assert.equal(rows.length, 6);
   assert.equal(seniority?.value, "0");
   assert.equal(
     seniority?.detail,
     "The title ladder: +1 under the job's level, -1 over it.",
+  );
+  assert.equal(
+    experience?.detail,
+    "1 when the years and level meet the job; shortfalls cost half each.",
   );
 });
 

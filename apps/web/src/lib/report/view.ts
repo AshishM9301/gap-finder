@@ -77,7 +77,11 @@ export function factorRows(
     {
       label: "Experience fit",
       value: percent(factors.experience_fit),
-      detail: "1 when the years and level meet the job; shortfalls cost half each.",
+      // T-080 R1: the missing half came from an input we could not read. The narrative is told the
+      // same thing; the static row must not leave the user to infer a shortfall that was never read.
+      detail: seniorityUnread
+        ? "Half of this comes from the title we could not read — see the seniority row."
+        : "1 when the years and level meet the job; shortfalls cost half each.",
     },
     {
       label: "Certificate gate",

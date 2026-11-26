@@ -226,6 +226,7 @@ written to `report.json`.
     "seniority_delta": 0,
     "cert_gate": 1.0
   },
+  "seniority_note": null,
   "matched": [
     {"skill": "postgresql", "jd_evidence": "…the exact JD line…", "doc_evidence": "…the exact document line…"}
   ],
@@ -257,7 +258,14 @@ written to `report.json`.
 Contract rules:
 - `score` is computed by code. `factors` always explains it.
 - `factors` carries the four scored components plus the two raw deltas `experience_fit` was derived
-  from (`experience_delta`, `seniority_delta`) — see `docs/PLAN.md` §5.
+  from (`experience_delta`, `seniority_delta`) — see `docs/PLAN.md` §5. When the candidate's level
+  could not be read, the payload's copy of `factors` also carries `seniority_unread: true`. It is a
+  note about an absent input, **not** a seventh scored factor: the six factors and the arithmetic
+  are unchanged, and `seniority_delta` is then the resolved worst case (+1), not a reading of the
+  candidate (T-079/T-080).
+- `seniority_note` is `null` when a level was read. When it was not, it carries the one sentence the
+  page and the Markdown download quote verbatim: *"We could not read your title, so the score does
+  not give you the benefit of the doubt."* (T-080).
 - every entry in `missing` has `jd_evidence` — a gap without evidence fails the gate.
 - `missing[].courses` may be empty when the catalogue has no entry; the gap is still reported.
 - `low_confidence: true` means the self-check gate did not pass. `failed_checks` says which.
