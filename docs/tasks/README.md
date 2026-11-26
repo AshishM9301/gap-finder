@@ -137,7 +137,7 @@ and can be switched back to at any time). **Quest file:** [Q7-local-model.md](..
 
 | ID | Task | Status | Owner | Depends | Brief |
 |---|---|---|---|---|---|
-| T-081 | The switchover: the live path uses the deterministic scan | [ ] | - | none | [T-081](T-081-the-switchover-the-live-path-uses-the-scan.md) |
+| T-081 | The switchover: the live path uses the deterministic scan | [>] | s-20261126-2006 | none | [T-081](T-081-the-switchover-the-live-path-uses-the-scan.md) |
 | T-082 | The provider layer speaks to a local OpenAI-compatible endpoint | [ ] | - | T-081 | [T-082](T-082-the-provider-layer-speaks-to-a-local-endpoint.md) |
 | T-083 | The late polish must not hold the worker | [ ] | - | T-071, T-082 | [T-083](T-083-the-late-polish-must-not-hold-the-worker.md) |
 

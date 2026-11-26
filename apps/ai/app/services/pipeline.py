@@ -39,7 +39,13 @@ from app.analysis.certs import catalogue_cert_terms
 from app.analysis.narrative import fallback_narrative, polish_narrative
 from app.catalog.models import SkillCatalog
 from app.chains.requirements import flag_signal
-from app.chains.support import Page, pages_from_documents, read_window
+from app.chains.support import (
+    Page,
+    ambiguous_span,
+    judgement_warning,
+    pages_from_documents,
+    read_window,
+)
 from app.core.config import get_settings
 from app.db.models import Analysis, LLMCall, Task
 from app.db.models import TaskReport as TaskReportRow
@@ -58,7 +64,7 @@ from app.parsers import (
 )
 from app.parsers.base import detect_sections
 from app.queue.models import Job
-from app.schemas.profile import CandidateProfile
+from app.schemas.profile import CandidateProfile, Skill
 from app.schemas.requirements import (
     CertificationRequirement,
     MinimumYears,
@@ -119,6 +125,31 @@ def _pasted_jd(text: str) -> list[Document]:
     ]
 
 
+def _triage_scan_skills(skills: list[Skill], full_text: str, warnings: list[str]) -> list[Skill]:
+    """T-066's triage on the scan's evidence, with its conservative policy (T-081 R1).
+
+    A scan reads a string, not a sentence: *"I have never used Terraform"* and *"Terraform is my
+    employer"* both contain the name. T-066 marks those spans with `ambiguous_span` (and its three
+    triggers plus the false friends) and drops a claim that is denied or cannot be judged. Without
+    a judgement call on the live path, "unanswered" is the honest verdict: the skill is **not**
+    counted as held, and the chain's own warning names it. Nothing changes for an ordinary sentence
+    — no ambiguous span, no warning, no dropped row.
+    """
+    kept: list[Skill] = []
+    for skill in skills:
+        ambiguous = ambiguous_span(full_text, skill.evidence.char_start, skill.evidence.char_end)
+        if ambiguous is not None:
+            # A negation word is the document's own denial; the other two triggers mean a rule
+            # cannot read the mention as a skill. Both are excluded and named with T-066's words.
+            reason = "negated" if ambiguous.trigger == "negation" else "unanswered"
+            warnings.append(
+                judgement_warning("skills", skill.name, ambiguous.trigger, reason=reason)
+            )
+            continue
+        kept.append(skill)
+    return kept
+
+
 def _scan_inputs(
     *,
     cv_text: str,
@@ -162,7 +193,10 @@ def _scan_inputs(
         profile = profile_from_scan(cv_scan)
     except ScanError as error:
         raise PipelineError(str(error)) from None
-    profile = profile.model_copy(update={"prompt_versions": {"profile": "scan"}})
+    # The scan cannot read a sentence. Reuse T-066's triage so a denied or unreadable claim is
+    # excluded and named instead of inflating the score as a held skill (T-081 R1).
+    skills = _triage_scan_skills(profile.skills, cv_text, warnings)
+    profile = profile.model_copy(update={"skills": skills, "prompt_versions": {"profile": "scan"}})
 
     sections = detect_sections(jd_window.text)
     skills: list[SkillRequirement] = []

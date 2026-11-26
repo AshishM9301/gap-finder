@@ -1,10 +1,10 @@
 # T-081 · The switchover: the live path uses the deterministic scan
 
-- status: ready
+- status: review
 - quest: Q7
 - depends: none
-- owner: -
-- updated: 2026-11-26 20:00
+- owner: s-20261126-2006
+- updated: 2026-11-26 20:06
 - files: apps/ai/app/services/pipeline.py, apps/ai/app/chains/profile.py, apps/ai/app/chains/requirements.py, apps/ai/tests/services/, apps/ai/tests/queue/, apps/ai/tests/golden/, docs/API.md, docs/ARCHITECTURE.md
 
 ## Goal
@@ -114,6 +114,8 @@ promise are untouched. **No extraction call appears in `llm_calls`.**
   deterministic scan, the event names and artefacts stay, the level hint is passed, and the no-years
   case fails with a fixed sentence (documented below). Golden and both suites pass; one unrelated
   Q7 local-model config test still fails.
+- 2026-11-26 s-20261126-2006: R1 — reused T-066's triage on the scan's profile skills so a denied
+  or unreadable claim is dropped and named instead of becoming a held skill; no model call added.
 
 ## Report
 
@@ -169,7 +171,39 @@ promise are untouched. **No extraction call appears in `llm_calls`.**
 - next: T-082 (the provider layer speaks to a local endpoint) and T-083 (the late polish must not
   hold the worker).
 
-## Blocker
+### 2026-11-26 · worker s-20261126-2006 — R1 (a denied claim is not a held skill)
+- changed: `apps/ai/app/services/pipeline.py` — `_triage_scan_skills()` reuses T-066's
+  `ambiguous_span` (negation / employer / title triggers, with the false friends) and
+  `judgement_warning` on the scan-built profile. A claim whose sentence a rule cannot read is
+  **excluded** and **named**, not counted as held. The mechanism is the conservative
+  drop-and-name policy — no judgement call is added anywhere on the live path, so the Q7 "no paid
+  provider" direction holds. A negation gets the "denies it" wording the page already knows how to
+  show (T-073 R1); the other triggers keep T-066's "did not resolve" wording. An ordinary sentence
+  changes nothing. `apps/ai/tests/services/test_scan_triage.py` (new) probes the manager's three CV
+  cases plus a clean one with no provider called at all.
+- verified:
+  - `docker compose exec -T ai pytest -q tests/services tests/queue tests/golden` → `62 passed`;
+    `tests/services` alone → `4 passed`.
+  - `docker compose exec -T ai pytest -q tests/golden` → **PASS**, six metrics unchanged, baseline
+    `golden-v2` untouched — no golden pair has an ambiguous span, so none of its numbers move.
+  - `docker compose exec -T -e AI_WORKER_API_KEY= -e AI_MANAGER_API_KEY= -e AI_JUDGE_API_KEY= ai
+    pytest -q` → `516 passed, 9 skipped, 1 failed` — the named Q7 registry failure, unchanged; no
+    new skips.
+  - `docker compose exec -T api pytest -q` → `90 passed in 17.69s`.
+  - `docker compose exec -T ai ruff check .` → `All checks passed!`; `ruff format --check .` →
+    `136 files already formatted`; `check-drift.ps1` → `no drift` (ai/worker rebuilt and recreated).
+  - the manager's three probes, against the rebuilt image:
+    ```
+    "I have never used Terraform."  -> ['python']              | Excluded 'terraform' ... denies it (negation).
+    "Terraform is my employer."     -> ['python']              | Excluded 'terraform' ... ambiguous sentence (employer) ...
+    "Built Terraform modules."      -> ['python', 'terraform'] | []
+    ```
+- issues: the one full-suite failure is the Q7 registry fact the manager named
+  (`test_the_judge_is_a_different_model_from_the_generator`: judge falls back to worker_fast and
+  the local `.env` gives both the same model). It is T-082's; `docs/quests/Q7-local-model.md` is not
+  in this task's file list, so the Q7 note was left to the manager. No extraction call was added —
+  the only model call on the live path remains the late narrative polish.
+- next: T-082, then T-083.
 
 ## Blocker
 
