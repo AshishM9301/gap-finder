@@ -13,7 +13,9 @@ from sqlalchemy import delete, select
 from app.analysis.report import REPORT_KEYS
 from app.catalog.models import SkillCatalog
 from app.catalog.seed import seed_catalog
-from app.db.models import Analysis, Decision, Task, TaskReport, TaskVerification
+from app.core.config import get_settings
+from app.db.models import Analysis, Decision, LLMCall, ScanDiagnostics, Task, TaskReport
+from app.db.models import TaskVerification
 from app.db.session import async_session_factory
 from app.queue.jobs import create_job
 from app.queue.models import Job, JobEvent
@@ -25,7 +27,7 @@ from app.schemas.profile import (
     YearsOfExperience,
 )
 from app.schemas.requirements import Requirements, SkillRequirement
-from app.services.pipeline import run_analysis_pipeline
+from app.services.pipeline import TOO_MANY_REQUIREMENTS, run_analysis_pipeline
 
 CV = "Python engineer with five years. Docker."
 JD = "We need Python and Kubernetes."
@@ -98,6 +100,8 @@ async def pipeline_job(tmp_path: Path) -> AsyncIterator[Job]:
 
     async with async_session_factory() as session:
         await session.execute(delete(Analysis).where(Analysis.job_id == job.id))
+        await session.execute(delete(LLMCall).where(LLMCall.job_id == job.id))
+        await session.execute(delete(ScanDiagnostics).where(ScanDiagnostics.job_id == job.id))
         await session.execute(delete(Decision).where(Decision.job_id == job.id))
         await session.execute(
             delete(TaskVerification).where(
@@ -311,3 +315,98 @@ async def test_a_second_run_leaves_one_report_row(
         )
 
     assert len(rows) == 1
+
+
+class _ForbiddenNarrativeModel:
+    """A model that fails the test loudly if the critical path asks it for prose (T-071)."""
+
+    model_name = "forbidden"
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def ainvoke(self, _messages):
+        self.calls += 1
+        raise AssertionError("the narrative must not run before the report ships")
+
+
+async def test_the_report_ships_without_a_narrative_call(
+    pipeline_job: Job,
+    tmp_path: Path,
+    migrated_schema: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async with async_session_factory() as session:
+        await seed_catalog(session)
+
+    monkeypatch.setattr("app.services.pipeline.extract_profile", _fake_profile)
+    monkeypatch.setattr("app.services.pipeline.extract_requirements", _fake_requirements)
+    forbidden = _ForbiddenNarrativeModel()
+    await process_job(
+        pipeline_job.id,
+        handler=partial(run_analysis_pipeline, data_dir=tmp_path, narrative_model=forbidden),
+        late_checks=False,
+    )
+
+    async with async_session_factory() as session:
+        job = await session.get(Job, pipeline_job.id)
+        analysis = await session.scalar(select(Analysis).where(Analysis.job_id == pipeline_job.id))
+        narrative_calls = list(
+            await session.scalars(
+                select(LLMCall).where(
+                    LLMCall.job_id == pipeline_job.id, LLMCall.step == "narrative"
+                )
+            )
+        )
+
+    assert job is not None and job.status == "done"
+    assert analysis is not None
+    assert forbidden.calls == 0
+    assert narrative_calls == []
+    # The fallback is not merely present: it reads the band the scorer computed.
+    assert "Moderate fit" in analysis.payload["fit_summary"]
+    assert analysis.fit_summary == analysis.payload["fit_summary"]
+    assert analysis.payload["tips"]
+
+
+async def test_a_pathological_jd_is_refused_before_the_match(
+    pipeline_job: Job,
+    tmp_path: Path,
+    migrated_schema: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async with async_session_factory() as session:
+        await seed_catalog(session)
+
+    limit = get_settings().ai_max_work_items_per_job
+
+    async def _too_many(db, *, job_id, documents, **kwargs) -> Requirements:
+        return Requirements(
+            skills=[
+                SkillRequirement(
+                    name="Python", required=True, evidence=_evidence(JD, "Python", "jd.txt")
+                )
+                for _ in range(limit + 1)
+            ],
+            min_years=None,
+            certifications=[],
+            prompt_versions={"requirements": "p1"},
+        )
+
+    monkeypatch.setattr("app.services.pipeline.extract_profile", _fake_profile)
+    monkeypatch.setattr("app.services.pipeline.extract_requirements", _too_many)
+
+    await process_job(
+        pipeline_job.id,
+        handler=partial(run_analysis_pipeline, data_dir=tmp_path, narrative_model=_NarrativeModel()),
+        late_checks=False,
+    )
+
+    async with async_session_factory() as session:
+        job = await session.get(Job, pipeline_job.id)
+        analysis = await session.scalar(select(Analysis).where(Analysis.job_id == pipeline_job.id))
+
+    assert job is not None
+    assert job.status == "failed"
+    assert job.error == TOO_MANY_REQUIREMENTS
+    assert analysis is None

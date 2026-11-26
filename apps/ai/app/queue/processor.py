@@ -10,7 +10,7 @@ import logging
 import uuid
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Self
 
@@ -25,7 +25,7 @@ from app.db.session import async_session_factory
 from app.events.writer import emit_event
 from app.queue.models import Job
 from app.queue.redis import redis_client
-from app.services.pipeline import PipelineError, run_analysis_pipeline
+from app.services.pipeline import PipelineError, run_late_checks, run_analysis_pipeline
 
 TERMINAL_STATUSES = frozenset({"done", "failed", "cancelled"})
 
@@ -41,6 +41,9 @@ class JobContext:
     db: AsyncSession
     redis: Redis
     job: Job
+    #: Models the handler wants the late pass to use (T-071). The real pipeline fills these from
+    #: its test seams; production leaves them empty and the late pass uses the registry.
+    late_models: dict[str, Any] = field(default_factory=dict)
 
     async def emit(
         self,
@@ -146,7 +149,9 @@ async def _finish_job(
     return bool(result.rowcount)
 
 
-async def process_job(job_id: uuid.UUID, *, handler: Handler | None = None) -> None:
+async def process_job(
+    job_id: uuid.UUID, *, handler: Handler | None = None, late_checks: bool = True
+) -> None:
     settings = get_settings()
     redis = redis_client()
 
@@ -181,6 +186,26 @@ async def process_job(job_id: uuid.UUID, *, handler: Handler | None = None) -> N
                             message="Analysis complete.",
                             payload={"progress_pct": 100},
                         )
+                        # T-071: the report is now served. The prose polish and the advisory verdict
+                        # run after this point — they are not on the user's clock. A late failure
+                        # never turns a finished job back into a failed one.
+                        if late_checks:
+                            try:
+                                await run_late_checks(
+                                    job_id,
+                                    narrative_model=context.late_models.get("narrative"),
+                                    critic_model=context.late_models.get("critic"),
+                                )
+                            except Exception as error:
+                                logger.warning(
+                                    "late_checks_failed job=%s error_class=%s",
+                                    job_id,
+                                    type(error).__name__,
+                                    extra={
+                                        "job_id": str(job_id),
+                                        "error_class": type(error).__name__,
+                                    },
+                                )
                 except Exception as error:
                     failed_step = job.step
                     error_class = type(error).__name__

@@ -3,7 +3,9 @@
 import uuid
 
 from langchain_core.messages import AIMessage
+from sqlalchemy import delete, select
 
+from app.db.models import LLMCall
 from app.db.session import async_session_factory
 from app.evaluation import CriticVerdict, critique, facts_for_critic
 from app.llm.registry import model_for
@@ -69,6 +71,28 @@ async def test_an_unparseable_verdict_is_none() -> None:
         )
 
     assert verdict is None
+
+
+async def test_the_critic_records_its_own_ledger_row(migrated_schema: None) -> None:
+    job_id = uuid.uuid4()
+    async with async_session_factory() as session:
+        verdict = await critique(
+            session,
+            job_id=job_id,
+            report=REPORT,
+            model=_Judge('{"verdict": "accept", "rationale": "Consistent."}'),
+        )
+
+    async with async_session_factory() as session:
+        row = await session.scalar(select(LLMCall).where(LLMCall.job_id == job_id))
+        await session.execute(delete(LLMCall).where(LLMCall.job_id == job_id))
+        await session.commit()
+
+    assert verdict is not None
+    assert row is not None
+    assert row.step == "critic"
+    assert row.role == "judge"
+    assert row.model == "fake-judge"
 
 
 def test_the_critic_does_not_see_the_evidence_text() -> None:

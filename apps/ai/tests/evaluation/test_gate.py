@@ -9,6 +9,7 @@ from app.analysis.store import write_analysis
 from app.db.models import Analysis
 from app.db.session import async_session_factory
 from app.evaluation import CriticVerdict, GateContext, repair_catalogue, run_gate
+from app.evaluation.gate import apply_critic
 from app.scoring import recompute_score
 
 CATALOGUE = [
@@ -238,6 +239,24 @@ async def test_the_row_carries_the_doubt(migrated_schema: None) -> None:
     assert row.low_confidence is True
     assert row.failed_checks == ["evidence"]
     assert row.payload["failed_checks"] == ["evidence"]
+
+
+def test_the_late_critic_only_appends_the_badge() -> None:
+    report = _report()
+    numbers = json.dumps(
+        {key: report[key] for key in ("score", "band", "factors")}, sort_keys=True
+    )
+    reject = CriticVerdict(verdict="reject", rationale="The prose overstates the fit.")
+
+    assert apply_critic(report, reject) == ["critic"]
+    assert json.dumps({key: report[key] for key in ("score", "band", "factors")}, sort_keys=True) == (
+        numbers
+    )
+    assert apply_critic({"failed_checks": ["evidence"]}, reject) == ["evidence", "critic"]
+    assert apply_critic({"failed_checks": ["critic"]}, reject) == ["critic"]
+    assert apply_critic(
+        {"failed_checks": []}, CriticVerdict(verdict="accept", rationale="Fine.")
+    ) == []
 
 
 async def test_the_gate_does_not_leak_report_content() -> None:

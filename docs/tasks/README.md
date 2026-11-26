@@ -104,7 +104,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 | T-068 | One structured JD call: the complete requirement list | [x] | - | T-064 | [T-068](T-068-one-structured-jd-call.md) |
 | T-069 | The re-recorded golden dataset and the baseline | [x] | - | T-075, T-076, T-077, T-078, T-079 | [T-069](T-069-the-re-recorded-golden-dataset.md) |
 | T-070 | The honest ops page and the loader | [x] | - | T-064 | [T-070](T-070-the-honest-ops-page-and-the-loader.md) |
-| T-071 | The fast path: the narrative, `manager_fast`, the critique | [ ] | - | T-068 | [T-071](T-071-the-fast-path.md) |
+| T-071 | The fast path: the narrative, `manager_fast`, the critique | [>] | s-20261126-0926 | T-068 | [T-071](T-071-the-fast-path.md) |
 | T-072 | The page must say what was not read | [ ] | - | T-063 | [T-072](T-072-the-page-must-say-what-was-not-read.md) |
 | T-073 | The report says how strongly a match is supported | [ ] | - | T-066 | [T-073](T-073-the-report-says-how-strongly-a-match-is-supported.md) |
 | T-074 | A requirement listed twice must not be counted twice | [ ] | - | T-065 | [T-074](T-074-a-requirement-listed-twice-must-not-be-counted-twice.md) |

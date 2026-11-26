@@ -34,6 +34,27 @@ def test_roles_resolve_to_the_configured_models() -> None:
     assert registry.model_for("worker_fast").model_name == "deepseek-flash"
 
 
+def test_manager_fast_uses_the_configured_fast_model() -> None:
+    registry = ModelRegistry(_settings())
+    fast = registry.model_for("manager_fast")
+
+    assert fast.model_name == "MiniMax-M3"
+    assert fast.base_url == "https://api.minimax.io/v1"
+    assert registry.describe("manager_fast") == {
+        "role": "manager_fast",
+        "provider": "minimax",
+        "model": "MiniMax-M3",
+        "base_url": "https://api.minimax.io/v1",
+    }
+
+
+def test_manager_fast_falls_back_to_the_manager_when_unset() -> None:
+    registry = ModelRegistry(_settings(ai_manager_fast_model=""))
+
+    assert registry.model_for("manager_fast").model_name == "MiniMax-M3.1-Flash"
+    assert registry.describe("manager_fast")["model"] == "MiniMax-M3.1-Flash"
+
+
 def test_manager_uses_the_minimax_base_url_not_openai() -> None:
     manager = ModelRegistry(_settings()).model_for("manager")
 
@@ -88,11 +109,19 @@ def test_key_never_appears_in_repr_logs_or_describe(
     registry = ModelRegistry(_settings(ai_manager_api_key=secret))
     manager = registry.model_for("manager")
     described = registry.describe("manager")
+    fast = registry.model_for("manager_fast")
+    described_fast = registry.describe("manager_fast")
 
     assert secret not in repr(manager)
     assert secret not in str(manager)
     assert secret not in caplog.text
     assert secret not in repr(described)
+    assert secret not in repr(fast)
+    assert secret not in str(fast)
+    assert secret not in repr(described_fast)
     assert "model_configured" in caplog.text
     assert described["role"] == "manager"
     assert described["provider"] == "minimax"
+    assert described_fast["role"] == "manager_fast"
+    assert described_fast["provider"] == "minimax"
+    assert described_fast["model"] == "MiniMax-M3"

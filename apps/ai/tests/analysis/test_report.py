@@ -4,6 +4,7 @@ import json
 import uuid
 
 import httpx
+import pytest
 from langchain_core.messages import AIMessage
 from sqlalchemy import delete, select
 
@@ -16,6 +17,7 @@ from app.analysis import (
     write_analysis,
     write_narrative,
 )
+from app.analysis.narrative import fallback_narrative
 from app.analysis.report import REPORT_KEYS
 from app.catalog.seed import build_catalog
 from app.db.models import Analysis
@@ -589,6 +591,36 @@ async def test_the_model_writes_the_narrative() -> None:
 
     assert narrative.fit_summary == "You are close."
     assert narrative.tips == ["Learn Kubernetes."]
+
+
+async def test_the_narrative_asks_for_the_fast_manager(monkeypatch: pytest.MonkeyPatch) -> None:
+    captured: dict[str, str] = {}
+
+    async def fake_call_model(_db, *, role, step, **_kwargs):
+        captured["role"] = role
+        captured["step"] = step
+        return AIMessage(
+            content='{"fit_summary": "Fast and plain.", "tips": ["One."]}',
+            usage_metadata={"input_tokens": 1, "output_tokens": 1, "total_tokens": 2},
+        )
+
+    monkeypatch.setattr("app.analysis.narrative.call_model", fake_call_model)
+    narrative = await _narrative(None)
+
+    assert captured == {"role": "manager_fast", "step": "narrative"}
+    assert narrative.fit_summary == "Fast and plain."
+
+
+@pytest.mark.parametrize(
+    ("band", "expected"),
+    [("strong", "Strong fit"), ("moderate", "Moderate fit"), ("weak", "Weak fit")],
+)
+def test_the_fallback_is_band_aware_and_non_empty(band: str, expected: str) -> None:
+    narrative = fallback_narrative(band=band, gaps=["Kubernetes"], certifications=[])
+
+    assert expected in narrative.fit_summary
+    assert narrative.fit_summary
+    assert narrative.tips
 
 
 async def test_a_broken_narrative_falls_back_without_lying() -> None:

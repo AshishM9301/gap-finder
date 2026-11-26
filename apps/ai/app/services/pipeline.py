@@ -11,7 +11,8 @@ from pathlib import Path
 from typing import Any
 
 from langchain_core.documents import Document
-from sqlalchemy import select
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.manager import apply_decision, verify_task
 from app.agents.schemas import (
@@ -33,16 +34,18 @@ from app.analysis import (
     certification_report,
     seniority_delta,
     write_analysis,
-    write_narrative,
 )
+from app.analysis.narrative import fallback_narrative, polish_narrative
 from app.catalog.models import SkillCatalog
 from app.chains.profile import extract_profile
 from app.chains.requirements import extract_requirements
 from app.chains.support import pages_from_documents
 from app.core.config import get_settings
-from app.db.models import Task
+from app.db.models import Analysis, LLMCall, Task
 from app.db.models import TaskReport as TaskReportRow
+from app.db.session import async_session_factory
 from app.evaluation import GateContext, critique, repair_catalogue, run_gate
+from app.evaluation.gate import apply_critic
 from app.llm.registry import model_for
 from app.matching import Canonicaliser, build_match_table
 from app.observability.usage import record_scan_diagnostics
@@ -62,6 +65,11 @@ MARKDOWN_MIME = "text/markdown"
 
 class PipelineError(RuntimeError):
     """A user-safe failure. The message never contains the document or the JD text."""
+
+
+#: A JD with hundreds of requirements is a pathological input, not a big document: each item is
+#: deterministic work, so the model-call budget cannot bound it. Refuse it with a fixed sentence.
+TOO_MANY_REQUIREMENTS = "This job description lists too many requirements to analyse."
 
 
 def _mime_for_suffix(path: Path) -> str:
@@ -115,12 +123,16 @@ async def run_analysis_pipeline(
     profile_model=None,
     requirements_model=None,
     narrative_model=None,
+    critic_model=None,
 ) -> None:
     settings = get_settings()
     root = Path(data_dir or settings.data_dir)
     job: Job = context.job
     writer = ArtifactWriter(root / "artifacts")
     attempt = max(1, job.attempt)
+    # The worker runs these **after** the report has been served (T-071). Tests inject their own;
+    # production leaves them empty and the late pass uses the configured manager_fast/judge.
+    context.late_models = {"narrative": narrative_model, "critic": critic_model}
 
     document_path, document_mime = _resolve_upload(root, job.session_id, job.document_id)
 
@@ -207,6 +219,10 @@ async def run_analysis_pipeline(
         documents=jd_documents,
         model=requirements_model,
     )
+    # The model-call budget guards a runaway retry loop; deterministic work needs its own cap,
+    # or a JD with 500 requirements asks for 500 scans without ever spending a token (T-071).
+    if len(requirements.skills) > settings.ai_max_work_items_per_job:
+        raise PipelineError(TOO_MANY_REQUIREMENTS)
     requirements_artifact = writer.write(
         job.id,
         kind="extracted-requirements",
@@ -306,16 +322,12 @@ async def run_analysis_pipeline(
 
     worker_model = getattr(model_for("worker"), "model_name", "")
     manager_model = getattr(model_for("manager"), "model_name", "")
-    narrative = await write_narrative(
-        context.db,
-        job_id=job.id,
-        score=scored.score,
+    # T-071: the report ships the deterministic read. The model's prose is a late polish that runs
+    # after the job is done, so no narrative call is on the user's clock.
+    narrative = fallback_narrative(
         band=scored.band,
-        factors=scored.factors.model_dump(),
         gaps=[row.display_name for row in match_table.missing if row.required],
-        unmapped=[row.text for row in match_table.unmapped if row.side == "requirement"],
         certifications=certifications.entries,
-        model=narrative_model,
     )
     plan = build_learning_plan(table=match_table, catalogue_rows=catalogue_rows)
     payload = build_report(
@@ -334,16 +346,13 @@ async def run_analysis_pipeline(
         warnings=[*profile.warnings, *requirements.warnings],
     )
 
-    # The self-check gate: six checks, one repair, then the doubt made visible (T-035).
+    # The self-check gate: six checks, one repair, then the doubt made visible (T-035). The critic
+    # is **not** here any more: it is advisory and can only add a badge, so it runs late (T-071).
     gate = await run_gate(
         payload,
         context=GateContext(catalogue_rows=catalogue_rows, table=match_table),
         repair=partial(repair_catalogue, catalogue_rows=catalogue_rows),
-        critic=(
-            (lambda report: critique(context.db, job_id=job.id, report=report))
-            if settings.judge_is_configured
-            else None
-        ),
+        critic=None,
     )
     payload = dict(gate.report)
     payload["low_confidence"] = gate.low_confidence
@@ -461,3 +470,97 @@ async def run_analysis_pipeline(
             "artifacts": len(artifacts),
         },
     )
+
+
+async def _drop_late_rows(db: AsyncSession, job_id: uuid.UUID) -> None:
+    """The session was purged while a late call was in flight: take the late ledger rows with it.
+
+    The purge deletes `llm_calls` in its own transaction; a row inserted after that delete would
+    otherwise outlive the document it describes (`AGENTS.md` §2.7). This is the same cleanup,
+    scoped to the two steps this late pass owns.
+    """
+    await db.execute(
+        delete(LLMCall).where(LLMCall.job_id == job_id, LLMCall.step.in_(("narrative", "critic")))
+    )
+    await db.commit()
+
+
+async def run_late_checks(
+    job_id: uuid.UUID,
+    *,
+    narrative_model: Any = None,
+    critic_model: Any = None,
+) -> None:
+    """The post-response pass (T-071): polish the prose, then record the advisory verdict.
+
+    The worker calls this after the job is `done` and the report has been served, so neither call
+    is on the user's clock. It may change `fit_summary`, `tips`, `low_confidence` and
+    `failed_checks` — never the score, the band or a factor (`AD-006`). Both calls are optional: a
+    missing manager key leaves the fallback prose, and an unconfigured judge leaves the gate's
+    verdict as it was.
+    """
+    settings = get_settings()
+    async with async_session_factory() as db:
+        job = await db.scalar(select(Job).where(Job.id == job_id))
+        if job is None or job.status != "done":
+            return
+        analysis = await db.scalar(select(Analysis).where(Analysis.job_id == job_id))
+        if analysis is None:
+            return
+        payload = dict(analysis.payload or {})
+
+        if narrative_model is not None or settings.ai_manager_api_key:
+            narrative = await polish_narrative(
+                db,
+                job_id=job_id,
+                score=float(payload["score"]),
+                band=str(payload["band"]),
+                factors=dict(payload["factors"]),
+                gaps=[
+                    str(entry.get("requirement") or entry.get("skill") or "")
+                    for entry in payload.get("missing", [])
+                    if entry.get("required")
+                ],
+                unmapped=[
+                    str(entry.get("text") or "")
+                    for entry in payload.get("unmapped", [])
+                    if entry.get("side") == "requirement"
+                ],
+                certifications=list(payload.get("certs_required", [])),
+                model=narrative_model,
+                role="manager_fast",
+            )
+            if narrative is not None:
+                # The report may have been purged while the model answered: never resurrect it.
+                current = await db.scalar(select(Analysis).where(Analysis.job_id == job_id))
+                if current is None:
+                    await _drop_late_rows(db, job_id)
+                    return
+                if (
+                    narrative.fit_summary != payload.get("fit_summary")
+                    or list(narrative.tips) != list(payload.get("tips") or [])
+                ):
+                    payload["fit_summary"] = narrative.fit_summary
+                    payload["tips"] = list(narrative.tips)
+                    current.fit_summary = narrative.fit_summary
+                    current.tips = list(narrative.tips)
+                    current.payload = payload
+                    await db.commit()
+
+        # The gate only consults the critic on a clean check list; keep that rule late too.
+        if not payload.get("failed_checks") and (
+            critic_model is not None or settings.judge_is_configured
+        ):
+            verdict = await critique(db, job_id=job_id, report=payload, model=critic_model)
+            failed = apply_critic(payload, verdict)
+            if failed != list(payload.get("failed_checks") or []):
+                current = await db.scalar(select(Analysis).where(Analysis.job_id == job_id))
+                if current is None:
+                    await _drop_late_rows(db, job_id)
+                    return
+                payload["failed_checks"] = failed
+                payload["low_confidence"] = bool(failed)
+                current.failed_checks = failed
+                current.low_confidence = bool(failed)
+                current.payload = payload
+                await db.commit()

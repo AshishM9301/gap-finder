@@ -8,7 +8,7 @@ success or failure. Neither the key nor user content ever enters a row or a log 
 from collections.abc import Callable, Sequence
 from decimal import Decimal
 from time import perf_counter
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 from uuid import UUID
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
@@ -35,17 +35,24 @@ def chat_model_for(role: Role) -> ChatModel:
     return model_for(role)
 
 
+RowRole = Literal["manager", "worker", "judge"]
+
+
 def provider_for(role: Role) -> str:
-    if role == "manager":
+    if role in ("manager", "manager_fast"):
         return "minimax"
     if role == "judge" and get_settings().judge_is_configured:
         return "custom"
     return "deepseek"
 
 
-def row_role(role: Role) -> str:
-    """`llm_calls.role` is the database vocabulary: manager | worker | judge."""
-    if role == "manager":
+def row_role(role: Role) -> RowRole:
+    """`llm_calls.role` is the database vocabulary: manager | worker | judge.
+
+    `manager_fast` is a **manager** call: it is the cheap MiniMax, not a worker, and the price
+    table keys on the ledger's role (`AD-008`).
+    """
+    if role in ("manager", "manager_fast"):
         return "manager"
     if role == "judge":
         return "judge"
@@ -195,7 +202,7 @@ async def call_model(
         model=_model_name(model, factory, active_role),
         input_tokens=input_tokens,
         output_tokens=output_tokens,
-        cost_usd=estimate_cost(active_role, input_tokens, output_tokens),
+        cost_usd=estimate_cost(row_role(active_role), input_tokens, output_tokens),
         latency_ms=int((perf_counter() - started) * 1000),
         ok=True,
         error=None,

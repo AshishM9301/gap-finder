@@ -15,9 +15,9 @@ from app.llm.reasoning import ReasoningPreservingChatOpenAI
 
 logger = logging.getLogger(__name__)
 
-Role = Literal["manager", "worker", "worker_fast", "judge"]
+Role = Literal["manager", "manager_fast", "worker", "worker_fast", "judge"]
 
-_ROLES: tuple[Role, ...] = ("manager", "worker", "worker_fast", "judge")
+_ROLES: tuple[Role, ...] = ("manager", "manager_fast", "worker", "worker_fast", "judge")
 
 # Never sent anywhere: no model call happens in this task. It exists so a fresh clone with empty
 # keys can still build the registry (and therefore /health) instead of crashing at import.
@@ -67,22 +67,33 @@ class ModelRegistry:
         }
 
     def _provider(self, role: Role) -> str:
-        if role == "manager":
+        if role in ("manager", "manager_fast"):
             return "minimax"
         if role == "judge" and self._settings.judge_is_configured:
             return "custom"
         return "deepseek"
 
+    def _manager_client(self, model: str) -> ProviderChatModel:
+        return self._client(
+            base_url=self._settings.ai_manager_base_url,
+            api_key=self._settings.ai_manager_api_key,
+            model=model,
+            reasoning_effort=self._settings.ai_manager_reasoning_effort,
+            # MiniMax-M3.1-Flash always thinks; M3.1-Flash rejects thinking:disabled.
+            extra_body=None,
+        )
+
     def _build(self, role: Role) -> ProviderChatModel:
         if role == "manager":
-            return self._client(
-                base_url=self._settings.ai_manager_base_url,
-                api_key=self._settings.ai_manager_api_key,
-                model=self._settings.ai_manager_model,
-                reasoning_effort=self._settings.ai_manager_reasoning_effort,
-                # MiniMax-M3.1-Flash always thinks; M3.1-Flash rejects thinking:disabled.
-                extra_body=None,
-            )
+            return self._manager_client(self._settings.ai_manager_model)
+
+        if role == "manager_fast":
+            # T-071: the narrative's polish runs on the cheap manager when one is configured.
+            # An empty setting means "use the manager" — the registry never invents a model.
+            fast = self._settings.ai_manager_fast_model.strip()
+            if not fast:
+                return self._build("manager")
+            return self._manager_client(fast)
 
         if role in ("worker", "worker_fast"):
             model = (

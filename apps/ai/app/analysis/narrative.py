@@ -1,8 +1,12 @@
-"""The report's prose: `fit_summary` and `tips`, written by the manager about the computed facts.
+"""The report's prose: `fit_summary` and `tips`, written about the computed facts.
+
+The report ships with a **deterministic, band-aware read** (`fallback_narrative`, T-071): the model
+never gates it. The nicer prose is a late polish on `manager_fast` (`polish_narrative`), run by the
+worker after the report has been served. `write_narrative` keeps the model-or-fallback shape for
+callers that want it.
 
 The model never sees the document and never computes a number: it is handed the score, the band, the
-factors and the gap names, and it writes about them. A failed or unusable call falls back to a
-deterministic, band-aware sentence — the report must not die because the prose did.
+factors and the gap names, and it writes about them (`AD-006`).
 """
 
 import json
@@ -14,6 +18,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.llm.caller import ChatModel, call_model
+from app.llm.registry import Role
 
 NARRATIVE_SYSTEM_PROMPT = """You write a short, plain-language read of a candidate's fit.
 
@@ -63,7 +68,10 @@ def facts_for_prompt(
     return "\n".join(lines)
 
 
-def _fallback(*, band: str, gaps: list[str], certifications: list[dict[str, Any]]) -> Narrative:
+def fallback_narrative(
+    *, band: str, gaps: list[str], certifications: list[dict[str, Any]]
+) -> Narrative:
+    """The prose that ships with the report: deterministic, band-aware, no model call."""
     if band == "strong":
         summary = (
             "Strong fit: the required skills are covered and the experience lines up with what the "
@@ -99,6 +107,57 @@ def _parse(content: Any) -> Narrative:
     return Narrative.model_validate(payload)
 
 
+async def _ask(
+    db: AsyncSession,
+    *,
+    job_id: Any,
+    facts: str,
+    model: ChatModel | None,
+    role: Role,
+) -> Narrative:
+    message = await call_model(
+        db,
+        job_id=job_id,
+        role=role,
+        step="narrative",
+        messages=[SystemMessage(content=NARRATIVE_SYSTEM_PROMPT), HumanMessage(content=facts)],
+        client_factory=(lambda _role: model) if model is not None else None,
+    )
+    return _parse(message.content)
+
+
+async def polish_narrative(
+    db: AsyncSession,
+    *,
+    job_id: Any,
+    score: float,
+    band: str,
+    factors: dict[str, Any],
+    gaps: list[str],
+    unmapped: list[str],
+    certifications: list[dict[str, Any]],
+    model: ChatModel | None = None,
+    role: Role = "manager_fast",
+) -> Narrative | None:
+    """The late pass: the model's prose, or `None` when it could not answer.
+
+    No fallback is returned here. The report already shipped the deterministic read, so a failed
+    polish must leave it alone rather than write a second deterministic one.
+    """
+    facts = facts_for_prompt(
+        score=score,
+        band=band,
+        factors=factors,
+        gaps=gaps,
+        unmapped=unmapped,
+        certifications=certifications,
+    )
+    try:
+        return await _ask(db, job_id=job_id, facts=facts, model=model, role=role)
+    except Exception:
+        return None
+
+
 async def write_narrative(
     db: AsyncSession,
     *,
@@ -110,26 +169,21 @@ async def write_narrative(
     unmapped: list[str],
     certifications: list[dict[str, Any]],
     model: ChatModel | None = None,
+    role: Role = "manager_fast",
 ) -> Narrative:
-    """Ask the manager for the prose; fall back to a deterministic read if it cannot answer."""
-    facts = facts_for_prompt(
+    """The model's prose, falling back to the deterministic read if it cannot answer."""
+    narrative = await polish_narrative(
+        db,
+        job_id=job_id,
         score=score,
         band=band,
         factors=factors,
         gaps=gaps,
         unmapped=unmapped,
         certifications=certifications,
+        model=model,
+        role=role,
     )
-
-    try:
-        message = await call_model(
-            db,
-            job_id=job_id,
-            role="manager",
-            step="narrative",
-            messages=[SystemMessage(content=NARRATIVE_SYSTEM_PROMPT), HumanMessage(content=facts)],
-            client_factory=(lambda _role: model) if model is not None else None,
-        )
-        return _parse(message.content)
-    except Exception:
-        return _fallback(band=band, gaps=gaps, certifications=certifications)
+    if narrative is not None:
+        return narrative
+    return fallback_narrative(band=band, gaps=gaps, certifications=certifications)

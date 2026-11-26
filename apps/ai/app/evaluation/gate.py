@@ -21,6 +21,18 @@ def _norm(text: Any) -> str:
     return re.sub(r"[^a-z0-9]+", " ", str(text).casefold()).strip()
 
 
+def apply_critic(report: dict[str, Any], verdict: CriticVerdict | None) -> list[str]:
+    """The critic's only power: append `"critic"` to the failed checks (T-071).
+
+    The late pass calls this **after** the report has shipped. A reject can add the badge and make
+    the doubt visible; it can never change a score, a band, a factor or a check name.
+    """
+    failed = list(report.get("failed_checks") or [])
+    if verdict is not None and verdict.verdict == "reject" and "critic" not in failed:
+        failed.append("critic")
+    return failed
+
+
 @dataclass
 class GateResult:
     report: dict[str, Any]

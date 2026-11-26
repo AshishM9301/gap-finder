@@ -46,8 +46,12 @@ class Settings(BaseSettings):
     ai_embedding_model: str = ""
     ai_embedding_dim: int = 1536
 
-    # budget guards
+    # budget guards. The model-call cap is the runaway-retry guard now that the extraction is on
+    # its way to deterministic code: a normal job spends a handful of calls, so hitting the cap
+    # means a loop, not a big document (T-071). The work-item cap bounds the deterministic work a
+    # pathological JD can ask for (500 requirements must not mean 500 scans).
     ai_max_model_calls_per_job: int = 12
+    ai_max_work_items_per_job: int = 200
     ai_max_tool_calls_per_job: int = 8
 
     # extraction chains (T-029c): total attempts, so 2 = one repair pass. 1 disables the retry.
