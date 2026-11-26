@@ -1,10 +1,10 @@
 # T-074 · A requirement listed twice must not be counted twice
 
-- status: review
+- status: done
 - quest: Q6
 - depends: T-065
 - owner: s-20261126-1528
-- updated: 2026-11-26 15:28
+- updated: 2026-11-26 17:00
 - files: apps/ai/app/matching/matcher.py, apps/ai/app/matching/models.py, apps/ai/app/chains/requirements.py, apps/ai/app/queue/processor.py, apps/ai/app/services/pipeline.py, apps/ai/tests/matching/test_matcher.py, apps/ai/tests/chains/test_requirements.py, apps/ai/tests/analysis/test_wiring.py, apps/ai/tests/evaluation/test_gate.py
 
 ## Goal
@@ -201,6 +201,37 @@ not the model's repetitions.
 ## Manager diagnosis
 
 ## Manager review
+
+### 2026-11-26 · manager s-20261126-1700 — rework R2 verified; **accepted**
+
+**Every box was re-run by the manager**, on the worker's commit:
+
+- [x] `docker compose exec -T ai ruff check .` → **`All checks passed!`** ✓
+- [x] `docker compose exec -T ai ruff format --check .` → **`134 files already formatted`** ✓ — the
+      last hunk is gone ✓, and the tree is **green for CI** ✓ ✓
+- [x] `docker compose exec -T -e AI_MANAGER_API_KEY= -e AI_WORKER_API_KEY= -e AI_JUDGE_API_KEY= ai
+      pytest -q` → **`507 passed, 9 skipped`** ✓ (one run showed the **known flaky** queue-lease
+      clock test ✗ — it passes alone ✓ (`1 passed in 3.29s`) and the suite passes on the re-run ✓
+      ✓; it is the same flake the manager has now seen three times ✓, and it is **not** in this
+      task's files ✓)
+- [x] `docker compose exec -T ai pytest -q tests/golden` → **PASS** ✓ — `match_recall` 1.000 ✓,
+      `match_precision` 1.000 ✓, `citation_correctness` 1.000 ✓, `label_agreement` 0.909 ✓,
+      `checks_agreement` 1.000 ✓, `score_stability` 1.000 ✓, the baseline `golden-v2` untouched ✓
+- [x] `docker compose exec -T api pytest -q` → **`89 passed in 16.00s`** ✓
+- [x] `scripts/check-drift.ps1` → `no drift: every service runs the repository's code` ✓
+- [x] **the de-duplication, the counts, the partition, the once-only warning and the honest wording**
+      ✓ — the manager's own probe, unchanged: the unique rows `['Python', 'Docker', 'K8s']` ✓,
+      matched **1** / missing **1** ✓, `requirement_count` **2** ✓, the partition holds ✓, two
+      unnameable questions stay two ✓, and the warnings read:
+      ```
+      "Listed this requirement more than once in the job description, as 'Python', 'python'; counted it once."
+      "Listed 'Docker' twice in the job description; counted it once."
+      "Listed this requirement more than once in the job description, as 'K8s', 'Kubernetes'; counted it once."
+      ```
+      ✓ — every one of them **true** ✓ ✓.
+
+**Accepted.** A requirement listed twice is **one** row ✓, the repetition is **named** ✓, and the
+tree is **lint-clean and format-clean** again ✓ — so the CI gate is green ✓ ✓.
 
 ### 2026-11-26 · manager s-20261126-1655 — the rework is right; one format hunk of T-071's is left → rework (R2)
 

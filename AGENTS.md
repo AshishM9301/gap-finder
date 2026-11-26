@@ -708,6 +708,14 @@ gap-finder/
   (`app/services/pipeline.py` ✓ — T-071's late-pass block ✓, pure reflow ✓): the worker reported it
   and left it alone ✓ (per your direction ✓), and the manager **amends** the scope ✓ rather than
   re-split a task for three lines ✓ ✓.
+  **T-074** is **done** (accepted 2026-11-26 after two reworks): a requirement listed twice is
+  **one row** ✓ (the first row wins ✓, the canonical name is the identity ✓, two *different*
+  unnameable questions stay two ✓), the **counts follow** ✓ (matched 1 / missing 1 ✓, not 2/2 ✓),
+  the repetition is **named** ✓ and the name is **true in every case** ✓ (*"listed more than once, as
+  'K8s', 'Kubernetes'"* ✓ — the same spelling repeated still says *"twice"* ✓), the warning appears
+  **exactly once** ✓ (the chain owns it ✓, the matcher is a silent safety net ✓), the four buckets
+  stay a **partition** ✓, and the tree is **lint-clean and format-clean** again ✓ — so the **CI gate
+  is green** ✓ ✓.
 - **Q3 · Matching & score is complete** (`docs/quests/Q3-matching-and-score.md`): **T-030** (the
   skill catalogue) → **T-030b** (the course and certification coverage) → **T-030c** (the missing
   common skills) → **T-031** (canonicalisation + the matcher) → **T-032** (the score) → **T-033**

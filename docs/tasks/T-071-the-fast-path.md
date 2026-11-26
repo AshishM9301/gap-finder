@@ -222,5 +222,7 @@ stands ✓ (the suite passes against the rebuilt image ✓: 500 passed, 9 skippe
 `docker compose exec -T ai ruff check .` ✓).
 
 **The fix lands in T-074's rework** ✓ (the manager's ruling ✓ — the task in flight, three lines of
-work, and the build is red now ✓). This note is here so the record is not wrong twice ✓.
+work, and the build is red now ✓). **It has landed** ✓ (T-074's R2, accepted 2026-11-26 ✓): the
+tree is `ruff check .` **clean** ✓ and `ruff format --check .` **clean** ✓ ✓ — so the CI gate is
+green ✓ ✓. This note is here so the record is not wrong twice ✓.
 

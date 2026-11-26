@@ -57,7 +57,7 @@ scorer, the bands or the gate's six checks.
 | T-073 | The report says how strongly a match is supported | done | T-066 |
 | T-067 | The flag reconciliation: two signals, one verdict | done | T-068 |
 | T-068 | One structured JD call: the complete requirement list | done | T-064 |
-| T-074 | A requirement listed twice must not be counted twice | ready | T-065 |
+| T-074 | A requirement listed twice must not be counted twice | done | T-065 |
 | T-075 | A certification's evidence must carry its date | done | T-064 |
 | T-076 | A certification's issuer must not become a skill | done | T-064 |
 | T-077 | A certification we cannot name must be named, never counted as held | done | T-064, T-065 |
