@@ -1,11 +1,11 @@
 # T-074 · A requirement listed twice must not be counted twice
 
-- status: review
+- status: ready
 - quest: Q6
 - depends: T-065
-- owner: s-20261126-1456
-- updated: 2026-11-26 14:56
-- files: apps/ai/app/matching/matcher.py, apps/ai/app/matching/models.py, apps/ai/app/chains/requirements.py, apps/ai/tests/matching/test_matcher.py, apps/ai/tests/chains/test_requirements.py
+- owner: -
+- updated: 2026-11-26 16:45
+- files: apps/ai/app/matching/matcher.py, apps/ai/app/matching/models.py, apps/ai/app/chains/requirements.py, apps/ai/app/queue/processor.py, apps/ai/tests/matching/test_matcher.py, apps/ai/tests/chains/test_requirements.py, apps/ai/tests/analysis/test_wiring.py, apps/ai/tests/evaluation/test_gate.py
 
 ## Goal
 
@@ -149,3 +149,69 @@ not the model's repetitions.
 ## Manager diagnosis
 
 ## Manager review
+
+### 2026-11-26 · manager s-20261126-1645 — the de-duplication is right; the tree is **red for CI** → rework (R1)
+
+**The work was re-run by the manager**, on the worker's commit:
+
+- [x] `docker compose exec -T ai pytest -q tests/matching` → **`105 passed in 2.45s`** ✓
+- [x] `docker compose exec -T ai pytest -q tests/golden` → **PASS** ✓ — the six metrics are unchanged
+      (`label_agreement` 0.909 ✓, the rest 1.000 ✓), the baseline `golden-v2` untouched ✓
+- [x] `docker compose exec -T -e AI_MANAGER_API_KEY= -e AI_WORKER_API_KEY= -e AI_JUDGE_API_KEY= ai
+      pytest -q` → **`506 passed, 9 skipped in 63.07s`** ✓
+- [x] `scripts/check-drift.ps1` → `no drift: every service runs the repository's code` ✓ (the worker
+      rebuilt and recreated the ai and worker ✓ — the T-051 trap, avoided ✓)
+- [x] **the requirement list is de-duplicated by canonical name, keeping the first row** ✓ — the
+      manager's own probe: `Python, Docker, python, Docker, K8s, Kubernetes` → the unique rows are
+      **`['Python', 'Docker', 'K8s']`** ✓ — the alias case merges too ✓ ("Kubernetes" into "K8s" ✓)
+- [x] **the counts follow** ✓ — the same probe with a CV that has one skill:
+      `matched: ['Python']`, `missing: ['Docker']` → **matched 1 / missing 1** ✓ (not 2 / 2 ✓)
+- [x] **the de-duplication is visible** ✓ — the warnings carry it:
+      *"Listed 'Python' twice in the job description; counted it once."* ✓
+- [x] **the four buckets stay a partition** ✓ — `requirement_count` **2** == matched **1** + missing
+      **1** + requirement-side unmapped **0** ✓, and the coverage check passes ✓
+- [x] **the warning appears exactly once** ✓ — the chain owns it ✓ (the only route to the report ✓)
+      with a guard against a replayed attempt ✓, and the matcher's safety net is silent ✓
+- [x] **two *different* unnameable questions stay two** ✓ — the manager's probe: *"Quantum Basket
+      Weaving"* and *"Underwater Origami"* are **not** merged ✓ (a de-duplication must never merge two
+      questions ✓)
+- [ ] `docker compose exec -T ai ruff check .` → **clean** ✗ — the tree carries **four** lint errors
+      ✗
+
+**The four lint errors are not this task's** ✗ — they are in files this task did not touch ✓, and
+they came from **T-071's** commit ✓ (`9f3dd8c` ✓):
+
+```
+I001  app/queue/processor.py:8            (the import block)
+I001  tests/analysis/test_wiring.py:3     (the import block)
+E501  tests/analysis/test_wiring.py:401    (101 > 100)
+E501  tests/evaluation/test_gate.py:252    (102 > 100)
+```
+
+**They are formatting only** ✓ — no behaviour ✓ — but **CI runs `ruff check .`** ✓, so the build is
+**red** ✓ and this task's own box cannot be met ✗. The worker found them, reported them and left
+them alone ✓ (right: they are outside its scope ✓) and asked the manager to decide ✓.
+
+**The manager owns half of this.** The manager's own **T-071 review** claimed *"ruff check . →
+`All checks passed!`"* ✗ — but that check ran against the **stale image** ✓ (the same trap the
+worker fell into ✓), so it reported the **old** tree's result ✗. The four errors are therefore
+T-071's ✗, and T-071's review has been **corrected in place** ✓. The lesson is the one the drift
+check keeps teaching: **run the check against the rebuilt image** ✓.
+
+### Rework (R1) — the fix list, and nothing else changes
+
+1. **The tree must be ruff-clean** ✓ — fix the four errors above ✓ (two import blocks ✓ and two
+   long lines ✓). The files are **outside this task's original list** ✓ and are now **in scope** ✓
+   (the manager's amendment ✓) — the CI gate is red ✓ and the fix is three lines ✓.
+2. **The warning must be true in every case** ✓ — when the job description spells the requirement
+   **two ways** ("K8s" and "Kubernetes" ✓), the warning says *"Listed 'K8s' **twice**"* ✗ — and the
+   JD says it **once** ✓ under each spelling ✓. Say what is true ✓ (*"listed more than once, as 'K8s'
+   and 'Kubernetes'"* ✓ — or whatever the worker finds honest ✓), and keep the plain *"twice"* for
+   the same name repeated ✓ ✓.
+3. Re-run every box above ✓ — the de-duplication ✓, the counts ✓, the named repetition ✓, the
+   partition ✓, the once-only warning ✓, the golden gate ✓ and the full suite ✓ all stay as they
+   are ✓.
+
+**Nothing else in the task changes**: `requirement_key` ✓, the first-row-wins rule ✓, the wording
+identity for unnameable requirements ✓, the chain's warning ✓ and the matcher's silent safety net ✓
+are accepted as they stand ✓.

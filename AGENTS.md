@@ -684,6 +684,19 @@ gap-finder/
   not count it as a match."* ✓) and is never called one we "could not support" ✓, and the dead
   `excluded` list is **gone** ✓ (the payload never fills it — the ai drops a negated claim before it
   can match) ✓.
+  **T-074** is **verified and sent back for one fix**: the de-duplication is **right** — one row per
+  canonical name with the **first** row winning ✓ ("Kubernetes" merges into "K8s" ✓), the counts
+  follow (**matched 1 / missing 1**, not 2/2 ✓), the repetition is **named** ✓ ("Listed 'Python'
+  twice in the job description; counted it once." ✓), the four buckets stay a **partition** ✓, the
+  warning appears **exactly once** ✓ (the chain owns it ✓, the matcher is a silent safety net ✓), and
+  **two different unnameable questions stay two** ✓. But the tree carries **four** lint errors from
+  **T-071's** commit ✗ (two import blocks and two long lines ✓ — formatting only ✓) and **CI runs
+  `ruff check .`** ✓, so the build is **red** ✗ and this task's own ruff box cannot be met ✗.
+  **The manager owns half of it**: T-071's review claimed "ruff clean" ✗ because that check ran
+  against the **stale image** ✓ — the same trap ✓ — and T-071's review has been **corrected in
+  place** ✓. The fix (three lines ✓) is in T-074's rework ✓, and the warning must also be true when
+  the JD spells the requirement two ways ✓ ("Listed 'K8s' twice" ✗ when it says "K8s" once and
+  "Kubernetes" once ✓).
 - **Q3 · Matching & score is complete** (`docs/quests/Q3-matching-and-score.md`): **T-030** (the
   skill catalogue) → **T-030b** (the course and certification coverage) → **T-030c** (the missing
   common skills) → **T-031** (canonicalisation + the matcher) → **T-032** (the score) → **T-033**

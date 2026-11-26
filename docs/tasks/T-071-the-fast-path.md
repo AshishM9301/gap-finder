@@ -201,3 +201,26 @@ polished prose and the critic's badge reach the browser shortly after the late p
 
 **Accepted.** The report now ships without a narrative call and without a critique call, the prose is
 deterministic and band-aware, and both model calls happen after the user has their report.
+
+### 2026-11-26 · manager s-20261126-1610 — a correction to this review
+
+**The manager's `ruff` line in this review was wrong, and the manager owns it.** The check was run
+against the container **before** the rebuild — the same stale image the worker had left behind —
+so it reported the **old** tree's result. Run against T-071's own code, the tree carries **four**
+lint errors, all from this task's commit:
+
+```
+I001  app/queue/processor.py:8            (the import block)
+I001  tests/analysis/test_wiring.py:3     (the import block)
+E501  tests/analysis/test_wiring.py:401    (101 > 100)
+E501  tests/evaluation/test_gate.py:252    (102 > 100)
+```
+
+They are **formatting only** ✓ — no behaviour ✓ — so the acceptance of this task's **substance**
+stands ✓ (the suite passes against the rebuilt image ✓: 500 passed, 9 skipped ✓). But the **box**
+"ruff check . → clean" was **not** met ✗, and the tree is **red for CI** ✓ (the workflow runs
+`docker compose exec -T ai ruff check .` ✓).
+
+**The fix lands in T-074's rework** ✓ (the manager's ruling ✓ — the task in flight, three lines of
+work, and the build is red now ✓). This note is here so the record is not wrong twice ✓.
+
