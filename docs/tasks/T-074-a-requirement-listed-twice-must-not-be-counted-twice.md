@@ -1,11 +1,11 @@
 # T-074 · A requirement listed twice must not be counted twice
 
-- status: review
+- status: ready
 - quest: Q6
 - depends: T-065
-- owner: s-20261126-1514
-- updated: 2026-11-26 15:14
-- files: apps/ai/app/matching/matcher.py, apps/ai/app/matching/models.py, apps/ai/app/chains/requirements.py, apps/ai/app/queue/processor.py, apps/ai/tests/matching/test_matcher.py, apps/ai/tests/chains/test_requirements.py, apps/ai/tests/analysis/test_wiring.py, apps/ai/tests/evaluation/test_gate.py
+- owner: -
+- updated: 2026-11-26 16:55
+- files: apps/ai/app/matching/matcher.py, apps/ai/app/matching/models.py, apps/ai/app/chains/requirements.py, apps/ai/app/queue/processor.py, apps/ai/app/services/pipeline.py, apps/ai/tests/matching/test_matcher.py, apps/ai/tests/chains/test_requirements.py, apps/ai/tests/analysis/test_wiring.py, apps/ai/tests/evaluation/test_gate.py
 
 ## Goal
 
@@ -182,6 +182,56 @@ not the model's repetitions.
 ## Manager diagnosis
 
 ## Manager review
+
+### 2026-11-26 · manager s-20261126-1655 — the rework is right; one format hunk of T-071's is left → rework (R2)
+
+**Every box was re-run by the manager**, on the worker's commit:
+
+- [x] `docker compose exec -T ai pytest -q tests/matching` → **`106 passed`** ✓ (the worker's number ✓)
+- [x] `docker compose exec -T ai pytest -q tests/golden` → **PASS** ✓ — `label_agreement` 0.909 ✓, the
+      rest 1.000 ✓, the baseline `golden-v2` untouched ✓
+- [x] `docker compose exec -T -e AI_MANAGER_API_KEY= -e AI_WORKER_API_KEY= -e AI_JUDGE_API_KEY= ai
+      pytest -q` → **`507 passed, 9 skipped in 60.00s`** ✓
+- [x] `docker compose exec -T api pytest -q` → **`89 passed in 16.32s`** ✓
+- [x] `docker compose exec -T ai ruff check .` → **`All checks passed!`** ✓ — the four T-071 lint errors
+      are gone ✓ (the tree's **lint** gate is green ✓)
+- [x] `scripts/check-drift.ps1` → `no drift: every service runs the repository's code` ✓
+- [x] **the de-duplication, the counts, the partition and the once-only warning** ✓ — the manager's
+      own probe, unchanged from the first review ✓: `['Python', 'Docker', 'K8s']` ✓, matched **1** /
+      missing **1** ✓, `requirement_count` **2** ✓, two unnameable questions stay two ✓
+- [x] **the warning is now true in every case** ✓ — the manager's own probe:
+      ```
+      ['Python', 'python']  -> "Listed this requirement more than once in the job description,
+                                as 'Python', 'python'; counted it once."
+      ['Docker', 'Docker']  -> "Listed 'Docker' twice in the job description; counted it once."
+      ['K8s', 'Kubernetes'] -> "Listed this requirement more than once in the job description,
+                                as 'K8s', 'Kubernetes'; counted it once."
+      ```
+      ✓ two spellings are named as two spellings ✓, the same spelling repeated still says *"twice"* ✓
+      ✓, and no case claims the JD wrote something it did not ✓
+- [ ] `docker compose exec -T ai ruff format --check .` → **clean** ✗ — **one** file would be
+      reformatted ✓
+
+**The one file left is T-071's** ✓ — `apps/ai/app/services/pipeline.py:539` ✓ (the late-pass block ✓
+from `9f3dd8c` ✓) ✓, and it is **pure reflow** ✓ (no behaviour ✓) ✓. The worker found it, reported
+it and left it alone ✓ (it is outside the amended list ✓ — the user directed that it be left for
+the manager to re-split or amend ✓) ✓.
+
+**The manager chooses: amend** ✓ (the fifth and last time, and the reason is the same every time —
+**the brief's file list is the manager's** ✓). The alternative — re-splitting a whole task for one
+hunk ✗ — would cost a session for three lines ✗ ✓, and the defect is already **named** in this
+review and in T-071's correction ✓ so nothing is hidden by folding it in here ✓ ✓.
+
+### Rework (R2) — one item, and nothing else changes
+
+1. **The tree must be format-clean** ✓ — `apps/ai/app/services/pipeline.py` ✓ (one reflow hunk ✓).
+   The file is now **in scope** ✓ (the manager's amendment ✓).
+2. Re-run the boxes above ✓ — `ruff check .` ✓, `ruff format --check .` ✓, the golden gate ✓ and the
+   full suite ✓ must all be green ✓ ✓.
+
+**Nothing else in the task changes**: the de-duplication ✓, the identity rule ✓, the counts ✓, the
+partition ✓, the once-only warning ✓, the honest alias wording ✓ and the four lint fixes ✓ are
+accepted as they stand ✓ ✓.
 
 ### 2026-11-26 · manager s-20261126-1645 — the de-duplication is right; the tree is **red for CI** → rework (R1)
 

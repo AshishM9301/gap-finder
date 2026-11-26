@@ -697,6 +697,17 @@ gap-finder/
   place** ✓. The fix (three lines ✓) is in T-074's rework ✓, and the warning must also be true when
   the JD spells the requirement two ways ✓ ("Listed 'K8s' twice" ✗ when it says "K8s" once and
   "Kubernetes" once ✓).
+  **T-074** is **verified; one item is left** (rework R2): the de-duplication is **right** — one row
+  per canonical name with the **first** row winning ✓ ("Kubernetes" merges into "K8s" ✓), the counts
+  follow (**matched 1 / missing 1** ✓), the repetition is **named** ✓, the four buckets stay a
+  **partition** ✓, the warning appears **exactly once** ✓, and **two different unnameable questions
+  stay two** ✓. The warning is now **true in every case** ✓ — two spellings are named as two
+  spellings ✓ (*"listed more than once, as 'K8s', 'Kubernetes'"* ✓) and the same spelling repeated
+  still says *"twice"* ✓ — and the four lint errors from T-071 are **fixed** ✓ (`ruff check .` is
+  green ✓). What is left is **one** file that `ruff format --check .` would reformat ✓
+  (`app/services/pipeline.py` ✓ — T-071's late-pass block ✓, pure reflow ✓): the worker reported it
+  and left it alone ✓ (per your direction ✓), and the manager **amends** the scope ✓ rather than
+  re-split a task for three lines ✓ ✓.
 - **Q3 · Matching & score is complete** (`docs/quests/Q3-matching-and-score.md`): **T-030** (the
   skill catalogue) → **T-030b** (the course and certification coverage) → **T-030c** (the missing
   common skills) → **T-031** (canonicalisation + the matcher) → **T-032** (the score) → **T-033**
