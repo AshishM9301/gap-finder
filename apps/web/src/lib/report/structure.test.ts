@@ -149,6 +149,10 @@ test("the score header says how many matched skills were only mentioned, and res
   assert.ok(stated.indexOf("mentioned") > stated.indexOf("denominator"));
 });
 
+test("the score header passes the payload's seniority note to the factor rows", () => {
+  assert.match(scoreHeader, /factorRows\(report\.factors, report\.seniority_note\)/);
+});
+
 test("the matched list shows the verdict and the document's own span beside a judged match", () => {
   assert.match(tabs, /judgementView\(report\)\.rows\.map\(\(row\) => \[row\.skill, row\]\)/);
   assert.match(tabs, /const verdict = judged\.get\(row\.skill\)/);

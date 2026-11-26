@@ -71,7 +71,7 @@ export function ScoreHeader({ report }: Readonly<{ report: JobReport }>) {
       ) : null}
 
       <ul className="mt-6 grid gap-3 text-sm sm:grid-cols-2">
-        {factorRows(report.factors).map((row) => (
+        {factorRows(report.factors, report.seniority_note).map((row) => (
           <li key={row.label} className="rounded-xl border border-(--line) px-4 py-3">
             <div className="flex items-baseline justify-between gap-3">
               <span className="font-medium text-(--ink)">{row.label}</span>

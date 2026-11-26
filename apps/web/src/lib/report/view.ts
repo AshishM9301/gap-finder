@@ -53,8 +53,16 @@ export interface FactorRow {
   detail: string;
 }
 
-/** The six stored factors, in the order the contract documents them. */
-export function factorRows(factors: ReportFactors): FactorRow[] {
+/**
+ * The six stored factors, in the order the contract documents them. `seniorityNote` is the payload's
+ * own sentence for an input that could not be read (T-080): when it is present the seniority row
+ * says "not read" instead of presenting the worst-case +1 as a fact about the candidate.
+ */
+export function factorRows(
+  factors: ReportFactors,
+  seniorityNote?: string | null,
+): FactorRow[] {
+  const seniorityUnread = factors.seniority_unread === true || Boolean(seniorityNote);
   return [
     {
       label: "Required coverage",
@@ -83,8 +91,12 @@ export function factorRows(factors: ReportFactors): FactorRow[] {
     },
     {
       label: "Seniority delta",
-      value: signed(factors.seniority_delta),
-      detail: "The title ladder: +1 under the job's level, -1 over it.",
+      value: seniorityUnread ? "not read" : signed(factors.seniority_delta),
+      detail:
+        seniorityNote ??
+        (seniorityUnread
+          ? "We could not read your title."
+          : "The title ladder: +1 under the job's level, -1 over it."),
     },
   ];
 }

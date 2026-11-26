@@ -41,3 +41,7 @@ class ScoreResult(BaseModel):
     unmapped_requirements: int = Field(ge=0)
     required_gap: bool
     certifications: list[CertificationCheck] = Field(default_factory=list)
+    #: The level was an input we did not have (T-079), so `factors.seniority_delta` is the resolved
+    #: worst case, +1 — not a reading of the candidate. It rides on the result, not on the factors,
+    #: so the pinned factor fingerprint (T-069) and the score's arithmetic are untouched (T-080).
+    seniority_unread: bool = False

@@ -135,6 +135,32 @@ test("the factors are the payload's, not recomputed on the page", () => {
   assert.equal(byLabel["Seniority delta"], "0");
 });
 
+test("an unread title is a limitation, not a level claimed about the candidate", () => {
+  const note =
+    "We could not read your title, so the score does not give you the benefit of the doubt.";
+  const rows = factorRows(
+    { ...REPORT.factors, seniority_delta: 1, seniority_unread: true },
+    note,
+  );
+
+  const seniority = rows.find((row) => row.label === "Seniority delta");
+  assert.equal(rows.length, 6);
+  assert.equal(seniority?.value, "not read");
+  assert.equal(seniority?.detail, note);
+});
+
+test("a report whose title was read keeps the same six rows and wording", () => {
+  const rows = factorRows(REPORT.factors);
+  const seniority = rows.find((row) => row.label === "Seniority delta");
+
+  assert.equal(rows.length, 6);
+  assert.equal(seniority?.value, "0");
+  assert.equal(
+    seniority?.detail,
+    "The title ladder: +1 under the job's level, -1 over it.",
+  );
+});
+
 test("the matched / missing / excess counts come from the payload", () => {
   assert.deepEqual(reportCounts(REPORT), { matched: 1, missing: 2, excess: 1 });
 });

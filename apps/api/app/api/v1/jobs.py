@@ -294,6 +294,11 @@ def _to_markdown(report: dict[str, Any]) -> str:
     if models:
         lines.append("**Models:** " + ", ".join(f"{role}: {name}" for role, name in models.items()))
 
+    # T-080: the same sentence the page shows, carried in the payload so the file cannot drift.
+    note = report.get("seniority_note")
+    if note:
+        lines.extend(["", f"> {note}"])
+
     if report.get("low_confidence"):
         checks = ", ".join(report.get("failed_checks") or []) or "unnamed"
         lines.extend(
@@ -307,7 +312,15 @@ def _to_markdown(report: dict[str, Any]) -> str:
     factors = report.get("factors") or {}
     if factors:
         lines.extend(["", "## Factors", ""])
-        lines.extend(f"- {key.replace('_', ' ')}: {value}" for key, value in factors.items())
+        # `seniority_unread` is the machine flag behind the sentence above — never print it raw.
+        # When the level was not read, the +1 is a conservative default, not a reading of the
+        # candidate: the file says "not read", exactly like the page's factor row (T-080).
+        for key, value in factors.items():
+            if key == "seniority_unread":
+                continue
+            if key == "seniority_delta" and note:
+                value = "not read"
+            lines.append(f"- {key.replace('_', ' ')}: {value}")
 
     matched = report.get("matched") or []
     lines.extend(["", f"## Matched ({len(matched)})", ""])

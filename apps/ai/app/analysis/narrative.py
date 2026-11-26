@@ -28,6 +28,10 @@ certifications. You did not see the resume and you must not invent anything abou
 Rules:
 - Never contradict the numbers. If the band is "weak", do not call it a strong match.
 - Be specific about the gaps by name, and keep each tip aimed at one gap.
+- When a fact says an input was "not read", name that as a limitation of the analysis. Never turn
+  the score's conservative default for a missing input into a claim about the candidate: do not say
+  they are under-level, and do not invent a reason (such as light experience) for a factor that was
+  degraded because something could not be read.
 - Do not promise an outcome, a probability or a salary.
 - Return JSON only: {"fit_summary": "2-4 sentences", "tips": ["one actionable tip", "..."]}
 """
@@ -60,6 +64,13 @@ def facts_for_prompt(
         "unmapped requirements (a question, not a gap): "
         + (", ".join(unmapped) if unmapped else "none"),
     ]
+    if factors.get("seniority_unread"):
+        # The +1 in `seniority_delta` is a conservative default, not a reading of the candidate.
+        # The model must know that or it will invent a reason for the lower experience fit (T-080).
+        lines.append(
+            "seniority input: not read — the candidate's level was not in the document; "
+            "do not call them under-level or invent a reason for experience_fit"
+        )
     if certifications:
         held = [cert["name"] for cert in certifications if cert["held"]]
         missing = [cert["name"] for cert in certifications if not cert["held"]]

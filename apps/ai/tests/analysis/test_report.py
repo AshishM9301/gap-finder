@@ -18,7 +18,7 @@ from app.analysis import (
     write_narrative,
 )
 from app.analysis.narrative import fallback_narrative
-from app.analysis.report import REPORT_KEYS
+from app.analysis.report import REPORT_KEYS, SENIORITY_NOTE
 from app.catalog.seed import build_catalog
 from app.db.models import Analysis
 from app.db.session import async_session_factory
@@ -112,9 +112,16 @@ def _table(profile: CandidateProfile | None = None):
     )
 
 
-def _payload(profile: CandidateProfile | None = None, *, warnings: list[str] | None = None):
+def _payload(
+    profile: CandidateProfile | None = None,
+    *,
+    warnings: list[str] | None = None,
+    seniority_delta: int | None = 0,
+):
     table = _table(profile)
-    scored = score_match_table(table, years_required=5, years_evidence=5)
+    scored = score_match_table(
+        table, years_required=5, years_evidence=5, seniority_delta=seniority_delta
+    )
     certification = certification_report(
         requirements=_requirements(),
         profile=profile or _profile(),
@@ -140,6 +147,25 @@ async def test_the_payload_has_exactly_the_contract_keys() -> None:
     _, _, _, payload = _payload()
 
     assert set(payload) == REPORT_KEYS
+
+
+async def test_an_unread_level_is_said_in_the_payload_not_claimed_as_a_level() -> None:
+    """T-080: the worst-case +1 is a default; the payload carries the reason for it."""
+    _, scored, _, payload = _payload(seniority_delta=None)
+
+    assert scored.factors.seniority_delta == 1
+    assert scored.seniority_unread is True
+    assert payload["factors"]["seniority_unread"] is True  # the late narrative reads this
+    assert payload["seniority_note"] == SENIORITY_NOTE
+    assert "could not read your title" in payload["seniority_note"]
+
+
+async def test_a_level_that_was_read_adds_no_note() -> None:
+    _, scored, _, payload = _payload(seniority_delta=0)
+
+    assert scored.seniority_unread is False
+    assert "seniority_unread" not in payload["factors"]
+    assert payload["seniority_note"] is None
 
 
 async def test_the_unmapped_bucket_reaches_the_payload_from_both_sides() -> None:

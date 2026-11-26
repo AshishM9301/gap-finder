@@ -163,6 +163,10 @@ def score_match_table(
         unmapped_requirements=len([row for row in table.unmapped if row.side == "requirement"]),
         required_gap=required_gap,
         certifications=checks,
+        # The stored +1 cannot say whether a level was read or degraded (T-079). Carry the fact on
+        # the result, not the factors, so the pinned factor fingerprint moves neither the score nor
+        # the golden contract (T-080).
+        seniority_unread=seniority_delta is None,
     )
 
 

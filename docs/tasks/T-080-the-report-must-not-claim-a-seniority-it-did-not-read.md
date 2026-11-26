@@ -1,10 +1,10 @@
 # T-080 · The report must not claim a seniority it did not read
 
-- status: ready
+- status: review
 - quest: Q6
 - depends: T-079
-- owner: -
-- updated: 2026-11-25 14:10
+- owner: s-20261126-1538
+- updated: 2026-11-26 15:38
 - files: apps/ai/app/scoring/scorer.py, apps/ai/app/analysis/report.py, apps/ai/app/analysis/narrative.py, apps/ai/app/prompts/, apps/api/app/, apps/api/tests/, apps/web/src/lib/api/client.ts, apps/web/src/lib/report/view.ts, apps/web/src/lib/report/view.test.ts, apps/web/src/components/report/score-header.tsx
 
 ## Goal
@@ -106,8 +106,56 @@ that reason alone.
 ## Work log
 
 - 2026-11-25 manager s-1400: brief written from the T-079 verification.
+- 2026-11-26 s-20261126-1538: claimed; the degradation rides on `ScoreResult` (the pinned factor
+  fingerprint cannot move), the payload carries one sentence, the page, the Markdown and the model's
+  facts all read it; golden, both suites, both linters and the web checks pass.
 
 ## Report
+
+### 2026-11-26 · worker s-20261126-1538
+- changed: `apps/ai/app/scoring/models.py` + `scorer.py` — `seniority_unread` is recorded on
+  `ScoreResult` when the level input is absent. It is deliberately **not** a `ScoreFactors` field:
+  the golden contract pins that model dump's fingerprint (T-069), and the first attempt failed that
+  test; moving the flag to the result left the six factors and their arithmetic byte-identical.
+  `apps/ai/app/analysis/report.py` — one `SENIORITY_NOTE` sentence travels in the payload
+  (`seniority_note`), and the flag is injected into the payload's factor dict only when unread, so
+  the late narrative pass (which reads only `payload["factors"]`, T-071) is told the truth.
+  `narrative.py` — the facts and the system prompt now say an input was not read and forbid turning
+  the conservative default into a claim that the candidate is under-level.
+  `apps/api/app/api/v1/jobs.py` — the download prints the note verbatim and shows
+  `seniority delta: not read` instead of the bare `+1` when degraded. `apps/web` — the report type
+  carries `seniority_note` (and optional `seniority_unread`), and `factorRows()` renders "not read"
+  with the payload's sentence for its detail; a read level keeps the old value and wording.
+  Tests added in `tests/scoring`, `tests/analysis` (incl. a new `test_narrative.py`), the api's
+  `test_jobs.py` and the web's `view.test.ts` / `structure.test.ts`.
+- verified:
+  - `docker compose exec -T ai pytest -q tests/scoring tests/analysis` → `84 passed, 1 skipped`.
+  - `docker compose exec -T ai pytest -q tests/golden` → **PASS**, all six metrics unchanged
+    (`score_stability 1.000`), the recorded-fixture fingerprint test passes again, baseline
+    `golden-v2` untouched, `21 passed`.
+  - `docker compose exec -T -e AI_WORKER_API_KEY= -e AI_MANAGER_API_KEY= -e AI_JUDGE_API_KEY= ai
+    pytest -q` → `512 passed, 9 skipped in 63.61s` — no new skips.
+  - `docker compose exec -T api pytest -q` → `90 passed in 17.15s`.
+  - `docker compose exec -T ai ruff check .` → `All checks passed!`; `ruff format --check .` →
+    `135 files already formatted`.
+  - `cd apps/web && pnpm test` → `tests 126 / pass 126 / fail 0`; `pnpm lint`, `pnpm typecheck`,
+    `pnpm build` → all exit 0.
+  - `./scripts/check-drift.ps1` → `no drift` (ai, api and worker rebuilt and recreated).
+  - the two surfaces, probed against the built images:
+    ```
+    page:     { value: 'not read', detail: 'We could not read your title, so the score does not give you the benefit of the doubt.' }
+    markdown: > We could not read your title, so the score does not give you the benefit of the doubt.
+              - seniority delta: not read
+    ```
+- issues: two file additions outside the brief's `files:` list, both forced by the contract —
+  `apps/ai/app/scoring/models.py` (the flag must live on `ScoreResult`, not in the pinned factor
+  dump) and `apps/ai/tests/**` (the Done-when commands explicitly require new tests there; an
+  existing exact-key assertion in `test_scoring.py` was updated accordingly). The new narrative
+  test's first run failed on over-literal string assertions (the prompt wraps across lines); the
+  assertions were corrected and the suite is green. `docs/API.md` §4 was **not** updated (not in the
+  file list): the new `seniority_note` key should be documented by the manager. Live-provider tests
+  remain blocked by OpenRouter HTTP 402 credits, as in T-074.
+- next: T-080's manager review, then whichever Q6 task the manager releases.
 
 ## Blocker
 

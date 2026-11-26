@@ -174,6 +174,7 @@ async def test_every_factor_is_stored() -> None:
     }
     assert result.factors.experience_delta == 1.0
     assert result.factors.seniority_delta == 1
+    assert result.seniority_unread is False
 
 
 async def test_no_required_skills_is_not_a_division_by_zero() -> None:
@@ -214,6 +215,10 @@ async def test_an_absent_seniority_input_is_not_a_par() -> None:
     worst = score_match_table(table, seniority_delta=1)
 
     assert unknown.factors.seniority_delta == 1
+    # T-080: the number is a conservative default, and the payload now says so.
+    assert unknown.seniority_unread is True
+    assert par.seniority_unread is False
+    assert worst.seniority_unread is False
     assert unknown.factors.experience_fit == 0.5
     assert unknown.score == worst.score == 90.0
     assert unknown.score < par.score

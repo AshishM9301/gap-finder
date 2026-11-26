@@ -538,6 +538,28 @@ async def test_the_markdown_download_carries_what_was_not_read(
     assert "1 whole section of the job description was not read (CERTIFICATIONS)" in markdown.text
 
 
+async def test_the_markdown_carries_the_unread_seniority_note(
+    client: httpx.AsyncClient, dispatch: FakeDispatch
+) -> None:
+    """T-080: the file says what the analysis could not read, in the page's own words."""
+    note = "We could not read your title, so the score does not give you the benefit of the doubt."
+    report = dict(
+        FULL_REPORT,
+        seniority_note=note,
+        factors={**FULL_REPORT["factors"], "seniority_unread": True},
+    )
+    session_id, _ = await _session_with_document(client)
+    job_id = dispatch.add_job(session_id=session_id, status="done", result=report)
+
+    markdown = await client.get(f"/api/v1/jobs/{job_id}/download?format=md")
+
+    assert markdown.status_code == 200
+    assert f"> {note}" in markdown.text
+    assert "- seniority delta: not read" in markdown.text
+    # The machine flag behind the sentence is not printed as a factor.
+    assert "seniority unread" not in markdown.text.lower()
+
+
 async def test_the_markdown_download_carries_the_judgements(
     client: httpx.AsyncClient, dispatch: FakeDispatch
 ) -> None:

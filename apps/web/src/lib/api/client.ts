@@ -178,6 +178,8 @@ export interface ReportFactors {
   cert_gate: number;
   experience_delta: number;
   seniority_delta: number;
+  /** T-080: the +1 is a worst-case default when no title was read — not a claim about the person. */
+  seniority_unread?: boolean;
 }
 
 export interface ReportCourse {
@@ -268,6 +270,8 @@ export interface JobReport {
   learning_plan: ReportPlanStep[];
   tips: string[];
   fit_summary: string;
+  /** T-080: the page and the Markdown quote this same sentence; null when the title was read. */
+  seniority_note?: string | null;
   /** The claims a chain could not evidence, so they are not in the report (T-047/T-050). */
   warnings?: string[];
   /** Verdicts on the spans a rule could not read; an ordinary match has none (T-066). */

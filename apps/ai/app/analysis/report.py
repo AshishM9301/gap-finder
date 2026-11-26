@@ -16,12 +16,19 @@ from app.matching.models import MatchTable, split_flag_overrides
 from app.matching.models import RequirementRow as MatchRow
 from app.scoring.models import ScoreResult
 
+#: T-080: the one sentence for an input the analysis could not read. It travels in the payload so
+#: the page and the Markdown download quote the same words, not two paraphrases of them.
+SENIORITY_NOTE = (
+    "We could not read your title, so the score does not give you the benefit of the doubt."
+)
+
 #: `docs/API.md` §4, the contract. The test asserts the payload has exactly these keys.
 REPORT_KEYS = {
     "job_id",
     "score",
     "band",
     "factors",
+    "seniority_note",
     "matched",
     "missing",
     "excess",
@@ -214,11 +221,19 @@ def build_report(
     # Most important first; ties by canonical name so the order is deterministic.
     missing.sort(key=lambda entry: (-entry["importance"], entry["skill"]))
 
+    factors = score.factors.model_dump()
+    if score.seniority_unread:
+        # The late narrative pass reads only the payload's factors (T-071): give it the fact that
+        # the +1 is a default, not a reading. `ScoreFactors` itself is untouched — the golden
+        # contract pins its fingerprint (T-069). The page reads `seniority_note` below instead.
+        factors["seniority_unread"] = True
+
     return {
         "job_id": str(job_id),
         "score": score.score,
         "band": score.band,
-        "factors": score.factors.model_dump(),
+        "factors": factors,
+        "seniority_note": SENIORITY_NOTE if score.seniority_unread else None,
         "matched": matched,
         "missing": missing,
         "excess": [{"skill": row.canonical} for row in table.excess],
