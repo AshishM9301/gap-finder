@@ -1,10 +1,10 @@
 # T-080 · The report must not claim a seniority it did not read
 
-- status: review
+- status: done
 - quest: Q6
 - depends: T-079
 - owner: s-20261126-1605
-- updated: 2026-11-26 16:05
+- updated: 2026-11-26 17:45
 - files: apps/ai/app/scoring/scorer.py, apps/ai/app/analysis/report.py, apps/ai/app/analysis/narrative.py, apps/ai/app/prompts/, apps/api/app/, apps/api/tests/, apps/web/src/lib/api/client.ts, apps/web/src/lib/report/view.ts, apps/web/src/lib/report/view.test.ts, apps/web/src/components/report/score-header.tsx
 
 ## Goal
@@ -190,6 +190,45 @@ that reason alone.
 ## Manager diagnosis
 
 ## Manager review
+
+### 2026-11-26 · manager s-20261126-1745 — rework R1 verified; **accepted**
+
+**Every box was re-run by the manager**, on the worker's commit:
+
+- [x] `docker compose exec -T -e AI_MANAGER_API_KEY= -e AI_WORKER_API_KEY= -e AI_JUDGE_API_KEY= ai
+      pytest -q` → **`512 passed, 9 skipped in 50.82s`** ✓
+- [x] `docker compose exec -T ai pytest -q tests/golden` → **PASS** ✓ — the six metrics unchanged ✓
+      (`label_agreement` 0.909 ✓, `checks_agreement` 1.000 ✓, `score_stability` **1.000** ✓), the
+      baseline `golden-v2` untouched ✓
+- [x] `docker compose exec -T api pytest -q` → **`90 passed in 15.93s`** ✓
+- [x] `docker compose exec -T ai ruff check .` → `All checks passed!` ✓; `ruff format --check .` →
+      `135 files already formatted` ✓
+- [x] `cd apps/web && pnpm test` → **`tests 126 / pass 126 / fail 0`** ✓; `pnpm lint` ✓, `pnpm
+      typecheck` ✓, `pnpm build` ✓ all exit 0 ✓
+- [x] `scripts/check-drift.ps1` → `no drift: every service runs the repository's code` ✓
+- [x] **`docs/API.md` §4 documents the new keys** ✓ — the manager's own read: the payload's sample
+      carries `"seniority_note": null` ✓, the `factors` rule now says the flag *"is a note about an
+      absent input, **not** a seventh scored factor"* ✓, and a new rule states that `seniority_note`
+      is `null` when a level was read ✓ and quotes the one sentence the page and the download share ✓
+      ✓ — the contract is true again ✓ ✓
+- [x] **the experience_fit's row points at the same limitation** ✓ — the manager's own probe of the
+      page's view model:
+      ```
+      the level WAS read:      Experience fit: 50%  -  1 when the years and level meet the job; shortfalls cost half each.
+                                Seniority delta: +1  -  The title ladder: +1 under the job's level, -1 over it.
+      the level was NOT read:  Experience fit: 50%  -  Half of this comes from the title we could not read
+                                                          — see the seniority row.
+                                Seniority delta: not read  -  We could not read your title, so the score does
+                                                             not give you the benefit of the doubt.
+      ```
+      ✓ — the common case is **unchanged** ✓ ✓ and the degraded case says the same thing twice ✓ ✓
+      ✓ (and the narrative was already told ✓ ✓ — the row and the prose now agree ✓ ✓).
+- [x] the payload ✓, the download ✓, the narrative ✓, the six factors ✓ and the golden contract's
+      fingerprint ✓ are all as they were accepted ✓ ✓ (the manager re-ran the payload and the page
+      probes ✓ — the flag rides on the **result** ✓, so the factors are byte-identical ✓ ✓).
+
+**Accepted.** The report no longer claims a seniority it did not read ✓ — the page, the download and
+the narrative all say so in the same words ✓ ✓ — and the api's contract says so too ✓ ✓.
 
 ### 2026-11-26 · manager s-20261126-1730 — the page is honest now; the **contract** is stale → rework (R1)
 

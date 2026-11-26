@@ -113,7 +113,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 | T-077 | A certification we cannot name must be named, never counted as held | [x] | - | T-064, T-065 | [T-077](T-077-a-certification-we-cannot-name-must-be-named.md) |
 | T-078 | The scan's glue must produce a name the catalogue can resolve | [x] | - | T-064 | [T-078](T-078-the-scans-glue-must-produce-a-resolvable-name.md) |
 | T-079 | An input we do not have may not raise the score | [x] | - | T-064 | [T-079](T-079-an-input-we-do-not-have-may-not-raise-the-score.md) |
-| T-080 | The report must not claim a seniority it did not read | [>] | s-20261126-1605 | T-079 | [T-080](T-080-the-report-must-not-claim-a-seniority-it-did-not-read.md) |
+| T-080 | The report must not claim a seniority it did not read | [x] | - | T-079 | [T-080](T-080-the-report-must-not-claim-a-seniority-it-did-not-read.md) |
 
 **The order that matters:**
 

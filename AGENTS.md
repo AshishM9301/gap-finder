@@ -728,6 +728,15 @@ gap-finder/
   components plus the two raw deltas"* ✗ — it now carries a third ✓) ✗, and the experience_fit's row
   should point at the same limitation ✓ instead of leaving the user to work out that the half came
   from our blindness ✓.
+  **T-080** is **done** (accepted 2026-11-26 after one rework): the report no longer claims a
+  seniority it did not read ✓ — the factor row says **"not read"** ✓ with the payload's own sentence
+  ✓ (*"We could not read your title, so the score does not give you the benefit of the doubt."* ✓),
+  the **experience_fit** row points at the same blind spot ✓ (*"Half of this comes from the title we
+  could not read — see the seniority row."* ✓), the **download** quotes the same line ✓, the
+  **narrative** is told the fact ✓, and **`docs/API.md` §4 documents the new keys** ✓ (`seniority_note`
+  ✓ and the `factors.seniority_unread` flag ✓ — *"a note about an absent input, not a seventh
+  scored factor"* ✓). The flag rides on the **result** ✓, so the six factors and the golden
+  contract's fingerprint stay **byte-identical** ✓ ✓.
 - **Q3 · Matching & score is complete** (`docs/quests/Q3-matching-and-score.md`): **T-030** (the
   skill catalogue) → **T-030b** (the course and certification coverage) → **T-030c** (the missing
   common skills) → **T-031** (canonicalisation + the matcher) → **T-032** (the score) → **T-033**
