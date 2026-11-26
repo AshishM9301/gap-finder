@@ -1,10 +1,10 @@
 # T-074 · A requirement listed twice must not be counted twice
 
-- status: ready
+- status: review
 - quest: Q6
 - depends: T-065
-- owner: -
-- updated: 2026-11-26 16:55
+- owner: s-20261126-1528
+- updated: 2026-11-26 15:28
 - files: apps/ai/app/matching/matcher.py, apps/ai/app/matching/models.py, apps/ai/app/chains/requirements.py, apps/ai/app/queue/processor.py, apps/ai/app/services/pipeline.py, apps/ai/tests/matching/test_matcher.py, apps/ai/tests/chains/test_requirements.py, apps/ai/tests/analysis/test_wiring.py, apps/ai/tests/evaluation/test_gate.py
 
 ## Goal
@@ -98,6 +98,8 @@ not the model's repetitions.
 - 2026-11-26 s-20261126-1514: R1 rework — fixed T-071's four CI lint errors (now in scope) and made
   the repetition warning truthful when the JD spells one requirement two ways; rebuilt and re-ran
   every box.
+- 2026-11-26 s-20261126-1528: R2 — applied the one remaining `pipeline.py` reflow (now in scope);
+  rebuilt; both ruff gates, the golden gate and the full no-key suite are green.
 
 ## Report
 
@@ -176,6 +178,23 @@ not the model's repetitions.
   OpenRouter `402 — requires more credits` (verified by a direct probe), and a queue lease timing
   test passed on re-run.
 - next: T-080, or a manager task for the remaining `pipeline.py` format block / exhausted credits.
+
+### 2026-11-26 · worker s-20261126-1528 — R2 (the last format hunk)
+- changed: `apps/ai/app/services/pipeline.py` — the T-071 late-pass `if` is reflowed exactly as ruff
+  wants (pure formatting, no behaviour). Nothing else changed; the accepted de-duplication, identity
+  rule, warning wording and lint fixes are untouched.
+- verified:
+  - `docker compose build ai worker` + `docker compose up -d --force-recreate ai worker`.
+  - `docker compose exec -T ai ruff check .` → `All checks passed!`
+  - `docker compose exec -T ai ruff format --check .` → `134 files already formatted`.
+  - `docker compose exec -T ai pytest -q tests/golden` → **PASS**, six metrics unchanged
+    (`label_agreement 0.909`, the rest `1.000`), baseline `golden-v2` untouched, `21 passed`.
+  - `docker compose exec -T -e AI_WORKER_API_KEY= -e AI_MANAGER_API_KEY= -e AI_JUDGE_API_KEY= ai
+    pytest -q` → `507 passed, 9 skipped in 61.27s` — no new skips.
+  - `./scripts/check-drift.ps1` → `no drift: every service runs the repository's code.`
+- issues: none in the reworked code. The live-provider tests remain blocked by OpenRouter HTTP 402
+  (insufficient credits) — external to this task, and unchanged by a formatting reflow.
+- next: T-080 (the report must not claim a seniority it did not read).
 
 ## Blocker
 

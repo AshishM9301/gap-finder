@@ -536,10 +536,9 @@ async def run_late_checks(
                 if current is None:
                     await _drop_late_rows(db, job_id)
                     return
-                if (
-                    narrative.fit_summary != payload.get("fit_summary")
-                    or list(narrative.tips) != list(payload.get("tips") or [])
-                ):
+                if narrative.fit_summary != payload.get("fit_summary") or list(
+                    narrative.tips
+                ) != list(payload.get("tips") or []):
                     payload["fit_summary"] = narrative.fit_summary
                     payload["tips"] = list(narrative.tips)
                     current.fit_summary = narrative.fit_summary
