@@ -1,10 +1,10 @@
 # T-073 · The report says how strongly a match is supported
 
-- status: review
+- status: ready
 - quest: Q6
 - depends: T-066
-- owner: s-20261126-1430
-- updated: 2026-11-26
+- owner: -
+- updated: 2026-11-26 15:30
 - files: apps/web/src/lib/api/client.ts, apps/web/src/lib/report/view.ts, apps/web/src/lib/report/view.test.ts, apps/web/src/components/report/score-header.tsx, apps/web/src/components/report/coverage-note.tsx, apps/web/src/components/report/report-tabs.tsx, apps/web/src/lib/report/structure.test.ts, docs/API.md
 
 ## Goal
@@ -141,3 +141,80 @@ attended a Kubernetes meetup"* are both "matched", and the reader must be able t
 ## Manager diagnosis
 
 ## Manager review
+
+### 2026-11-26 · manager s-20261126-1530 — the judged rows are right; the **reason** never reaches the user → rework (R1)
+
+**Every Done-when box was re-run by the manager**, on the worker's commit:
+
+- [x] `cd apps/web && pnpm test` → **`tests 121 / pass 121 / fail 0`** ✓
+- [x] `pnpm lint` → **exit 0** ✓; `pnpm typecheck` → **exit 0** ✓; `pnpm build` → **exit 0** ✓
+- [x] `docker compose exec -T api pytest -q` → **`89 passed in 18.81s`** ✓
+- [x] `scripts/check-drift.ps1` → `no drift: every service runs the repository's code` ✓ (the worker
+      rebuilt and recreated the api ✓ — the T-051 trap, avoided ✓)
+- [x] the web's **type** carries the key ✓ and the view model turns it into something the page can
+      show ✓ — the manager's own probe, against the payload's **real** judgement shape (read out of
+      `apps/ai/app/analysis/report.py::_judgement_entries`):
+      ```
+      kubernetes: evidenced -> "Evidenced - your document describes using it."  (employer / my employer)
+        span: "ran Kubernetes clusters"
+      python:    mentioned -> "Mentioned - your document only names it; this does not prove you used it."
+        the only-mentioned count: 1
+      ```
+- [x] a **judged** match says how strongly it is supported ✓ — *evidenced* and *mentioned* are two
+      different sentences ✓, and a "mentioned" match does not read like a proven one ✓
+- [x] a **negated** claim is not presented as a match ✓ — the manager's probe: the matched rows are
+      `kubernetes, python` — the negated `terraform` is **not** among them ✓
+- [x] the page shows the **document's own span** for a judged match ✓ — *"Your document says
+      "ran Kubernetes clusters" (my employer)"* ✓
+- [x] a report with **no** judgements renders exactly as today ✓ — 0 rows, 0 excluded, 0 count, the
+      matched rows unchanged ✓
+- [x] the count of judged-and-only-mentioned skills is visible where the score is stated ✓ — *"1
+      matched skill was only mentioned in your document — not shown to be used."* ✓, and nothing is
+      rendered when the count is 0 ✓
+- [x] the **Markdown download** carries the judgement ✓ — the manager's own read of the api's builder:
+      ```
+      ## How strongly matches are supported
+
+      - **kubernetes** — Evidenced: your document says "ran Kubernetes clusters" (employer)
+      ```
+      and a negated claim stays named **once** under *"Claims we could not support"* ✓
+- [ ] **a negated claim is named *with its reason* — on the page** ✗
+
+**The one box that fails, and why.** The **view model** carries the reason ✓ (the manager's probe:
+*"the sentence around it denies it (negation)"* with the hint *"never used"* ✓) — but **nothing
+renders that list** ✗ (`judgementView(report).excluded` is used by no component ✓), and it is
+**unreachable anyway** ✗: the payload's `judgements` is built from the **matched** rows ✓, and the
+ai **drops** a negated claim from the profile before it can match ✓ (`chains/profile.py`: a
+`negated` verdict drops the item and names it in the warnings ✓). So the reason a claim was denied
+lives in exactly one place — the payload's `warnings` ✓:
+
+```
+Excluded 'Terraform' from skills: the sentence around it denies it (negation).
+```
+
+and the **page drops it** ✗ (`splitExclusions` keeps the label ✗ and throws the reason away ✗).
+The user therefore reads *"We could not support 1 claim in your resume, so it is not in the report"*
+— which is **false** for a claim the document **refuted** ✓ ("never used Terraform" ✓). That is the
+class this product exists to avoid: the page says a thing it does not know ✗.
+
+### Rework (R1) — the fix list, and nothing else changes
+
+1. **The page must say why a claim is not in the report.** The reason is in the payload's `warnings`
+   ✓ — the chain's own line ✓ — so the web must **keep** it ✓ (`splitExclusions` currently throws it
+   away ✓) and **show** it ✓ (per claim ✓), with the trigger glossed as the brief asked ✓ (*"never
+   used"*, *"my employer"*, a title word ✓ — the view model's `TRIGGER_HINTS` already knows them ✓).
+2. **The blanket sentence must not misdescribe a denied claim** ✗ — *"we could not support N
+   claims"* ✗ is false for a claim the document **refutes** ✓. Either the claims are grouped by
+   reason ✓ or the sentence names the reasons ✓ — the user's takeaway must be *"your document says
+   you never used Terraform"*, not *"we could not support it"*.
+3. **The unreachable list must go or be reached** ✗ — `judgementView(...).excluded` is dead code ✗
+   (the payload never carries a negated judgement ✓). The page must read the reason from the
+   **warnings** ✓ (the reachable source ✓), and the dead list must either be wired or removed ✗ —
+   not left to rot ✓.
+4. Re-run every box above. The judged rows ✓, the *evidenced*/*mentioned* wording ✓, the count
+   beside the score ✓, the document's span ✓, the clean case ✓ and the Markdown ✓ all stay as they
+   are ✓.
+
+**Nothing else in the task changes**: the type move ✓, the `judgements` on `JobReport` ✓, the
+"mentioned" wording ✓, the score header's count ✓ and the Markdown's section ✓ are accepted as they
+stand ✓.

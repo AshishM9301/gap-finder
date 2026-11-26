@@ -106,7 +106,7 @@ Legend: `[ ]` ready · `[~]` in-progress · `[>]` review · `[x]` done · `[!]` 
 | T-070 | The honest ops page and the loader | [x] | - | T-064 | [T-070](T-070-the-honest-ops-page-and-the-loader.md) |
 | T-071 | The fast path: the narrative, `manager_fast`, the critique | [x] | - | T-068 | [T-071](T-071-the-fast-path.md) |
 | T-072 | The page must say what was not read | [x] | - | T-063 | [T-072](T-072-the-page-must-say-what-was-not-read.md) |
-| T-073 | The report says how strongly a match is supported | [>] | s-20261126-1430 | T-066 | [T-073](T-073-the-report-says-how-strongly-a-match-is-supported.md) |
+| T-073 | The report says how strongly a match is supported | [ ] | - | T-066 | [T-073](T-073-the-report-says-how-strongly-a-match-is-supported.md) |
 | T-074 | A requirement listed twice must not be counted twice | [ ] | - | T-065 | [T-074](T-074-a-requirement-listed-twice-must-not-be-counted-twice.md) |
 | T-075 | A certification's evidence must carry its date | [x] | - | T-064 | [T-075](T-075-a-certification-evidence-must-carry-its-date.md) |
 | T-076 | A certification's issuer must not become a skill | [x] | - | T-064 | [T-076](T-076-a-certifications-issuer-must-not-become-a-skill.md) |

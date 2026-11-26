@@ -664,6 +664,17 @@ gap-finder/
   still counted on their own ✓. One pre-existing wart is filed in the backlog: the **download** prints
   the same lines raw under *"Claims we could not support"* — the brief's "the Markdown is correct"
   was the manager's ruling, made without reading the builder.
+  **T-073** is **verified and sent back for one fix**: the **judged** rows are right — *evidenced*
+  and *mentioned* are two different sentences ✓ ("Mentioned — your document only names it; this
+  does not prove you used it." ✓), the page shows the **document's own span** ✓, a negated claim
+  is **not** presented as a match ✓, the only-mentioned count sits beside the score ✓ ("1 matched
+  skill was only mentioned in your document") ✓, a report with no judgements renders exactly as
+  today ✓, and the **Markdown download** carries the judgement ✓. But the **reason** a claim was
+  excluded never reaches the user: the payload's `warnings` carry it ✓ ("Excluded 'Terraform' from
+  skills: the sentence around it denies it (negation).") and the page **drops it** ✗ — so the reader
+  is told *"We could not support 1 claim in your resume"* ✗, which is **false** for a claim the
+  document **refuted** ✓. The view model's `excluded` list is dead code too: nothing renders it and
+  the payload never carries a negated judgement (the ai drops the claim before it can match).
 - **Q3 · Matching & score is complete** (`docs/quests/Q3-matching-and-score.md`): **T-030** (the
   skill catalogue) → **T-030b** (the course and certification coverage) → **T-030c** (the missing
   common skills) → **T-031** (canonicalisation + the matcher) → **T-032** (the score) → **T-033**
