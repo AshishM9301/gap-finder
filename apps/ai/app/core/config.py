@@ -27,6 +27,10 @@ class Settings(BaseSettings):
     ai_manager_model: str = "MiniMax-M3.1-Flash"
     ai_manager_fast_model: str = "MiniMax-M3"
     ai_manager_reasoning_effort: str = "high"
+    # Per-backend knobs (T-082). A local OpenAI-compatible server may reject fields a paid
+    # provider expects; false means "never send this field". A local URL is detected and the fields
+    # are omitted regardless, but the flags also cover a remote server that does not advertise them.
+    ai_manager_send_reasoning_effort: bool = True
 
     # worker (DeepSeek)
     ai_worker_base_url: str = "https://api.deepseek.com"
@@ -34,6 +38,8 @@ class Settings(BaseSettings):
     ai_worker_model: str = "deepseek-v4-pro"
     ai_worker_fast_model: str = "deepseek-flash"
     ai_worker_reasoning_effort: str = "high"
+    ai_worker_send_reasoning_effort: bool = True
+    ai_worker_send_thinking: bool = True
 
     # judge — empty means "reuse the worker's fast model"
     ai_judge_base_url: str = ""

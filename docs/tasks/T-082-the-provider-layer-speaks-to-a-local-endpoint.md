@@ -1,10 +1,10 @@
 # T-082 · The provider layer speaks to a local OpenAI-compatible endpoint
 
-- status: ready
+- status: review
 - quest: Q7
 - depends: T-081
-- owner: -
-- updated: 2026-11-26
+- owner: s-20261127-1153
+- updated: 2026-11-27 11:53
 - files: apps/ai/app/llm/registry.py, apps/ai/app/llm/caller.py, apps/ai/app/llm/redacting.py, apps/ai/app/core/config.py, apps/ai/tests/test_registry.py, apps/ai/tests/llm/, .env.example, docs/SETUP.md, docs/research/01-minimax-api.md, docs/research/02-deepseek-api.md
 
 ## Goal
@@ -115,8 +115,53 @@ provider. **An absent model is a smaller report, never a wrong one.**
 ## Work log
 
 - 2026-11-26 manager s-1140: brief written for Q7.
+- 2026-11-27 s-20261127-1153: claimed; local endpoints detected and sent no unknown fields, four
+  reasoning shapes read and round-tripped, the ledger records the provider actually called, and the
+  operator docs updated with a measured Ollama probe. Absent model still ships the fallback report.
 
 ## Report
+
+### 2026-11-27 · worker s-20261127-1153
+- changed: `apps/ai/app/llm/registry.py` — `is_local_endpoint()` detects a local host
+  (`localhost`, `127.0.0.1`, `::1`, `host.docker.internal`); local backends are sent **neither**
+  `reasoning_effort` nor `thinking`, model names are trimmed, and `describe()`/logs report `local`
+  instead of claiming MiniMax/DeepSeek. `core/config.py` adds per-backend opt-out flags for a remote
+  server that rejects the fields. `llm/reasoning.py` reads `reasoning_content`, `reasoning`,
+  `thinking` and structured `reasoning_details`, and puts the value back under the same key and
+  shape on the next turn (T-027). `llm/caller.py` — the ledger's `provider` comes from the model
+  actually called, falling back to the role-based provider for injected fakes. New tests in
+  `tests/llm/` and extensions to `tests/test_registry.py`; `.env.example`, `docs/SETUP.md` and
+  research 01/02 document the local path and the measured facts.
+  **Note:** `apps/ai/app/llm/reasoning.py` is not in the brief's file list; the "whatever shape it
+  arrives" box cannot be met without it. `app/llm/redacting.py` does not exist (PII lives in
+  `app/llm/pii.py`) and was left untouched, as required.
+- verified:
+  - `docker compose exec -T ai pytest -q tests/test_registry.py tests/llm` → `28 passed`.
+  - `docker compose exec -T -e AI_WORKER_API_KEY= -e AI_MANAGER_API_KEY= -e AI_JUDGE_API_KEY= ai
+    pytest -q` → `535 passed, 9 skipped, 1 failed` — the named Q7 judge test, unchanged; no new
+    skips. Golden gate **PASS**, `golden-v2` and all six metrics untouched.
+  - `docker compose exec -T api pytest -q` → `90 passed in 17.91s` (cost still `0`, no invented
+    price).
+  - `docker compose exec -T ai ruff check .` → `All checks passed!`; `ruff format --check .` →
+    `139 files already formatted`; `check-drift.ps1` → `no drift` (ai/worker rebuilt and recreated).
+  - **measured on the local Ollama** (`qwen3-coder-32k:latest`): plain, `reasoning_effort=high` and
+    `thinking={"type":"enabled"}` requests all returned **200** — the backend ignores unknown
+    fields; the response message carried **only `role` and `content`**, even for a step-by-step
+    prompt (the scratchpad was inline in `content`). Recorded in research 01/02 and SETUP.md.
+  - **a real job on the rebuilt stack** with the local backend: `done` in **2.6 s**, score `72.5`,
+    band `moderate`, the deterministic tips shipped. The single ledger row was
+    `('narrative', 'local', 'qwen3-coder-32k:latest', False)` with `error=OpenAIConnectionError` —
+    the configured URL is `localhost:11434` **inside the container**, so the late polish failed and
+    the fallback report shipped unchanged. That is the documented `host.docker.internal` trap and
+    the "absent model is a smaller report, never a wrong one" behaviour, both live.
+- issues: `test_the_judge_is_a_different_model_from_the_generator` still fails **locally** because
+  this checkout's `.env` gives manager/worker/judge the same local model; CI (from `.env.example`,
+  with distinct models) is green. `.env` is gitignored and user-owned, so it was not edited; the
+  operator note now says how to set distinct names. No secret was added anywhere; `.env.example`
+  keys remain empty.
+- next: T-083 (the late polish must not hold the worker).
+
+## Blocker
 
 ## Blocker
 

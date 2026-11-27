@@ -35,6 +35,22 @@ Both accept text, image and video input; audio is not supported. The API is Open
 | `function_call` | deprecated and unsupported — use `tools` |
 | `max_completion_tokens` | the modern length cap. Use this one |
 
+### Local OpenAI-compatible backends (measured 2026-11-27, T-082)
+
+A local server is **configuration**, not a new provider. Point `AI_MANAGER_BASE_URL` at
+`http://host.docker.internal:11434/v1` (Ollama on the Docker host — `localhost` in a container is
+the container), set the exact model name and leave the key empty. The registry detects a local host
+and sends **neither `reasoning_effort` nor `thinking`**; a non-local backend that rejects them can
+opt out with `AI_MANAGER_SEND_REASONING_EFFORT=0`.
+
+Probed against a local Ollama serving `qwen3-coder-32k:latest`: unknown request fields
+(`reasoning_effort`, `thinking`) are **accepted and ignored** (200, no error), so omitting them is
+safe and does not change the answer. The response message carried **only `role` and `content`** —
+even for a prompt that asked for step-by-step reasoning, where the scratchpad appeared inline in
+`content`. No `reasoning_content` / `reasoning` / `thinking` / `reasoning_details` field was sent by
+this model. The adapter reads all four names when a backend does send them, and puts the value back
+under the same key on the next turn (T-027). Model names must not have a trailing space.
+
 ### Tool calling
 
 In multi-turn tool-call conversations you must append the **complete** model response object to the

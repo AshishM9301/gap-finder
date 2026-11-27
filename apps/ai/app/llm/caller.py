@@ -18,7 +18,7 @@ from app.core.config import get_settings
 from app.core.cost import estimate_cost
 from app.llm.budget import CallBudget, ModelBudgetExceeded
 from app.llm.pii import redact_messages
-from app.llm.registry import Role, model_for
+from app.llm.registry import Role, is_local_endpoint, model_for
 from app.observability.usage import record_llm_call
 
 MessageInput = str | Sequence[BaseMessage] | Sequence[dict[str, Any]]
@@ -44,6 +44,18 @@ def provider_for(role: Role) -> str:
     if role == "judge" and get_settings().judge_is_configured:
         return "custom"
     return "deepseek"
+
+
+def provider_of(model: ChatModel | None, role: Role) -> str:
+    """The provider actually called, not a role-based guess (T-082).
+
+    A fake or injected model has no `base_url`, so the ledger keeps its documented role-based
+    provider. A real local endpoint is recorded as `local` — never as MiniMax or DeepSeek.
+    """
+    base_url = str(getattr(model, "base_url", "") or "") if model is not None else ""
+    if base_url and is_local_endpoint(base_url):
+        return "local"
+    return provider_for(role)
 
 
 def row_role(role: Role) -> RowRole:
@@ -106,7 +118,7 @@ async def _record_failure(
         task_id=task_id,
         step=step,
         role=row_role(role),
-        provider=provider_for(role),
+        provider=provider_of(model, role),
         model=_model_name(model, factory, role),
         input_tokens=0,
         output_tokens=0,
@@ -198,7 +210,7 @@ async def call_model(
         task_id=task_id,
         step=step,
         role=row_role(active_role),
-        provider=provider_for(active_role),
+        provider=provider_of(model, active_role),
         model=_model_name(model, factory, active_role),
         input_tokens=input_tokens,
         output_tokens=output_tokens,

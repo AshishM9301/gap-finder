@@ -21,13 +21,25 @@ from typing import Any
 from langchain_core.messages import AIMessage
 from langchain_openai import ChatOpenAI
 
-# The keys a provider may use for the thinking text, in either direction.
-_REASONING_KEYS = ("reasoning_content", "reasoning")
+# The keys a provider may use for the thinking text, in either direction. MiniMax uses
+# `reasoning_content`, OpenRouter `reasoning`, a local Ollama may use `thinking`, and some gateways
+# send a structured `reasoning_details` list. The adapter must read whichever arrived and put it
+# back under the **same** key on the next turn (T-027/T-082).
+_REASONING_KEYS = ("reasoning_content", "reasoning", "thinking", "reasoning_details")
 
 
-def _reasoning_from_response(response: Any) -> dict[str, str]:
+def _reasoning_value(value: Any) -> str | list[dict[str, Any]] | None:
+    """A usable reasoning value in whatever shape the backend chose, or `None`."""
+    if isinstance(value, str) and value:
+        return value
+    if isinstance(value, list) and value and all(isinstance(part, dict) for part in value):
+        return value
+    return None
+
+
+def _reasoning_from_response(response: Any) -> dict[str, Any]:
     """Pull the reasoning out of the provider's extra message fields."""
-    found: dict[str, str] = {}
+    found: dict[str, Any] = {}
     try:
         if isinstance(response, dict):
             choices = response.get("choices") or []
@@ -36,8 +48,8 @@ def _reasoning_from_response(response: Any) -> dict[str, str]:
                 if not isinstance(message, dict):
                     continue
                 for key in _REASONING_KEYS:
-                    value = message.get(key)
-                    if isinstance(value, str) and value:
+                    value = _reasoning_value(message.get(key))
+                    if value is not None:
                         found[key] = value
             return found
 
@@ -45,8 +57,8 @@ def _reasoning_from_response(response: Any) -> dict[str, str]:
             message = getattr(choice, "message", None)
             extra = getattr(message, "model_extra", None) or {}
             for key in _REASONING_KEYS:
-                value = extra.get(key)
-                if isinstance(value, str) and value:
+                value = _reasoning_value(extra.get(key))
+                if value is not None:
                     found[key] = value
     except Exception:
         return {}
@@ -83,9 +95,10 @@ class ReasoningPreservingChatOpenAI(ChatOpenAI):
                 continue
             extra = source.additional_kwargs or {}
             for key in _REASONING_KEYS:
-                reasoning = extra.get(key)
-                if isinstance(reasoning, str) and reasoning:
-                    # Same key the provider used: MiniMax wants `reasoning_content`,
-                    # OpenRouter wants `reasoning`.
+                reasoning = _reasoning_value(extra.get(key))
+                if reasoning is not None:
+                    # Same key the provider used, same shape it sent: MiniMax wants
+                    # `reasoning_content`, OpenRouter `reasoning`, a local backend may want
+                    # `thinking`, and a gateway may expect the structured list back.
                     target[key] = reasoning
         return payload

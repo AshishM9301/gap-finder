@@ -25,6 +25,20 @@ api_key  : your DeepSeek key
 The API is OpenAI-compatible (and also Anthropic-compatible — see below). `langchain-openai` with a
 custom `base_url` covers it.
 
+### Local OpenAI-compatible backends (measured 2026-11-27, T-082)
+
+The same OpenAI-compatible client covers an Ollama (or any local) endpoint: set
+`AI_WORKER_BASE_URL=http://host.docker.internal:11434/v1`, an exact model name, and an empty key.
+The registry omits `reasoning_effort` and `thinking` for a local host; on a remote backend that
+rejects them, `AI_WORKER_SEND_REASONING_EFFORT=0` / `AI_WORKER_SEND_THINKING=0` turn them off.
+
+Measured on a local Ollama with `qwen3-coder-32k:latest`: both unknown fields were **accepted and
+ignored** (HTTP 200); the response had only `role` and `content`. A reasoning-shaped prompt put its
+scratchpad inline in `content` rather than in a separate reasoning field. The free-text polish
+parses the JSON object out of `content`, so this does not break the report; the structured path is
+no longer a model call (T-081). A local model has no price table — cost stays `0` and `/ops` keeps
+saying *"unknown (no price table)"*.
+
 ### Reasoning parameters
 
 ```jsonc

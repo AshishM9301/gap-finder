@@ -9,6 +9,7 @@ Facts: docs/research/01-minimax-api.md, 02-deepseek-api.md, 03-langchain-v1.md.
 
 import logging
 from typing import Literal
+from urllib.parse import urlparse
 
 from app.core.config import Settings, get_settings
 from app.llm.reasoning import ReasoningPreservingChatOpenAI
@@ -22,6 +23,19 @@ _ROLES: tuple[Role, ...] = ("manager", "manager_fast", "worker", "worker_fast", 
 # Never sent anywhere: no model call happens in this task. It exists so a fresh clone with empty
 # keys can still build the registry (and therefore /health) instead of crashing at import.
 PLACEHOLDER_API_KEY = "not-configured"
+
+#: Hosts that mean "a model on this machine / the Docker host", not a paid provider. A local
+#: OpenAI-compatible server (Ollama and friends) must not be sent fields it does not understand
+# (T-082). `localhost` **inside a container is the container**; the host is host.docker.internal.
+_LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "host.docker.internal"})
+
+
+def is_local_endpoint(base_url: str) -> bool:
+    """Whether a base URL points at a local OpenAI-compatible backend, not a paid provider."""
+    try:
+        return (urlparse(base_url).hostname or "").lower() in _LOCAL_HOSTS
+    except ValueError:
+        return False
 
 
 class ProviderChatModel(ReasoningPreservingChatOpenAI):
@@ -49,7 +63,7 @@ class ModelRegistry:
                 "model_configured",
                 extra={
                     "role": role,
-                    "provider": self._provider(role),
+                    "provider": self._provider(role, model),
                     "model": model.model_name,
                     "base_url": model.base_url,
                 },
@@ -61,12 +75,16 @@ class ModelRegistry:
         model = self.model_for(role)
         return {
             "role": role,
-            "provider": self._provider(role),
+            "provider": self._provider(role, model),
             "model": model.model_name,
             "base_url": model.base_url,
         }
 
-    def _provider(self, role: Role) -> str:
+    def _provider(self, role: Role, model: ProviderChatModel | None = None) -> str:
+        """What was actually configured — a local backend is never reported as MiniMax/DeepSeek."""
+        endpoint = model if model is not None else self._models.get(role)
+        if endpoint is not None and is_local_endpoint(endpoint.base_url):
+            return "local"
         if role in ("manager", "manager_fast"):
             return "minimax"
         if role == "judge" and self._settings.judge_is_configured:
@@ -81,6 +99,7 @@ class ModelRegistry:
             reasoning_effort=self._settings.ai_manager_reasoning_effort,
             # MiniMax-M3.1-Flash always thinks; M3.1-Flash rejects thinking:disabled.
             extra_body=None,
+            send_reasoning_effort=self._settings.ai_manager_send_reasoning_effort,
         )
 
     def _build(self, role: Role) -> ProviderChatModel:
@@ -107,6 +126,8 @@ class ModelRegistry:
                 model=model,
                 reasoning_effort=self._settings.ai_worker_reasoning_effort,
                 extra_body={"thinking": {"type": "enabled"}},
+                send_reasoning_effort=self._settings.ai_worker_send_reasoning_effort,
+                send_thinking=self._settings.ai_worker_send_thinking,
             )
 
         if self._settings.judge_is_configured:
@@ -125,6 +146,7 @@ class ModelRegistry:
             model=self._settings.ai_worker_fast_model,
             reasoning_effort=self._settings.ai_worker_reasoning_effort,
             extra_body=None,
+            send_reasoning_effort=self._settings.ai_worker_send_reasoning_effort,
         )
 
     @staticmethod
@@ -135,10 +157,23 @@ class ModelRegistry:
         model: str,
         reasoning_effort: str | None,
         extra_body: dict[str, object] | None,
+        send_reasoning_effort: bool = True,
+        send_thinking: bool = True,
     ) -> ProviderChatModel:
+        # A local OpenAI-compatible server (Ollama) rejects unknown fields with a 400, and a
+        # trailing space in a model name breaks the request. Neither is a code change for the
+        # operator — both are configuration (T-082).
+        model = model.strip()
+        if is_local_endpoint(base_url):
+            reasoning_effort, extra_body = None, None
+        else:
+            if not send_reasoning_effort:
+                reasoning_effort = None
+            if not send_thinking:
+                extra_body = None
         return ProviderChatModel(
             model=model,
-            base_url=base_url,
+            base_url=base_url.strip(),
             api_key=api_key or PLACEHOLDER_API_KEY,
             reasoning_effort=reasoning_effort,
             extra_body=extra_body,

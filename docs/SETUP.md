@@ -42,6 +42,42 @@ are in `docs/research/01-minimax-api.md` and `02-deepseek-api.md`.
 
 **Never commit `.env`.** It is gitignored. Only `.env.example` (with empty values) goes in the repo.
 
+### 1b. Using a local model (no paid provider)
+
+The AI service needs no key to start. To answer with a model on your own machine instead of a paid
+provider, set the URLs and names in `.env` and **recreate** the containers — the `.env` is read at
+container start, so `docker compose up -d` alone keeps the old environment (T-051):
+
+```powershell
+docker compose up -d --force-recreate ai worker
+```
+
+With Ollama's OpenAI-compatible endpoint on the host:
+
+```dotenv
+AI_MANAGER_BASE_URL=http://host.docker.internal:11434/v1
+AI_WORKER_BASE_URL=http://host.docker.internal:11434/v1
+AI_MANAGER_MODEL=qwen3-coder-32k:latest
+AI_MANAGER_FAST_MODEL=qwen3-coder-32k:latest
+AI_WORKER_MODEL=qwen3-coder-32k:latest
+AI_WORKER_FAST_MODEL=qwen3-coder-32k:latest
+AI_JUDGE_MODEL=                 # empty reuses the worker's fast model
+AI_MANAGER_API_KEY=             # empty is fine — a local server ignores the key
+AI_WORKER_API_KEY=
+```
+
+`localhost` **inside a container is the container**; `host.docker.internal` reaches the host on
+Docker Desktop. Model names must be **exact** — a trailing space breaks the request (the registry
+trims it, but do not rely on that). A local URL is never sent `reasoning_effort` or `thinking`,
+which a local backend may reject with a 400. There is no price table for a local model, so `/ops`
+keeps saying *"unknown (no price table)"*.
+
+If the model is absent or answers badly, the analysis still ships: the deterministic prose is the
+report, and the late polish is simply skipped. Nothing is guessed and no number changes.
+
+To switch back to a paid provider, restore the OpenRouter URLs and model slugs from `.env.example`,
+fill the keys, and recreate the same two containers.
+
 ---
 
 ## 2. The stack — one command
