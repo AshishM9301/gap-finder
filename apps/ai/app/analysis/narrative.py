@@ -10,6 +10,7 @@ factors and the gap names, and it writes about them (`AD-006`).
 """
 
 import json
+import logging
 import re
 from typing import Any
 
@@ -19,6 +20,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.llm.caller import ChatModel, call_model
 from app.llm.registry import Role
+
+logger = logging.getLogger(__name__)
 
 NARRATIVE_SYSTEM_PROMPT = """You write a short, plain-language read of a candidate's fit.
 
@@ -165,7 +168,17 @@ async def polish_narrative(
     )
     try:
         return await _ask(db, job_id=job_id, facts=facts, model=model, role=role)
-    except Exception:
+    except Exception as error:
+        # The class only - never the message (it can carry the document's text) and never the
+        # facts the model was shown. The ledger row holds the class too; this line is the
+        # operator-visible trace when the endpoint is absent (T-082 R1). A local model that is
+        # down is a smaller report, not a failed one.
+        logger.warning(
+            "late_polish_failed job=%s error_class=%s",
+            job_id,
+            type(error).__name__,
+            extra={"job_id": str(job_id), "error_class": type(error).__name__},
+        )
         return None
 
 

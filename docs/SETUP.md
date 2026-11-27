@@ -73,7 +73,9 @@ which a local backend may reject with a 400. There is no price table for a local
 keeps saying *"unknown (no price table)"*.
 
 If the model is absent or answers badly, the analysis still ships: the deterministic prose is the
-report, and the late polish is simply skipped. Nothing is guessed and no number changes.
+report, and the late polish is simply skipped. Nothing is guessed and no number changes. The worker
+logs the failure by **class only** — `late_polish_failed job=… error_class=…` — never the message
+(it can carry the document's text).
 
 To switch back to a paid provider, restore the OpenRouter URLs and model slugs from `.env.example`,
 fill the keys, and recreate the same two containers.

@@ -160,7 +160,8 @@ class ModelRegistry:
         send_reasoning_effort: bool = True,
         send_thinking: bool = True,
     ) -> ProviderChatModel:
-        # A local OpenAI-compatible server (Ollama) rejects unknown fields with a 400, and a
+        # Measured (T-082): Ollama accepts unknown fields and ignores them (200), but other
+        # local servers reject them with a 400 — so they are not sent to any local host. A
         # trailing space in a model name breaks the request. Neither is a code change for the
         # operator — both are configuration (T-082).
         model = model.strip()

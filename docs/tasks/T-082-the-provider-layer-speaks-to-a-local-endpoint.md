@@ -1,10 +1,10 @@
 # T-082 · The provider layer speaks to a local OpenAI-compatible endpoint
 
-- status: ready
+- status: review
 - quest: Q7
 - depends: T-081
-- owner: -
-- updated: 2026-11-27 12:40
+- owner: s-20261127-1227
+- updated: 2026-11-27 12:32
 - files: apps/ai/app/llm/registry.py, apps/ai/app/llm/caller.py, apps/ai/app/llm/reasoning.py, apps/ai/app/llm/pii.py, apps/ai/app/analysis/narrative.py, apps/ai/app/core/config.py, apps/ai/tests/test_registry.py, apps/ai/tests/llm/, .env.example, docs/SETUP.md, docs/research/01-minimax-api.md, docs/research/02-deepseek-api.md
 
 ## Goal
@@ -118,6 +118,8 @@ provider. **An absent model is a smaller report, never a wrong one.**
 - 2026-11-27 s-20261127-1153: claimed; local endpoints detected and sent no unknown fields, four
   reasoning shapes read and round-tripped, the ledger records the provider actually called, and the
   operator docs updated with a measured Ollama probe. Absent model still ships the fallback report.
+- 2026-11-27 s-20261127-1227: R1 — the late polish's failure is logged by class only, with a test
+  that keeps user text out of the line; the registry comment now states the measurement.
 
 ## Report
 
@@ -159,6 +161,36 @@ provider. **An absent model is a smaller report, never a wrong one.**
   with distinct models) is green. `.env` is gitignored and user-owned, so it was not edited; the
   operator note now says how to set distinct names. No secret was added anywhere; `.env.example`
   keys remain empty.
+- next: T-083 (the late polish must not hold the worker).
+
+### 2026-11-27 · worker s-20261127-1227 (R1)
+- changed: `apps/ai/app/analysis/narrative.py` — `polish_narrative` logs a failed polish with
+  `logger.warning("late_polish_failed job=%s error_class=%s", ...)` and the same two facts in
+  `extra`; **the class only** — no exception message, no facts, no gap text, no band. It still
+  returns `None`, so the deterministic prose ships. `apps/ai/app/llm/registry.py` — the comment now
+  states the measurement (Ollama accepts and ignores unknown fields with a 200; other local servers
+  reject them with a 400, which is why they are not sent to a local host); the behaviour is
+  unchanged. `apps/ai/tests/llm/test_absent_model.py` — a new test raises with a `MARKER` in both
+  the exception message and the gaps, then asserts the class and the job id are in `caplog` and the
+  marker is not. `docs/SETUP.md` — the operator note names the log line.
+- verified:
+  - `docker compose exec -T ai pytest -q tests/llm/test_absent_model.py -k logged` → `1 passed`.
+  - `docker compose exec -T -e AI_MANAGER_API_KEY= -e AI_WORKER_API_KEY= -e AI_JUDGE_API_KEY= ai
+    pytest -q` → `536 passed, 9 skipped, 1 failed` — the only failure is the unchanged local-only
+    judge-model test (not this task); no new skips.
+  - `docker compose exec -T api pytest -q` → `90 passed in 16.22s`.
+  - `docker compose exec -T ai pytest -q tests/golden` → `21 passed`, gate **PASS**, six metrics
+    unchanged (`label_agreement 0.909`, the rest `1.000`).
+  - `docker compose exec -T ai ruff check .` → `All checks passed!`; `ruff format --check .` →
+    `139 files already formatted`; `check-drift.ps1` → `no drift` (ai/worker rebuilt and recreated).
+  - **live, on the rebuilt stack**: a real job (`f65c92d8-9e43-40df-907e-579483156ff1`) finished
+    `done` with score `72.5`, band `moderate`, and the deterministic prose shipped. The worker logged
+    exactly:
+    `{"level": "WARNING", "logger": "app.analysis.narrative", "message": "late_polish_failed job=f65c92d8-9e43-40df-907e-579483156ff1 error_class=OpenAIConnectionError", "job_id": "f65c92d8-…", "error_class": "OpenAIConnectionError"}`
+    — the class only, with no document text (the endpoint is `localhost:11434` inside the container,
+    so this is the absent-model path).
+- issues: none new. `test_the_judge_is_a_different_model_from_the_generator` remains local-only red
+  for the same `.env` reason, unchanged; CI stays green.
 - next: T-083 (the late polish must not hold the worker).
 
 ## Blocker
