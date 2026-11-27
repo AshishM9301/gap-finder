@@ -26,7 +26,7 @@ from app.db.models import (
 from app.db.session import async_session_factory
 from app.queue.jobs import create_job
 from app.queue.models import Job, JobEvent
-from app.queue.processor import process_job
+from app.queue.processor import drain_late_checks, process_job
 from app.schemas.profile import (
     CandidateProfile,
     Evidence,
@@ -154,6 +154,8 @@ async def test_the_pipeline_writes_the_match_table_and_the_report(
             narrative_model=_NarrativeModel(),
         ),
     )
+    # T-083: the late pass is its own task now — wait for the polish before asserting its prose.
+    await drain_late_checks()
 
     async with async_session_factory() as session:
         job = await session.get(Job, pipeline_job.id)
@@ -311,6 +313,7 @@ async def test_a_second_run_leaves_one_report_row(
 
     handler = partial(run_analysis_pipeline, data_dir=tmp_path, narrative_model=_NarrativeModel())
     await process_job(pipeline_job.id, handler=handler)
+    await drain_late_checks()
 
     # A re-run of the same job (the worker only accepts a non-terminal job).
     async with async_session_factory() as session:
@@ -322,6 +325,7 @@ async def test_a_second_run_leaves_one_report_row(
         await session.commit()
 
     await process_job(pipeline_job.id, handler=handler)
+    await drain_late_checks()
 
     async with async_session_factory() as session:
         rows = list(

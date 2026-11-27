@@ -9,11 +9,19 @@ from app.db.models import Decision, Task, TaskReport, TaskVerification
 from app.db.session import async_session_factory
 from app.queue.jobs import create_job
 from app.queue.models import Job, JobEvent
+from app.queue.processor import drain_late_checks
 
 
 @pytest.fixture(autouse=True)
 def _schema(migrated_schema: None) -> None:
     """Every test needs jobs/job_events (migration 0003)."""
+
+
+@pytest.fixture(autouse=True)
+async def _drain_late_checks() -> AsyncIterator[None]:
+    """T-083: the late pass is a task; no test may leave one running into the next test."""
+    yield
+    await drain_late_checks()
 
 
 @pytest.fixture

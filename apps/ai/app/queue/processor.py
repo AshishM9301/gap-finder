@@ -94,11 +94,19 @@ class LeaseHeartbeat:
             await asyncio.sleep(self._interval)
             try:
                 async with async_session_factory() as db:
-                    job = await db.get(Job, self._job_id)
-                    if job is None or job.status != "running":
-                        return
-                    job.lease_until = utcnow() + timedelta(seconds=self._lease_seconds)
+                    # The write carries `WHERE status = 'running'`, so the database decides: a
+                    # beat that lost the race with `_finish_job` must not resurrect a lease on a
+                    # job that is already done (the T-083 flake, and the same rule `_finish_job`
+                    # follows). A read-then-write cannot see it.
+                    result = await db.execute(
+                        update(Job)
+                        .where(Job.id == self._job_id, Job.status == "running")
+                        .values(lease_until=utcnow() + timedelta(seconds=self._lease_seconds))
+                        .execution_options(synchronize_session=False)
+                    )
                     await db.commit()
+                    if not result.rowcount:
+                        return
             except Exception:
                 # One missed beat is not fatal - the lease is still the sweeper's guard.
                 logger.exception("lease_heartbeat_failed", extra={"job_id": str(self._job_id)})
@@ -114,6 +122,58 @@ class LeaseHeartbeat:
         with suppress(asyncio.CancelledError):
             await self._task
         self._task = None
+
+
+#: The late passes running in this process. They are deliberately **not** arq jobs: the report is
+#: already served and the queue must move on (T-083). The set keeps a strong reference (a bare
+#: `create_task` can be garbage-collected mid-call) and lets tests drain them.
+_late_tasks: set[asyncio.Task[None]] = set()
+
+
+async def _run_late_checks(
+    job_id: uuid.UUID,
+    *,
+    narrative_model: Any = None,
+    critic_model: Any = None,
+) -> None:
+    try:
+        await run_late_checks(job_id, narrative_model=narrative_model, critic_model=critic_model)
+    except Exception as error:
+        # The class only: a message can carry the document's text (T-051). The report is already
+        # served, so this line is the whole cost of a failed late pass.
+        logger.warning(
+            "late_checks_failed job=%s error_class=%s",
+            job_id,
+            type(error).__name__,
+            extra={"job_id": str(job_id), "error_class": type(error).__name__},
+        )
+
+
+def start_late_checks(
+    job_id: uuid.UUID,
+    *,
+    narrative_model: Any = None,
+    critic_model: Any = None,
+) -> asyncio.Task[None]:
+    """Schedule the late pass and return at once — the job is already `done` (T-083)."""
+    task = asyncio.create_task(
+        _run_late_checks(job_id, narrative_model=narrative_model, critic_model=critic_model),
+        name=f"late-checks:{job_id}",
+    )
+    _late_tasks.add(task)
+    task.add_done_callback(_late_tasks.discard)
+    return task
+
+
+async def drain_late_checks() -> None:
+    """Wait for the late passes this process started (tests).
+
+    Production does not drain: a shutdown cancels an in-flight pass, which is acceptable — the
+    report is already served and the pass is optional. The report never waits (T-083).
+    """
+    pending = list(_late_tasks)
+    if pending:
+        await asyncio.gather(*pending, return_exceptions=True)
 
 
 async def _finish_job(
@@ -189,23 +249,14 @@ async def process_job(
                         # T-071: the report is now served. The prose polish and the advisory verdict
                         # run after this point — they are not on the user's clock. A late failure
                         # never turns a finished job back into a failed one.
+                        # T-083: schedule it and return. A local reasoning model can take minutes
+                        # to polish one paragraph; the next job must not wait behind it.
                         if late_checks:
-                            try:
-                                await run_late_checks(
-                                    job_id,
-                                    narrative_model=context.late_models.get("narrative"),
-                                    critic_model=context.late_models.get("critic"),
-                                )
-                            except Exception as error:
-                                logger.warning(
-                                    "late_checks_failed job=%s error_class=%s",
-                                    job_id,
-                                    type(error).__name__,
-                                    extra={
-                                        "job_id": str(job_id),
-                                        "error_class": type(error).__name__,
-                                    },
-                                )
+                            start_late_checks(
+                                job_id,
+                                narrative_model=context.late_models.get("narrative"),
+                                critic_model=context.late_models.get("critic"),
+                            )
                 except Exception as error:
                     failed_step = job.step
                     error_class = type(error).__name__
