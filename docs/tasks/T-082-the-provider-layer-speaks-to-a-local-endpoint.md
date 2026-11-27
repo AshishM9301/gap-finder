@@ -1,11 +1,11 @@
 # T-082 · The provider layer speaks to a local OpenAI-compatible endpoint
 
-- status: review
+- status: ready
 - quest: Q7
 - depends: T-081
-- owner: s-20261127-1153
-- updated: 2026-11-27 11:53
-- files: apps/ai/app/llm/registry.py, apps/ai/app/llm/caller.py, apps/ai/app/llm/redacting.py, apps/ai/app/core/config.py, apps/ai/tests/test_registry.py, apps/ai/tests/llm/, .env.example, docs/SETUP.md, docs/research/01-minimax-api.md, docs/research/02-deepseek-api.md
+- owner: -
+- updated: 2026-11-27 12:40
+- files: apps/ai/app/llm/registry.py, apps/ai/app/llm/caller.py, apps/ai/app/llm/reasoning.py, apps/ai/app/llm/pii.py, apps/ai/app/analysis/narrative.py, apps/ai/app/core/config.py, apps/ai/tests/test_registry.py, apps/ai/tests/llm/, .env.example, docs/SETUP.md, docs/research/01-minimax-api.md, docs/research/02-deepseek-api.md
 
 ## Goal
 
@@ -163,8 +163,115 @@ provider. **An absent model is a smaller report, never a wrong one.**
 
 ## Blocker
 
-## Blocker
-
 ## Manager diagnosis
 
 ## Manager review
+
+### 2026-11-27 · manager s-20261127-1240 — the local path is right; **the failure is not logged by class** → rework (R1)
+
+**Every box was re-run by the manager**, on the worker's commit:
+
+- [x] `docker compose exec -T -e AI_MANAGER_API_KEY= -e AI_WORKER_API_KEY= -e AI_JUDGE_API_KEY= ai
+      pytest -q` → **`535 passed, 9 skipped, 1 failed`** ✓ no new skips; the one failure is the
+      **not-this-task** `test_the_judge_is_a_different_model_from_the_generator` (the local checkout
+      gives manager/worker/judge the same model; `.env.example` has distinct names ✓, CI green ✓)
+- [x] `docker compose exec -T ai pytest -q tests/test_registry.py tests/llm` → **`28 passed`** ✓;
+      `-k "key or secret"` → **`13 passed, 1 skipped`** ✓ (the key-discipline test still passes);
+      `tests/test_provider_layer.py` with keys blanked → **`7 passed, 2 skipped`** ✓
+- [x] `docker compose exec -T api pytest -q` → **`90 passed`** ✓ (cost still `0`, nothing invents a
+      price ✓); `ruff check .` → `All checks passed!` ✓; `ruff format --check .` → **`139 files
+      already formatted`** ✓; `scripts/check-drift.ps1` → **no drift** ✓
+- [x] `pytest -q tests/golden` → **PASS** ✓ (`label_agreement` 0.909, `checks_agreement` 1.000,
+      `score_stability` 1.000, `golden-v2` untouched ✓ — the structured path moved no number)
+- [x] **the knobs a local backend does not understand are not sent** ✓ —
+      `test_a_local_backend_is_sent_no_unknown_fields` asserts the **exact payload** has no
+      `reasoning_effort`, no `thinking`, no `extra_body`, the trailing space is trimmed, and
+      `describe()["provider"] == "local"` ✓; the remote case keeps both ✓; the per-backend flags
+      suppress them on a remote server too ✓
+- [x] **the answer is read in whatever shape it arrives** ✓ — four keys (`reasoning_content`,
+      `reasoning`, `thinking`, structured `reasoning_details`) are read from `model_extra` **and put
+      back under the same key** in `_get_request_payload` ✓ — and the wiring is real, not just the
+      unit: `ReasoningPreservingChatOpenAI._create_chat_result` (response side) and
+      `_get_request_payload` (payload side) both handle all four ✓
+- [x] **no key needed** ✓ — `PLACEHOLDER_API_KEY` for `manager_fast` **and** for a local backend,
+      `caplog` contains no key, `describe()` reports `local` ✓
+- [x] **the cost is honest** ✓ — the live ledger row reads `cost_usd = 0.000000` ✓, `/ops` says
+      *"unknown (no price table)"* ✓ (api suite ✓)
+- [x] **exactly one `llm_calls` row per call** ✓ — `test_a_local_call_records_the_backend_actually_called`
+      asserts `len(rows) == 1` ✓; a failed call records the **class** only (`RuntimeError`, with a
+      `sk-secret-` string asserted absent) ✓; the budget still applies ✓
+      (`test_the_model_call_budget_stops_the_run` passes ✓)
+- [x] **the PII redaction is unchanged and still runs first** ✓ (`test_redaction_still_runs_before_the_provider`:
+      `alice@example.test` and `Alice` never reach the model, `[REDACTED_NAME]` does) ✓ —
+      `llm/pii.py` untouched ✓
+- [x] **the operator can point the stack at any endpoint and back, with `.env` only** ✓ —
+      `.env.example` documents both `AI_*_BASE_URL`s, the exact model names (**no trailing space**),
+      the optional key, `host.docker.internal`, **recreate**, and how to switch back ✓;
+      `docs/SETUP.md` §1b says the same ✓
+
+**The manager's own independent measurements** (not the worker's):
+
+```
+from inside the ai container:
+  http://localhost:11434/v1/models             -> ConnectError          <- localhost is the CONTAINER
+  http://host.docker.internal:11434/v1/models  -> 200 ['qwen3-coder-32k:latest', 'qwen3-coder:30b']
+
+the live ledger, newest real row:
+  ('manager', 'narrative', 'local', 'qwen3-coder-32k:latest', False, 'OpenAIConnectionError', 0.000000)
+                                                     ^ provider is 'local', not minimax
+
+a real analysis on the rebuilt stack (2026-11-27 06:37:55 -> 06:37:57):
+  status 'done', score 72.5, band 'moderate'         <- the worker's reported run, confirmed
+
+polish_narrative() against the real registry model (endpoint unreachable):
+  -> None
+  ledger row -> ('local', 'qwen3-coder-32k:latest', False, 'OpenAIConnectionError')
+  app.* log lines carrying the class -> NONE          <- see the defect below
+```
+
+### R1 — two items, and nothing else changes
+
+1. **The failure of the late polish is not logged by class.** The brief's box says *"the late polish
+   is skipped (`polish_narrative` → `None`), the deterministic prose ships, **no number changes**,
+   and **the failure is logged by class**"*. The first three hold ✓ — my probe returns `None` ✓ and
+   `test_the_late_polish_changes_only_the_prose` proves the score, the band and the six factors are
+   byte-identical ✓. The fourth does **not**: `apps/ai/app/analysis/narrative.py` is
+   `except Exception: return None` with **no logger anywhere in the file**, and
+   `app/llm/caller.py` and `app/observability/usage.py` have **no logger either** ✗. The class reaches
+   only the **ledger row** (`llm_calls.error = 'OpenAIConnectionError'`) ✗. `processor.py`'s
+   `late_checks_failed job=%s error_class=%s` cannot catch it, because nothing escapes
+   `polish_narrative` ✓ — it is unreachable from this path ✓. My probe's only output was third-party
+   `httpcore`/`openai` **DEBUG** noise I had turned on myself; with the project's INFO config,
+   nothing from `app.*` is written at all ✗.
+   **Fix:** log the class when the polish fails — `logger.warning("late_polish_failed job=%s
+   error_class=%s", ...)` with `extra={"job_id": ..., "error_class": ...}`, **the class only**: no
+   exception message, no facts, no gap text, no band, nothing the model was shown. Plus a test that
+   asserts the class is in `caplog` **and** that user text (`MARKER`) is not.
+2. **A comment states the opposite of the measurement.** `apps/ai/app/llm/registry.py` says a local
+   server *"rejects unknown fields with a 400"* as a fact ✗ — the worker's own measurement (their
+   report, `docs/research/01-minimax-api.md`, `02-deepseek-api.md`, and `docs/SETUP.md`'s correctly
+   hedged *"may reject with a 400"*) is that **Ollama answered 200 and ignored them** ✓. This project
+   does not keep a claim its own notes contradict. Say what was measured (*Ollama ignores them —
+   200; other local servers do reject with 400, which is why we do not send them*) and keep the
+   behaviour.
+
+**Re-run every box above** after R1.
+
+### Recorded, not blocking
+
+- **The brief's `files:` list was wrong again (7th time)**: it named `apps/ai/app/llm/redacting.py`,
+  which **does not exist** (the PII lives in `apps/ai/app/llm/pii.py`), and omitted
+  `apps/ai/app/llm/reasoning.py`, without which the *"whatever shape it arrives"* box cannot be met.
+  The worker was right to use it and said so ✓. The file list above is **amended** — that is the
+  manager's defect, not the worker's.
+- `is_local_endpoint` knows four hostnames (`localhost`, `127.0.0.1`, `::1`,
+  `host.docker.internal`); a LAN IP or a compose service name (`http://ollama:11434`) counts as
+  **remote** and would be sent `reasoning_effort`. The per-backend flags
+  (`AI_*_SEND_REASONING_EFFORT`, `AI_*_SEND_THINKING`) cover it and `.env.example` documents them ✓ —
+  acceptable as designed; SETUP could name that case in a later task.
+- `test_the_judge_is_a_different_model_from_the_generator` remains **local-only red**
+  (`model_for("judge")` falls back to worker-fast, and this checkout's `.env` gives them the same
+  model). `.env` is user-owned and was correctly left alone ✓; the operator note now says how to set
+  distinct names ✓. **Not this task's.**
+- The duplicated `## Blocker` heading in this file was a copy-paste slip and has been cleaned up.
+
