@@ -1,10 +1,10 @@
 # T-083 · The late polish must not hold the worker
 
-- status: review
+- status: done
 - quest: Q7
 - depends: T-071, T-082
 - owner: s-20261127-1308
-- updated: 2026-11-27 13:38
+- updated: 2026-11-27 14:00
 - files: apps/ai/app/queue/processor.py, apps/ai/app/services/pipeline.py, apps/ai/app/queue/, apps/ai/tests/queue/, apps/ai/tests/analysis/, docs/API.md
 
 ## Goal
@@ -164,3 +164,104 @@ must move on.**
 ## Manager diagnosis
 
 ## Manager review
+
+### 2026-11-27 · manager s-20261127-1400 — every box re-run; **accepted**
+
+**Every box was re-run by the manager**, on commit `a4f3c02`:
+
+- [x] `docker compose exec -T -e AI_MANAGER_API_KEY= -e AI_WORKER_API_KEY= -e AI_JUDGE_API_KEY= ai
+      pytest -q` → **`539 passed, 9 skipped, 1 failed`** ✓ no new skips; the one failure is the
+      **not-this-task** local-only `test_the_judge_is_a_different_model_from_the_generator` (the
+      `narrative` polish now fires in that test since `AI_MANAGER_API_KEY` is set in the container,
+      and `model_for("judge")` falls back to worker-fast; `.env.example` has distinct models ✓)
+- [x] `pytest -q tests/queue tests/analysis` → **`102 passed`** ✓; `tests/queue/test_late_offload.py`
+      → **`3 passed`** ✓; `docker compose exec -T api pytest -q` → **`90 passed`** ✓;
+      `ruff check .` → `All checks passed!` ✓; `ruff format --check .` → **`140 files already
+      formatted`** ✓; `scripts/check-drift.ps1` → **no drift** ✓
+- [x] `pytest -q tests/golden` → **PASS** ✓ (`label_agreement` 0.909, `checks_agreement` 1.000,
+      **`score_stability` 1.000** ✓, `golden-v2` untouched ✓)
+
+**Box by box:**
+
+1. **A slow model does not hold the worker** ✓ — `process_job` schedules `start_late_checks(...)`
+   and returns; a **strong-reference set** (`_late_tasks`) keeps the task alive (a bare
+   `create_task` can be GC'd mid-call) and `drain_late_checks()` lets tests wait ✓. The worker's
+   mechanism is justified (a second arq job cannot carry `context.late_models`; an injected model
+   does not cross Redis; a timeout alone still holds the slot) ✓. The test: a `_SlowNarrative`
+   blocked on an `asyncio.Event`, the `done` event + status already on the wire, **a second job
+   starts and finishes while the first job's late pass is in flight** (`not slow.finished` ✓), then
+   release → the polish lands ✓.
+2. **A late failure never fails a `done` job** ✓ — `_run_late_checks` catches `Exception`, logs
+   `late_checks_failed job=%s error_class=%s`, the class only; a marker in the message **and** it is
+   absent from `caplog` ✓; status stays `done` ✓. **`done` is emitted before the late pass starts**
+   ✓ — code order `_finish_job(done)` → `emit(step="done")` → `if late_checks: start_late_checks`,
+   and my own timestamps (below).
+3. **Privacy unchanged** ✓ — `test_a_purge_during_the_late_pass_leaves_nothing_behind` calls the
+   **real** `purge_session_data` while the model is blocked and asserts no `llm_calls`, no
+   `analyses`, no `scan_diagnostics`, no `job_events`, no `jobs`, and **nothing re-enqueued**
+   (`job.id not in live_job_ids()`) ✓; `_drop_late_rows` untouched ✓; the job is checked to still be
+   `done` before anything is re-written ✓; T-070's `scan_diagnostics` still written before the pass
+   and unaffected ✓
+4. **The ledger still records every late call** ✓ — `narrative` / `critic` steps, **exactly one row
+   per call** ✓ (`["narrative"]`, len 1); `_record` untouched ✓; `/admin/usage` still adds up ✓
+   (api suite). With `T-081`, a real local job's `llm_calls` has **only** the `narrative` row ✓
+5. **`score_stability` unaffected; nothing about the late pass changes a number** ✓ — the only
+   writes are `fit_summary` / `tips` / `failed_checks` / `low_confidence`; `AD-006` and the late
+   pass's promises are in Do-not-touch and were not moved; `golden-v2` PASS ✓ (and T-071's
+   `_numbers` byte-identical test still passes ✓)
+6. **`docs.API.md` untouched** — nothing about the timing contract needed changing ✓
+
+**The manager's own live confirmation** (real worker process, rebuilt stack, job `b392d6e9-…` —
+not the worker's reading of its logs):
+
+```
+event  'done'    at 07:55:37.458310
+ledger 'narrative' provider='local' model='qwen3-coder-32k:latest' ok=False
+       error='OpenAIConnectionError' created_at=07:55:38.755549     <- +1.3 s, AFTER done
+```
+
+✓ `done` first ✓; ✓ the detached task **survives arq finishing the job** ✓; ✓ the late row lands
+afterwards and never re-opens anything ✓; ✓ that job's `llm_calls` has **one** row, no extraction
+call ✓. And my standalone reproduction shows `lease_until` set during `running`, `done` + `NULL`
+afterwards, **including under 3× concurrent-suite load**, 4/4 ✓.
+
+**Scope calls, ruled on.**
+- **Scope call 1 (`test_wiring.py`)**: the header `files:` **does** name `apps/ai/tests/analysis/`;
+  the narrower *Files you may touch* line names only `test_late.py` — the brief contradicts itself
+  again. The header is the `files:` list (AGENTS §6); the three `drain_late_checks()` calls are
+  **required by the change** (the late pass is async now, the old assertion would be a race) and
+  **no assertion was altered** ✓. Accepted; recorded as a brief defect.
+- **Scope call 2 (`LeaseHeartbeat`)**: `apps/ai/app/queue/**` is in scope ✓; the fix is a
+  **conditional `UPDATE … WHERE status='running'`** with `synchronize_session=False`, the same
+  rule `_finish_job` already follows, letting the **database** decide; a read-then-write cannot
+  see the race ✓; **the test's assertion is byte-identical** (`git diff` on `test_worker.py` is
+  empty) and nothing in it was weakened ✓. The brief says report the flake, don't loosen it — this
+  does not loosen it, it removes the cause. **Accepted as in-scope.** `tests/queue/test_worker.py`
+  itself is untouched ✓.
+
+**On the known flake — measured honestly.** `test_a_long_handler_keeps_its_lease` is a known
+repo flake and was not to be loosened. I re-ran it **78 times**:
+
+```
+ 64 standalone (and under one concurrent full suite, 12/12, and 8 concurrent, 8/8)  → no failures
+  1 of 16  FAILED under 3x concurrent full-suite load + 16 concurrent test runs
+      assert seen["lease"] is not None      E assert None is not None   test_worker.py:118
+```
+
+✓ the **assertion-3 mode** the worker's root-cause analysis targets (a lease restored on a `done`
+job) is what the conditional `UPDATE` eliminates — I verified that logic in the code and could not
+reproduce it; ✗ but under **DB saturation** the test can still fail on **assertion 1**, which
+requires a heartbeat beat to land inside a **1.7 s window**. I could not re-attribute the single
+captured run beyond the assertion itself, and my standalone repro under the same load passed 4/4.
+**I am not claiming the flake is gone.** Per the brief: report it, don't loosen it. **Recorded in
+`docs/BACKLOG.md`.**
+
+**Two findings recorded as follow-ups, not blocking:** (a) detached late tasks are **not bounded**
+by arq's `max_jobs` (no semaphore); (b) **no graceful shutdown drain** — `apps/ai/app/worker.py`
+`on_shutdown` is outside the file list, so a worker shutdown cancels an in-flight pass. The report
+is already served and the pass is optional, so neither breaks a promise. Both in `docs/BACKLOG.md`.
+
+**Accepted.** The report is served before any model call; the queue moves on; the late pass still
+records every call, changes no number, never fails a `done` job, says its class, and leaves nothing
+behind when the session goes.
+

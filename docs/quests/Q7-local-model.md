@@ -39,7 +39,7 @@ the "not read" honesty of Q5/Q6.
 |---|---|---|---|
 | T-081 | The switchover: the live path uses the deterministic scan | done | none (Q6 done) |
 | T-082 | The provider layer speaks to a local OpenAI-compatible endpoint | done | T-081 |
-| T-083 | The late polish must not hold the worker | ready | T-071, T-082 |
+| T-083 | The late polish must not hold the worker | done | T-071, T-082 |
 
 ## Acceptance
 
@@ -57,15 +57,17 @@ the "not read" honesty of Q5/Q6.
 - The privacy promise is unchanged — and stronger: with a local model, no document content leaves
   the machine at all.
 
-**Measured so far (T-081 + T-082, verified by the manager):** the *absent provider is a smaller
+**Measured so far (T-081 + T-082 + T-083, verified by the manager):** the *absent provider is a smaller
 report* line and the *same `.env`, no code change* line are **met** — a job with the local endpoint
 configured finished `done` in **2.6 s** with score **72.5** / band `moderate` (that row is since
 purged by delete-on-leave ✓), and its ledger row was
 `('manager', 'narrative', 'local', 'qwen3-coder-32k:latest', False, 'OpenAIConnectionError',
 0.000000)` — provider `local`, error **class only**, cost `0`. `SETUP.md` §1b documents both
-switches. The **under-60-seconds** line is **not yet measured** and stays with T-083 + the final
-acceptance run; the *no extraction call* line is proven by T-081's ledger test and needs its
-end-to-end re-measure on the local path as part of that run.
+switches. The **under-60-seconds** line is **not yet measured** and stays with the final acceptance run;
+what **is** now measured end-to-end on the local path is the *no extraction call* line and that the
+queue is not held: one real job on the rebuilt stack finished `done` in **1.7 s**, `llm_calls`
+carried **only** `narrative`, the `done` event was emitted **before** the late call, and
+`done` + `report` are never delayed by it (T-083).
 
 ## Notes
 
@@ -80,4 +82,5 @@ end-to-end re-measure on the local path as part of that run.
   `/ops` says *"unknown (no price table)"*; a local reasoning model is **slow**.
 - The provider layer already re-attaches `reasoning_content` (T-027) — what a local backend sends
   under that name, or instead, is T-082's subject.
+
 

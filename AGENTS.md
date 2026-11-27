@@ -766,7 +766,13 @@ gap-finder/
   switch both ways, PII redaction unchanged; **and T-082 R1** logs a failed late polish **by class
   only** (`late_polish_failed job=… error_class=…` — never the message or the facts, proven with a
   marker in the message *and* the gaps — and the comment now states the measurement: Ollama
-  **ignores** unknown fields, 200), **T-083** (the late polish must not hold the worker).
+  **ignores** unknown fields, 200), **T-083** (**done** 2026-11-27: the late pass must not hold the
+  worker - `run_late_checks` is scheduled as a **detached task** and `process_job` returns at once
+  (the `done` event is emitted first; a strong-reference set keeps it alive; `drain_late_checks()`
+  drains it in tests), a late failure still never fails a `done` job and is logged by class only,
+  `_drop_late_rows` still clears the purge race, one ledger row per late call, no number moves;
+  **and** `LeaseHeartbeat`'s beat becomes a conditional `UPDATE … WHERE status = 'running'` - the
+  known `test_a_long_handler_keeps_its_lease` flake's root cause, assertion unchanged).
 - **The stack is decided:** Next.js (T3-style) + FastAPI + SQLAlchemy 2 async + Alembic +
   PostgreSQL 17 with **pgvector** + Redis 7 + LangChain v1 (`create_agent`, middleware) + Docker
   Compose. Local disk for files. No S3, no MinIO, no third-party observability.

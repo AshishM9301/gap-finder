@@ -127,3 +127,18 @@ Raw ideas. **The manager** owns this file. A one-liner here is not a task — a 
       rework: `scripts/release.ps1` now force-recreates the services it builds (`api ai worker web`)
       and runs the drift check against the **prod** overlay (`check-drift.ps1 -ComposeFile … -EnvFile
       …`) before it reports success.
+
+- [ ] **T-083 follow-ups (noted, not scoped)**: (a) bound concurrent **late passes** - the detached
+  tasks are not limited by arq's `max_jobs`, so a burst of finished jobs can run several polishes at
+  once (cost is bounded by the model timeout; a semaphore would cap it); (b) **graceful shutdown** -
+  a worker shutdown currently cancels an in-flight late pass (`apps/ai/app/worker.py` `on_shutdown`
+  is not in T-083's file list); `drain_late_checks()` already exists and could drain it. The report
+  is already served and the pass is optional, so neither breaks a promise.
+- [ ] **`test_a_long_handler_keeps_its_lease` still flakes under DB saturation** - T-083's conditional
+  `UPDATE ... WHERE status='running'` fixes the known root cause (a beat resurrecting a lease on a
+  done job, `lease_until` not `None` after `done`), and the assertion was **not** loosened. Measured
+  by the manager: **1 failure in 16 under 3x concurrent full-suite load**, on
+  `assert seen["lease"] is not None`, while **64+/64 standalone**, **12/12 with one concurrent full
+  suite**, **8/8 concurrent** pass. Under saturation a heartbeat beat can be late or missed; the
+  assertion requires a beat to land inside a 1.7 s window. Do not loosen it (the brief says so).
+
