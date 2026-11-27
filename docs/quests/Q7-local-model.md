@@ -40,6 +40,7 @@ the "not read" honesty of Q5/Q6.
 | T-081 | The switchover: the live path uses the deterministic scan | done | none (Q6 done) |
 | T-082 | The provider layer speaks to a local OpenAI-compatible endpoint | done | T-081 |
 | T-083 | The late polish must not hold the worker | done | T-071, T-082 |
+| T-084 | Years check conservative, report ships | ready | T-083 |
 
 ## Acceptance
 
