@@ -192,7 +192,18 @@ def _scan_inputs(
     try:
         profile = profile_from_scan(cv_scan)
     except ScanError as error:
-        raise PipelineError(str(error)) from None
+        # T-084: the resume has no readable total‑experience phrase.
+        # Instead of killing the job, set years to None and add a deterministic
+        # warning that the experience factor is scored conservatively.
+        profile = profile.model_copy(
+            update={
+                "years": None,
+                "warnings": [*profile.warnings, "We could not read a total years of experience in your resume, so the experience factor is scored conservatively."],
+            }
+        )
+        warnings.append(
+            "We could not read a total years of experience in your resume, so the experience factor is scored conservatively."
+        )
     # The scan cannot read a sentence. Reuse T-066's triage so a denied or unreadable claim is
     # excluded and named instead of inflating the score as a held skill (T-081 R1).
     skills = _triage_scan_skills(profile.skills, cv_text, warnings)
@@ -432,7 +443,7 @@ async def run_analysis_pipeline(
         scored = score_match_table(
             match_table,
             years_required=requirements.min_years.value if requirements.min_years else None,
-            years_evidence=profile.years.value,
+            years_evidence=profile.years.value if profile.years is not None else None,
             # T-079/T-081: the scan reads a level word without inventing a role, so pass the hint
             # instead of letting an empty `roles` list degrade to the worst case.
             seniority_delta=seniority_delta(jd_text, profile, level=scan_level),
