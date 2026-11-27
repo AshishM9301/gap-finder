@@ -758,11 +758,15 @@ gap-finder/
   asked to extract, nothing is silently guessed; **and T-081 R1 reuses T-066**: a claim a rule
   cannot read — a negation word, an employer, a title word — is **not counted as held** and is
   named in the payload's `warnings`, conservative when no judgement can answer, no model call
-  added, `golden-v2` still passes), **T-082** (the
-  provider layer speaks to a local OpenAI-compatible endpoint — nothing sent the backend does not
-  understand, the reasoning channel read in whatever shape it arrives, no key needed, an absent
-  model is a smaller report never a wrong one, `.env.example` + `SETUP.md`, PII redaction
-  unchanged), **T-083** (the late polish must not hold the worker).
+  added, `golden-v2` still passes), **T-082** (**done** 2026-11-27 after one rework: the
+  provider layer speaks to a local OpenAI-compatible endpoint — a local host gets **neither**
+  `reasoning_effort` nor `thinking` (the exact request body is asserted), the reasoning channel is
+  read in **four** shapes and put back under the same key, no key is needed, `provider` records what
+  was **actually** called (`local`, never a paid provider), `.env.example` + `SETUP.md` document the
+  switch both ways, PII redaction unchanged; **and T-082 R1** logs a failed late polish **by class
+  only** (`late_polish_failed job=… error_class=…` — never the message or the facts, proven with a
+  marker in the message *and* the gaps — and the comment now states the measurement: Ollama
+  **ignores** unknown fields, 200), **T-083** (the late polish must not hold the worker).
 - **The stack is decided:** Next.js (T3-style) + FastAPI + SQLAlchemy 2 async + Alembic +
   PostgreSQL 17 with **pgvector** + Redis 7 + LangChain v1 (`create_agent`, middleware) + Docker
   Compose. Local disk for files. No S3, no MinIO, no third-party observability.
@@ -782,8 +786,10 @@ gap-finder/
   - **The catalog seed covers software engineering + data/analytics** (~300 skills) — **T-030**.
   - **The cost table is `0` ("unknown")** — the prices are per **model**, not per role (the flash
     model is ~40× cheaper than the pro one), and the user will price them later.
-  - **`llm_calls.provider` is still hardcoded** to `minimax`/`deepseek` by role, so an OpenRouter
-    call is recorded under the model's maker — flagged for T-045.
+  - **`llm_calls.provider` is role-based for remote providers** — a call is still recorded as
+    `minimax`/`deepseek` by role, so an OpenRouter call is recorded under the model's maker
+    (flagged for T-045). **Since T-082** a **local** endpoint is recorded as `local`, and the model
+    is the one actually served (`qwen3-coder-32k:latest`), never a paid provider's name.
 - **The research from the planning sessions is cached** in `docs/research/` — read it, don't re-search.
 
 ---

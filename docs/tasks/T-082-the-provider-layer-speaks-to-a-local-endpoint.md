@@ -1,10 +1,10 @@
 # T-082 · The provider layer speaks to a local OpenAI-compatible endpoint
 
-- status: review
+- status: done
 - quest: Q7
 - depends: T-081
 - owner: s-20261127-1227
-- updated: 2026-11-27 12:32
+- updated: 2026-11-27 13:05
 - files: apps/ai/app/llm/registry.py, apps/ai/app/llm/caller.py, apps/ai/app/llm/reasoning.py, apps/ai/app/llm/pii.py, apps/ai/app/analysis/narrative.py, apps/ai/app/core/config.py, apps/ai/tests/test_registry.py, apps/ai/tests/llm/, .env.example, docs/SETUP.md, docs/research/01-minimax-api.md, docs/research/02-deepseek-api.md
 
 ## Goal
@@ -306,4 +306,54 @@ polish_narrative() against the real registry model (endpoint unreachable):
   model). `.env` is user-owned and was correctly left alone ✓; the operator note now says how to set
   distinct names ✓. **Not this task's.**
 - The duplicated `## Blocker` heading in this file was a copy-paste slip and has been cleaned up.
+
+---
+
+### 2026-11-27 · manager s-20261127-1305 — rework R1 verified; **accepted**
+
+**Every box was re-run by the manager**, on commit `3d6c3c9`:
+
+- [x] `docker compose exec -T -e AI_MANAGER_API_KEY= -e AI_WORKER_API_KEY= -e AI_JUDGE_API_KEY= ai
+      pytest -q` → **`536 passed, 9 skipped, 1 failed`** ✓ (one test more than before — the new one ✓);
+      no new skips ✓; the one failure is still the **not-this-task** local-only judge test ✓
+- [x] `pytest -q tests/test_registry.py tests/llm tests/test_provider_layer.py` (keys blanked) →
+      **`36 passed, 2 skipped`** ✓ — the local-body test, the four reasoning shapes, the no-key test,
+      the redaction test and the **budget** test all pass ✓
+- [x] `docker compose exec -T api pytest -q` → **`90 passed`** ✓; `ruff check .` → `All checks
+      passed!` ✓; `ruff format --check .` → **`139 files already formatted`** ✓;
+      `check-drift.ps1` → **no drift** ✓; `pytest -q tests/golden` → **PASS** ✓ (`0.909 / 1.000 /
+      1.000`, `golden-v2` untouched ✓)
+- [x] `pytest -q -k "key or secret"` → **`13 passed, 1 skipped`** ✓ (key discipline intact ✓)
+
+**Item 1 — the failure is now logged by class.** My own probe, with the **real registry model** and
+the **real unreachable endpoint** (`localhost` inside the container), capturing the `app.*` log stream
+at INFO:
+
+```
+polish_narrative -> None
+ledger row -> ('local', 'qwen3-coder-32k:latest', False, 'OpenAIConnectionError')
+app.analysis.narrative WARNING late_polish_failed job=bf5737c0-… error_class=OpenAIConnectionError
+app.llm.registry      INFO    model_configured
+did any line contain the marker (the gap text)?   no
+```
+
+✓ the class **and** the job id are on the line ✓; ✓ **no message, no facts, no band** ✓ — the line is
+built from `type(error).__name__` and `job_id` only ✓; ✓ `polish_narrative` still returns `None` so
+the deterministic prose ships unchanged ✓; ✓ the ledger row still says the same class ✓; ✓ the
+`except` still swallows, so `processor.py`'s `late_checks_failed` stays out of this path and nothing
+turns a finished job into a failed one ✓. The worker's own test puts the marker in **both** the
+exception message **and** `gaps` and asserts it is absent from `caplog` ✓; `SETUP.md` names the line ✓.
+
+**Item 2 — the comment now says what was measured.** `registry.py` reads *"Ollama accepts unknown
+fields and ignores them (200), but other local servers reject them with a 400 — so they are not sent
+to any local host"* ✓, which matches research 01/02, the worker's own measurement and SETUP.md's
+hedged wording ✓. Behaviour unchanged ✓.
+
+**Nothing else moved** ✓ — `provider == "local"`, one ledger row per call, class-only errors, budget,
+PII redaction, cost `0`, `golden-v2` and the score path are all as accepted in the first review ✓.
+
+**Accepted.** The provider layer now answers with no paid provider, sends a local backend only what it
+understands, reads reasoning in whatever shape it arrives, survives a missing key, and leaves an
+operator-visible trace of a missing model that contains a class and never a word of the user's text.
+
 
