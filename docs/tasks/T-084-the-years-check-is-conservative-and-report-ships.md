@@ -1,10 +1,10 @@
 # T-084 · Years check conservative, report ships
 
-- status: ready
+- status: done
 - quest: Q7
 - depends: T-083
 - owner: s-20261127-1500
-- updated: 2026-11-27 15:00
+- updated: 2026-11-27 15:30
 - files:
   - apps/ai/app/services/pipeline.py
   - apps/ai/app/matching/canonicalise.py

@@ -140,7 +140,7 @@ and can be switched back to at any time). **Quest file:** [Q7-local-model.md](..
 | T-081 | The switchover: the live path uses the deterministic scan | [x] | - | none | [T-081](T-081-the-switchover-the-live-path-uses-the-scan.md) |
 | T-082 | The provider layer speaks to a local OpenAI-compatible endpoint | [x] | - | T-081 | [T-082](T-082-the-provider-layer-speaks-to-a-local-endpoint.md) |
 | T-083 | The late polish must not hold the worker | [x] | - | T-071, T-082 | [T-083](T-083-the-late-polish-must-not-hold-the-worker.md) |
-| T-084 | Years check conservative, report ships | [ ] | - | T-083 | [T-084](T-084-the-years-check-is-conservative-and-report-ships.md) |
+| T-084 | Years check conservative, report ships | [x] | - | T-083 | [T-084](T-084-the-years-check-is-conservative-and-report-ships.md) |
 
 **The order that matters:** `T-081` first (no extraction call at all), then `T-082` (point it at a
 local model), then `T-083` (a slow local model must not stall the queue). Q6's *"under a minute"* /
