@@ -758,33 +758,23 @@ def scan_document(
     )
 
 
-def profile_from_scan(result: ScanResult) -> CandidateProfile:
-    """The scan as the profile shape the rest of the product already consumes.
+def profile_from_scan(
+    result: ScanResult, *, fallback_years: YearsOfExperience | None = None
+) -> CandidateProfile:
+    """(keep the existing docstring, but replace its last sentence about years with:)
 
-    The scan fills what a rule can prove: skills, certifications and years, each with its span.
-    A skill is named by its **canonical** (`rest-api`), never by its display spelling (`REST APIs`):
-    the matcher resolves the name, and a display spelling the catalogue cannot resolve would become
-    a false gap and an unmapped question (T-078). The document's own words stay in the scan's `term`
-    and in the evidence span, which is what the report shows. A certification's `name` is likewise a
-    catalogue display label — an acronym-only mention (`CKA`) keeps that label while its evidence
-    locates the document's own slice; the chain's name-in-quote rule is for chain quotes, not scan
-    labels (see the module docstring).
-
-    `roles` and `education` are left empty — a rule cannot tell an employer from a technology
-    (T-066), and an invented role is as harmful as an invented skill. A document with no stated
-    years has no profile: the caller must say so, not default to 0.
-
-    The scan's `level` is **not** folded into a role either. The profile shape has no level field,
-    and an empty `roles` list is the honest shape for it; a caller that scores this profile passes
-    `result.level` to `seniority_delta(..., level=...)` so the word the document stated is used
-    without a fabricated title. Without it, the candidate's level is an absent input and the scorer
-    takes the conservative value (T-079).
+    A document with no *stated* years uses `fallback_years` (an estimate the caller derived from
+    date ranges, with its own evidence span). With neither, `years` is None: the profile keeps its
+    skills and the caller says so. Nothing is defaulted to 0.
     """
-    if result.years is None:
-        raise ScanError("The document states no years of experience.")
+    years = (
+        YearsOfExperience(value=result.years.value, evidence=result.years.evidence)
+        if result.years is not None
+        else fallback_years
+    )
     return CandidateProfile(
         skills=[Skill(name=skill.canonical, evidence=skill.evidence) for skill in result.skills],
-        years=YearsOfExperience(value=result.years.value, evidence=result.years.evidence),
+        years=years,
         certifications=[
             Certification(name=cert.name, issuer=cert.issuer, evidence=cert.evidence)
             for cert in result.certifications

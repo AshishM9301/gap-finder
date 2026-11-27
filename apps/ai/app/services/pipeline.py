@@ -4,13 +4,17 @@ Called by the worker handler. The rows hold pointers; `data/artifacts/{job_id}/`
 The chains record their own `llm_calls` rows — this module never records a model call twice.
 """
 
+import logging
+import re
 import uuid
 from dataclasses import asdict
+from datetime import date
 from functools import partial
 from pathlib import Path
 from typing import Any
 
 from langchain_core.documents import Document
+from pydantic import ValidationError
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -73,6 +77,9 @@ from app.schemas.requirements import (
 )
 from app.scoring import ScoringError, score_match_table
 from app.services.artifacts import ArtifactWriter
+from app.schemas.profile import CandidateProfile, Evidence, Skill, YearsOfExperience
+
+logger = logging.getLogger(__name__)
 
 TEXT_MIME = "text/plain"
 MARKDOWN_MIME = "text/markdown"
@@ -86,6 +93,69 @@ class PipelineError(RuntimeError):
 #: deterministic work, so the model-call budget cannot bound it. Refuse it with a fixed sentence.
 TOO_MANY_REQUIREMENTS = "This job description lists too many requirements to analyse."
 
+#: A derived total above this is almost certainly a parsing accident (e.g. a list of years).
+MAX_PLAUSIBLE_YEARS = 50.0
+
+NO_YEARS_WARNING = (
+    "We could not read your years of experience from the resume, "
+    "so the experience factor is scored conservatively."
+)
+
+_MONTHS = {
+    name: index
+    for index, name in enumerate(
+        ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"], 1
+    )
+}
+_MON = r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?"
+_DATE_RANGE = re.compile(
+    rf"(?:(?P<sm>{_MON})\s+)?(?P<sy>(?:19|20)\d{{2}})"
+    rf"\s*(?:-|–|—|to)\s*"
+    rf"(?:(?P<em>{_MON})\s+)?(?P<ey>(?:19|20)\d{{2}}|present|current|now|till date)",
+    re.IGNORECASE,
+)
+
+
+def _month_index(name: str | None, year: int, *, end: bool) -> int:
+    if name:
+        month = _MONTHS[name[:3].lower()]
+    else:
+        month = 12 if end else 1  # a bare year counts as the whole year
+    return year * 12 + (month - 1)
+
+
+def years_from_date_ranges(
+    text: str, today: date | None = None
+) -> tuple[float, int, int] | None:
+    """(years, char_start, char_end of the first range) or None."""
+    today = today or date.today()
+    now_index = today.year * 12 + today.month - 1
+    spans: list[tuple[int, int]] = []
+    first: tuple[int, int] | None = None
+    for match in _DATE_RANGE.finditer(text):
+        start = _month_index(match["sm"], int(match["sy"]), end=False)
+        if match["ey"].isdigit():
+            end = _month_index(match["em"], int(match["ey"]), end=True)
+        else:
+            end = now_index
+        end = min(end, now_index)
+        if end >= start:
+            spans.append((start, end + 1))
+            if first is None:
+                first = (match.start(), match.end())
+    if not spans or first is None:
+        return None
+    spans.sort()
+    merged = [list(spans[0])]
+    for start, end in spans[1:]:
+        if start <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], end)
+        else:
+            merged.append([start, end])
+    years = round(sum(end - start for start, end in merged) / 12, 1)
+    if years <= 0 or years > MAX_PLAUSIBLE_YEARS:
+        return None
+    return years, first[0], first[1]
 
 def _mime_for_suffix(path: Path) -> str:
     suffix = path.suffix.lower()
@@ -150,6 +220,37 @@ def _triage_scan_skills(skills: list[Skill], full_text: str, warnings: list[str]
     return kept
 
 
+def _build_profile(
+    cv_scan: Any, cv_text: str, cv_pages: list[Page], warnings: list[str]
+) -> CandidateProfile:
+    """Stated years if the scan read them, else an estimate from date ranges, else None."""
+    fallback: YearsOfExperience | None = None
+    derived = years_from_date_ranges(cv_text)
+    if derived is not None:
+        value, start, end = derived
+        page = next((p.number for p in cv_pages if p.start <= start < p.end), None)
+        fallback = YearsOfExperience(
+            value=value,
+            evidence=Evidence(
+                artifact=cv_pages[0].source if cv_pages else "document",
+                span=f"chars {start}-{end}",
+                char_start=start,
+                char_end=end,
+                page=page,
+            ),
+        )
+
+    profile = profile_from_scan(cv_scan, fallback_years=fallback)
+
+    if profile.years is None:
+        warnings.append(NO_YEARS_WARNING)
+    elif cv_scan.years is None:
+        warnings.append(
+            "Years of experience were estimated from the dates in your resume "
+            f"(about {profile.years.value})."
+        )
+    return profile
+
 def _scan_inputs(
     *,
     cv_text: str,
@@ -167,9 +268,9 @@ def _scan_inputs(
     the profile shape deliberately has no level field (T-064/T-079). The scan sees only the window
     the old chains read, and the cut is named in the warnings (T-063).
 
-    A CV with no stated years is an honest **failure**, not a guessed 0: `profile_from_scan` refuses
-    it, and the pipeline turns that into a fixed, user-safe sentence with no report. There is no
-    model left to infer years from context, and guessing would put a claim in the user's name.
+    A CV with no stated years no longer stops the job: years are estimated from date ranges when
+    possible, and otherwise left empty with a warning so the experience factor is scored
+    conservatively. Nothing is guessed as a number the document does not support.
     """
     settings = get_settings()
     warnings: list[str] = []
@@ -189,31 +290,21 @@ def _scan_inputs(
         certificates=certificates,
         suppress_issuer_skills=True,
     )
-    try:
-        profile = profile_from_scan(cv_scan)
-    except ScanError as error:
-        # T-084: the resume has no readable total‑experience phrase.
-        # Instead of killing the job, set years to None and add a deterministic
-        # warning that the experience factor is scored conservatively.
-        profile = profile.model_copy(
-            update={
-                "years": None,
-                "warnings": [*profile.warnings, "We could not read a total years of experience in your resume, so the experience factor is scored conservatively."],
-            }
-        )
-        warnings.append(
-            "We could not read a total years of experience in your resume, so the experience factor is scored conservatively."
-        )
+
+    profile = _build_profile(cv_scan, cv_window.text, cv_pages, warnings)
+
     # The scan cannot read a sentence. Reuse T-066's triage so a denied or unreadable claim is
     # excluded and named instead of inflating the score as a held skill (T-081 R1).
-    skills = _triage_scan_skills(profile.skills, cv_text, warnings)
-    profile = profile.model_copy(update={"skills": skills, "prompt_versions": {"profile": "scan"}})
+    profile_skills = _triage_scan_skills(profile.skills, cv_text, warnings)
+    profile = profile.model_copy(
+        update={"skills": profile_skills, "prompt_versions": {"profile": "scan"}}
+    )
 
     sections = detect_sections(jd_window.text)
-    skills: list[SkillRequirement] = []
+    requirement_skills: list[SkillRequirement] = []
     for item in jd_scan.skills:
         signal = flag_signal(jd_window.text, item.evidence, sections)
-        skills.append(
+        requirement_skills.append(
             SkillRequirement(
                 name=item.term,
                 required=signal.required if signal is not None else True,
@@ -231,7 +322,7 @@ def _scan_inputs(
             )
         )
     requirements = Requirements(
-        skills=skills,
+        skills=requirement_skills,
         min_years=(
             MinimumYears(value=jd_scan.years.value, evidence=jd_scan.years.evidence)
             if jd_scan.years is not None
@@ -342,14 +433,23 @@ async def run_analysis_pipeline(
         payload={},
     )
     await _progress(context, step="extract_profile", percent=35)
-    profile, requirements, scan_level, scan_warnings = _scan_inputs(
-        cv_text=cv_text,
-        cv_pages=cv_pages,
-        jd_text=jd_text,
-        jd_pages=jd_pages,
-        canonicaliser=canonicaliser,
-        catalogue_rows=catalogue_rows,
-    )
+    try:
+        profile, requirements, scan_level, scan_warnings = _scan_inputs(
+            cv_text=cv_text,
+            cv_pages=cv_pages,
+            jd_text=jd_text,
+            jd_pages=jd_pages,
+            canonicaliser=canonicaliser,
+            catalogue_rows=catalogue_rows,
+        )
+    except ValidationError as error:
+        # Field paths and messages only: `include_input=False` keeps document text out of logs.
+        logger.error(
+            "scan_inputs_validation model=%s errors=%s",
+            error.title,
+            error.errors(include_input=False, include_url=False),
+        )
+        raise
     profile_artifact = writer.write(
         job.id,
         kind="extracted-profile",

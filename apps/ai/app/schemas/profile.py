@@ -76,7 +76,7 @@ class Certification(BaseModel):
 class CandidateProfile(BaseModel):
     skills: list[Skill] = Field(default_factory=list)
     roles: list[Role] = Field(default_factory=list)
-    years: YearsOfExperience
+    years: YearsOfExperience | None = None      # ← was: years: YearsOfExperience
     education: list[Education] = Field(default_factory=list)
     certifications: list[Certification] = Field(default_factory=list)
     prompt_versions: dict[str, str] = Field(default_factory=dict)
